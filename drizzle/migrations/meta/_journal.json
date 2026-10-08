@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1791444231410,
+      "tag": "0000_flux_core_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1791444530634,
+      "tag": "0001_flux_atomic_admin_and_storage",
+      "breakpoints": true
+    }
+  ]
+}

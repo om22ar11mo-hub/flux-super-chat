@@ -1,0 +1,13 @@
+# FLUX
+- [x] Arabic light/dark four-tab interface, conversation, auth screens and settings.
+- [x] Cloud profiles, member-scoped persistent text messaging, statuses, community creation/following and private attachments.
+- [x] Login session withheld until email OTP; signup and password-reset forms connected.
+- [x] Admin unauthorized HTTP 404, role/AAL2 checks, atomic administrative actions, frozen five-message reports and immutable audit.
+- [x] Seven automated rules/routing tests and browser demo send, six attachments, theme, signup steps and unauthorized admin checks.
+- [ ] Real login/email OTP end-to-end verification — needs an account with accessible verification mailbox.
+- [ ] Email OTP template, email-based admin MFA and 24-hour single-use team invitations — needs owned sending domain and email setup.
+- [ ] First admin provisioning and authorized admin verification — needs owner's designated account; no role granted automatically.
+- [ ] Secure QR pairing and account-lock password enforcement — not implemented; pairing disabled for safety.
+- [ ] Live voice/video calls and microphone recording — not implemented; current calls explicitly unavailable.
+- [ ] Complete delivery/read receipts, presence, group creation, membership management, broadcasts readback, full analytics and administrative password reset — follow-up implementation remains.
+- [ ] Exact reference artwork matching and legal copy approval — brand artwork and approved terms/privacy needed.
