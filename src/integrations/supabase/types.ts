@@ -404,6 +404,10 @@ export type Database = {
     }
     Functions: {
       flux_admin: { Args: never; Returns: boolean }
+      flux_admin_action: {
+        Args: { action_name: string; body_text: string; target: string }
+        Returns: undefined
+      }
       flux_member: { Args: { cid: string }; Returns: boolean }
       report_flux_conversation: {
         Args: { cid: string; reason_text: string; reported_user: string }
