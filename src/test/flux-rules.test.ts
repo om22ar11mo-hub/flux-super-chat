@@ -1,0 +1,10 @@
+import { describe, it, expect } from 'vitest'
+import { reportSnapshot, otpSchema, usernameSchema, canAdmin } from '@/lib/flux/rules'
+describe('FLUX privacy and access rules', () => {
+ it('exposes only the last five report messages', () => expect(reportSnapshot([1,2,3,4,5,6,7])).toEqual([3,4,5,6,7]))
+ it('accepts exactly six numeric verification digits', () => { expect(otpSchema.safeParse('123456').success).toBe(true); expect(otpSchema.safeParse('12345').success).toBe(false); expect(otpSchema.safeParse('abcdef').success).toBe(false) })
+ it('support cannot manage the administration team', () => { expect(canAdmin('support','team')).toBe(false); expect(canAdmin('support','reports')).toBe(true) })
+ it('general manager can manage team and audit', () => { expect(canAdmin('general_manager','team')).toBe(true); expect(canAdmin('general_manager','audit')).toBe(true) })
+ it('normal users cannot use administration', () => expect(canAdmin('user','users')).toBe(false))
+ it('username is normalized and unique handle compatible', () => { expect(usernameSchema.parse('Omar_1')).toBe('omar_1'); expect(usernameSchema.safeParse('ab').success).toBe(false) })
+})
