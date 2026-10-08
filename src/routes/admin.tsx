@@ -10,7 +10,7 @@ const checkAdminPage = createServerFn({method:'GET'}).handler(async()=>{
  const request=getRequest(); const token=request.headers.get('cookie')?.split(';').map(c=>c.trim()).find(c=>c.startsWith('flux-admin='))?.slice(11)
  const url=process.env['SUPABASE_URL'];const key=process.env['SUPABASE_PUBLISHABLE_KEY'];
  if(!token||!url||!key)return false
- const client=createClient(url,key,{auth:{persistSession:false},global:{headers:{Authorization:`Bearer ${token}`},fetch:(input,init)=>{const headers=new Headers(init?.headers);headers.set('apikey',key);return fetch(input,{...init,headers})}})
+ const client=createClient(url,key,{auth:{persistSession:false},global:{headers:{Authorization:`Bearer ${token}`},fetch:(input,init)=>{const headers=new Headers(init?.headers);headers.set('apikey',key);return fetch(input,{...init,headers})}}})
  const user=await client.auth.getUser(token);if(!user.data.user)return false
  const roles=await client.from('user_roles').select('role').eq('user_id',user.data.user.id)
  return !!roles.data?.length

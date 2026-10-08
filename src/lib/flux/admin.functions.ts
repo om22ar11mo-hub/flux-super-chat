@@ -5,7 +5,7 @@ import { canAdmin } from './rules'
 export const adminData = createServerFn({method:'GET'}).middleware([requireSupabaseAuth]).handler(async({context})=>{
  const roles=await context.supabase.from('user_roles').select('role').eq('user_id',context.userId)
  if(!roles.data?.length || context.claims.aal!=='aal2') throw new Error('Not found')
- const role=roles.data[0].role
+ const role=roles.data[0]?.role; if(!role) throw new Error("Not found")
  const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
  const users=canAdmin(role,'users')?await supabaseAdmin.from('profiles').select('*'):null
  const reports=canAdmin(role,'reports')?await context.supabase.from('reports').select('*').order('created_at',{ascending:false}):null
@@ -21,7 +21,7 @@ export const adminAction=createServerFn({method:'POST'}).middleware([requireSupa
  if(!role||!canAdmin(role,section)||context.claims.aal!=='aal2')throw new Error('Not found')
  const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
  // An atomic database RPC performs the mutation and immutable audit together.
- const result=await context.supabase.rpc('flux_admin_action',{action_name:data.action,target:data.id??null,body_text:data.body??null})
+ const result=await context.supabase.rpc('flux_admin_action',{action_name:data.action,target:data.id??'00000000-0000-0000-0000-000000000000',body_text:data.body??''})
  if(result.error)throw new Error(result.error.message)
  return {ok:true}
 })
