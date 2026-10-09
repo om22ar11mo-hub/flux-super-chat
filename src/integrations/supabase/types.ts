@@ -472,6 +472,7 @@ export type Database = {
       flux_join_community: { Args: { comm: string }; Returns: string }
       flux_member: { Args: { cid: string }; Returns: boolean }
       flux_new_public_id: { Args: never; Returns: string }
+      flux_username_taken: { Args: { name: string }; Returns: boolean }
       report_flux_conversation: {
         Args: { cid: string; reason_text: string; reported_user: string }
         Returns: string
