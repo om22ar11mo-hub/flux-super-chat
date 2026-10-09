@@ -10,7 +10,7 @@ import { usernameSchema, passwordSchema } from '@/lib/flux/rules'
 import { Logo, AppMenu, useTheme } from './primitives'
 import network from '@/assets/auth-network.jpg'
 export function AuthScreen() {
- const [step,setStep] = useState('welcome'); const [email,setEmail] = useState(''); const [username,setUsername] = useState(''); const [password,setPassword] = useState(''); const [confirm,setConfirm] = useState(''); const [show,setShow] = useState(false); const [busy,setBusy] = useState(false); const [error,setError] = useState(''); const [challenge,setChallenge] = useState(''); const [code,setCode] = useState(''); const [modal,setModal] = useState(''); const {dark,toggle} = useTheme(); const navigate = useNavigate(); const start = useServerFn(beginLogin); const finish = useServerFn(finishLogin)
+ const [step,setStep] = useState('welcome'); const [email,setEmail] = useState(''); const [username,setUsername] = useState(''); const [password,setPassword] = useState(''); const [confirm,setConfirm] = useState(''); const [show,setShow] = useState(false); const [busy,setBusy] = useState(false); const [error,setError] = useState(''); const [code,setCode] = useState(''); const [modal,setModal] = useState(''); const {dark,toggle} = useTheme(); const navigate = useNavigate();
  function go(next:string) { setError(''); setStep(next) }
  async function submit() { setBusy(true); setError(''); try {
   if (step === 'email') { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('أدخل بريداً إلكترونياً صحيحاً'); go('username') }
