@@ -106,6 +106,7 @@ export type Database = {
       }
       communities: {
         Row: {
+          conversation_id: string | null
           created_at: string
           description: string
           id: string
@@ -115,6 +116,7 @@ export type Database = {
           status: string
         }
         Insert: {
+          conversation_id?: string | null
           created_at?: string
           description?: string
           id?: string
@@ -124,6 +126,7 @@ export type Database = {
           status?: string
         }
         Update: {
+          conversation_id?: string | null
           created_at?: string
           description?: string
           id?: string
@@ -132,7 +135,15 @@ export type Database = {
           owner_id?: string
           status?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "communities_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       community_members: {
         Row: {
@@ -210,6 +221,30 @@ export type Database = {
           id?: string
           kind?: string
           title?: string | null
+        }
+        Relationships: []
+      }
+      friendships: {
+        Row: {
+          addressee_id: string
+          created_at: string
+          id: string
+          requester_id: string
+          status: string
+        }
+        Insert: {
+          addressee_id: string
+          created_at?: string
+          id?: string
+          requester_id?: string
+          status?: string
+        }
+        Update: {
+          addressee_id?: string
+          created_at?: string
+          id?: string
+          requester_id?: string
+          status?: string
         }
         Relationships: []
       }
@@ -299,27 +334,33 @@ export type Database = {
       profiles: {
         Row: {
           avatar_url: string | null
+          bio: string
           created_at: string
           display_name: string
           id: string
+          public_id: string
           status: string
           theme: string
           username: string
         }
         Insert: {
           avatar_url?: string | null
+          bio?: string
           created_at?: string
           display_name?: string
           id: string
+          public_id?: string
           status?: string
           theme?: string
           username: string
         }
         Update: {
           avatar_url?: string | null
+          bio?: string
           created_at?: string
           display_name?: string
           id?: string
+          public_id?: string
           status?: string
           theme?: string
           username?: string
@@ -362,6 +403,8 @@ export type Database = {
           created_at: string
           expires_at: string
           id: string
+          media_kind: string | null
+          media_path: string | null
           user_id: string
         }
         Insert: {
@@ -369,6 +412,8 @@ export type Database = {
           created_at?: string
           expires_at?: string
           id?: string
+          media_kind?: string | null
+          media_path?: string | null
           user_id?: string
         }
         Update: {
@@ -376,6 +421,8 @@ export type Database = {
           created_at?: string
           expires_at?: string
           id?: string
+          media_kind?: string | null
+          media_path?: string | null
           user_id?: string
         }
         Relationships: []
@@ -403,12 +450,28 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      flux_add_friend: { Args: { handle: string }; Returns: string }
       flux_admin: { Args: never; Returns: boolean }
       flux_admin_action: {
         Args: { action_name: string; body_text: string; target: string }
         Returns: undefined
       }
+      flux_channel_writer: { Args: { cid: string }; Returns: boolean }
+      flux_create_community: {
+        Args: {
+          community_description: string
+          community_kind: string
+          community_name: string
+        }
+        Returns: string
+      }
+      flux_create_group: {
+        Args: { group_title: string; members: string[] }
+        Returns: string
+      }
+      flux_join_community: { Args: { comm: string }; Returns: string }
       flux_member: { Args: { cid: string }; Returns: boolean }
+      flux_new_public_id: { Args: never; Returns: string }
       report_flux_conversation: {
         Args: { cid: string; reason_text: string; reported_user: string }
         Returns: string
