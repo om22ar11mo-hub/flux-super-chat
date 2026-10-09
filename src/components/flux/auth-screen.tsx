@@ -1,23 +1,20 @@
 import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useServerFn } from '@tanstack/react-start'
 import { ArrowLeft, Eye, EyeOff, Globe, ShieldCheck, ArrowRight, Mail, QrCode } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { supabase } from '@/integrations/supabase/client'
-import { beginLogin, finishLogin } from '@/lib/flux/auth.functions'
 import { usernameSchema, passwordSchema } from '@/lib/flux/rules'
 import { Logo, AppMenu, useTheme } from './primitives'
 import network from '@/assets/auth-network.jpg'
 export function AuthScreen() {
- const [step,setStep] = useState('welcome'); const [email,setEmail] = useState(''); const [username,setUsername] = useState(''); const [password,setPassword] = useState(''); const [confirm,setConfirm] = useState(''); const [show,setShow] = useState(false); const [busy,setBusy] = useState(false); const [error,setError] = useState(''); const [challenge,setChallenge] = useState(''); const [code,setCode] = useState(''); const [modal,setModal] = useState(''); const {dark,toggle} = useTheme(); const navigate = useNavigate(); const start = useServerFn(beginLogin); const finish = useServerFn(finishLogin)
+ const [step,setStep] = useState('welcome'); const [email,setEmail] = useState(''); const [username,setUsername] = useState(''); const [password,setPassword] = useState(''); const [confirm,setConfirm] = useState(''); const [show,setShow] = useState(false); const [busy,setBusy] = useState(false); const [error,setError] = useState(''); const [code,setCode] = useState(''); const [modal,setModal] = useState(''); const {dark,toggle} = useTheme(); const navigate = useNavigate();
  function go(next:string) { setError(''); setStep(next) }
  async function submit() { setBusy(true); setError(''); try {
   if (step === 'email') { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('أدخل بريداً إلكترونياً صحيحاً'); go('username') }
   else if (step === 'username') { setUsername(usernameSchema.parse(username.replace(/^@/,''))); go('password') }
-  else if (step === 'password') { passwordSchema.parse(password); if (password !== confirm) throw new Error('كلمتا المرور غير متطابقتين'); const {error} = await supabase.auth.signUp({ email,password,options:{data:{username,display_name:username},emailRedirectTo:window.location.origin} }); if(error) throw error; go('confirmEmail') }
-  else if (step === 'login') { const result = await start({data:{email,password,redirect:window.location.origin}}); setChallenge(result.challengeId); go('otp') }
-  else if (step === 'otp') { const tokens = await finish({data:{challengeId:challenge,code}}); const result = await supabase.auth.setSession(tokens); if(result.error) throw result.error; await navigate({to:'/'}) }
+   else if (step === 'password') { passwordSchema.parse(password); if (password !== confirm) throw new Error('كلمتا المرور غير متطابقتين'); const taken = await supabase.rpc('flux_username_taken',{name:username}); if(taken.data) throw new Error('اسم المستخدم مستخدم بالفعل، اختر اسماً آخر'); const {data,error} = await supabase.auth.signUp({ email,password,options:{data:{username,display_name:username},emailRedirectTo:window.location.origin} }); if(error) throw new Error(error.message.includes('registered')?'هذا البريد مسجّل بالفعل':error.message); if(data.session) await navigate({to:'/'}); else go('login') }
+   else if (step === 'login') { const {error} = await supabase.auth.signInWithPassword({email,password}); if(error) throw new Error('البريد أو كلمة المرور غير صحيحة'); await navigate({to:'/'}) }
   else if (step === 'forgot') { const result = await supabase.auth.resetPasswordForEmail(email,{redirectTo:`${window.location.origin}/reset-password`}); if(result.error) throw result.error; go('resetSent') }
  } catch(e) { setError(e instanceof Error ? e.message : 'حدث خطأ، حاول مرة أخرى') } finally { setBusy(false) } }
  const titles:Record<string,string> = {welcome:'أهلاً بك في FLUX',choice:'مرحباً بك',email:'إنشاء حساب',username:'إنشاء حساب',password:'إنشاء حساب',login:'تسجيل دخول',otp:'التحقق من هويتك',forgot:'نسيت كلمة المرور؟',confirmEmail:'تحقق من بريدك',resetSent:'راجع بريدك الإلكتروني'}
