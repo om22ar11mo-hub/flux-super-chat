@@ -117,7 +117,7 @@ export function Messenger() {
     const kind = forceKind ?? mediaKind(file)
     const safe = file.name.replace(/[^\w.\-]/g, '_').slice(-80) || 'file'
     const path = `${selected.id}/${user.id}/${crypto.randomUUID()}-${safe}`
-    const up = await supabase.storage.from('attachments').upload(path, file, { contentType: file.type || undefined })
+    const up = await supabase.storage.from('attachments').upload(path, file, { contentType: file.type || 'application/octet-stream' })
     if (up.error) { toast.error(up.error.message); setBusy(false); return }
     const body = kind === 'image' ? '📷 صورة' : kind === 'video' ? '🎬 فيديو' : kind === 'voice' ? '🎤 رسالة صوتية' : `📎 ${file.name}`
     const r = await supabase.from('messages').insert({ body, conversation_id: selected.id, sender_id: user.id, kind, attachment_path: path }).select('id,body,kind,attachment_path,sender_id,created_at').single()
