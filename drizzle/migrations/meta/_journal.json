@@ -29,6 +29,13 @@
       "when": 1791520210273,
       "tag": "0003_flux_username_check",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1791692974120,
+      "tag": "0004_flux_message_actions_story_views",
+      "breakpoints": true
     }
   ]
 }
