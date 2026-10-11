@@ -321,6 +321,7 @@ function StatusViewer({ viewer, setViewer, people, avatars, mine, onDelete, onEd
       return () => { live = false; void supabase.removeChannel(ch) }
     }
     void supabase.from('status_views').upsert({ status_id: s.id }, { onConflict: 'status_id,viewer_id', ignoreDuplicates: true })
+    return undefined
   }, [s.id, mine])
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setViewer(null); if (e.key === 'ArrowLeft') next(); if (e.key === 'ArrowRight') prev() }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) })
   const p = people[s.user_id]
