@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { MessageCircle, UsersRound, Phone, Square, Search, Plus, ArrowRight, ArrowUpLeft, ArrowDownRight, CheckCheck, Mic, Send, Smile, Image, Video, FileText, Music, Camera, MapPin, ShieldCheck, LockKeyhole, ChevronLeft, Star, X, Settings, Moon, Sun, Radio, UserPlus, Bookmark, Trash2, Check, Pause, Type, MoreVertical } from 'lucide-react'
+import { MessageCircle, UsersRound, Phone, Square, Search, Plus, ArrowRight, ArrowUpLeft, ArrowDownRight, CheckCheck, Mic, Send, Smile, Image, Video, FileText, Music, Camera, MapPin, ShieldCheck, LockKeyhole, ChevronLeft, Star, X, Settings, Moon, Sun, Radio, UserPlus, Bookmark, Trash2, Check, Pause, Type, MoreVertical, Reply, Eye, Pencil, Play } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
@@ -12,7 +12,10 @@ import { signedUrl, mediaKind, timeLabel } from '@/lib/flux/media'
 
 type Person = { id: string; username: string; display_name: string; avatar_url: string | null; public_id: string }
 type Conv = { id: string; kind: string; title: string | null; members: string[]; self: boolean; peer?: Person | undefined; favorite: boolean; lastBody: string; lastAt: string; unread: number; communityId?: string | undefined; channel?: boolean; ownerId?: string | undefined }
-type Msg = { id: string; body: string; kind: string; attachment_path: string | null; sender_id: string; created_at: string }
+type Msg = { id: string; body: string; kind: string; attachment_path: string | null; sender_id: string; created_at: string; reply_to?: string | null; deleted_at?: string | null; conversation_id?: string }
+type Reaction = { message_id: string; user_id: string; emoji: string }
+const MSG_COLS = 'id,body,kind,attachment_path,sender_id,created_at,reply_to,deleted_at,conversation_id'
+const EMOJIS = ['❤️', '😂', '👍', '😮', '😢', '🙏']
 type Community = { id: string; name: string; description: string; kind: string; owner_id: string; conversation_id: string | null; members: number; joined: boolean }
 type Status = { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string }
 type Friendship = { id: string; requester_id: string; addressee_id: string; status: string }
@@ -30,12 +33,17 @@ export function Messenger() {
   const [selectedId, setSelectedId] = useState<string | null>(null); const [messages, setMessages] = useState<Msg[]>([])
   const [input, setInput] = useState(''); const [attach, setAttach] = useState(false); const [modal, setModal] = useState(''); const [formValue, setFormValue] = useState(''); const [formExtra, setFormExtra] = useState(''); const [picked, setPicked] = useState<string[]>([]); const [busy, setBusy] = useState(false)
   const [accept, setAccept] = useState('image/*'); const [capture, setCapture] = useState(false); const [viewer, setViewer] = useState<{ list: Status[]; index: number } | null>(null)
+  const [reactions, setReactions] = useState<Record<string, Reaction[]>>({}); const [replyTo, setReplyTo] = useState<Msg | null>(null); const [actionFor, setActionFor] = useState<Msg | null>(null)
   const [recSec, setRecSec] = useState(-1); const recorder = useRef<MediaRecorder | null>(null); const chunks = useRef<Blob[]>([]); const recTimer = useRef<number | undefined>(undefined)
   const fileRef = useRef<HTMLInputElement>(null); const statusFileRef = useRef<HTMLInputElement>(null); const bottom = useRef<HTMLDivElement>(null); const selectedRef = useRef<string | null>(null)
   selectedRef.current = selectedId
   const selected = convs.find(c => c.id === selectedId) ?? null
 
-  useEffect(() => { supabase.auth.getUser().then(({ data }) => { if (!data.user) void navigate({ to: '/auth' }); else setUser(data.user) }) }, [navigate])
+  useEffect(() => {
+    try { const v = JSON.parse(sessionStorage.getItem('flux-view') ?? '{}') as { tab?: string; c?: string | null; f?: string }; if (v.tab) setTab(v.tab); if (v.c) setSelectedId(v.c); if (v.f) setFilter(v.f) } catch { /* ignore */ }
+    void supabase.auth.getSession().then(({ data }) => { if (data.session?.user) setUser(data.session.user); else void navigate({ to: '/auth' }) })
+  }, [navigate])
+  useEffect(() => { if (user) sessionStorage.setItem('flux-view', JSON.stringify({ tab, c: selectedId, f: filter })) }, [user, tab, selectedId, filter])
 
   const loadData = useCallback(async () => {
     if (!user) return
@@ -76,21 +84,39 @@ export function Messenger() {
   }, [user])
 
   useEffect(() => { void loadData() }, [loadData])
+  const loadThread = useCallback(async (cid: string) => {
+    const r = await supabase.from('messages').select(MSG_COLS).eq('conversation_id', cid).order('created_at', { ascending: false }).limit(200)
+    const list = (r.data ?? []).reverse(); const ids = list.map(m => m.id)
+    const [h, re] = ids.length ? await Promise.all([supabase.from('message_hidden').select('message_id').in('message_id', ids), supabase.from('message_reactions').select('message_id,user_id,emoji').in('message_id', ids)]) : [{ data: [] as { message_id: string }[] }, { data: [] as Reaction[] }]
+    if (selectedRef.current !== cid) return
+    const hidden = new Set((h.data ?? []).map(x => x.message_id)); const g: Record<string, Reaction[]> = {}; (re.data ?? []).forEach(x => { (g[x.message_id] ??= []).push(x) })
+    setMessages(list.filter(m => !hidden.has(m.id))); setReactions(g)
+  }, [])
   useEffect(() => {
     if (!user) return
-    let t: number | undefined
-    const later = () => { window.clearTimeout(t); t = window.setTimeout(() => void loadData(), 400) }
-    const ch = supabase.channel('flux-live').on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, payload => { const m = payload.new as Msg & { conversation_id: string }; if (m.conversation_id === selectedRef.current) setMessages(ms => ms.some(x => x.id === m.id) ? ms : [...ms, m]); later() }).on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, later).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversation_members' }, later).subscribe()
-    return () => { window.clearTimeout(t); void supabase.removeChannel(ch) }
-  }, [user, loadData])
+    let t: number | undefined; let tt: number | undefined
+    const later = () => { window.clearTimeout(t); t = window.setTimeout(() => void loadData(), 300) }
+    const thread = () => { window.clearTimeout(tt); tt = window.setTimeout(() => { if (selectedRef.current) void loadThread(selectedRef.current) }, 120) }
+    const ch = supabase.channel(`flux-live-${user.id}-${Date.now()}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, payload => { const m = payload.new as Msg; if (m.conversation_id === selectedRef.current) { setMessages(ms => ms.some(x => x.id === m.id) ? ms : [...ms, m]); if (m.sender_id !== user.id) void supabase.from('conversation_members').update({ last_read_at: new Date().toISOString() }).eq('conversation_id', m.conversation_id).eq('user_id', user.id) } later() })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, payload => { const m = payload.new as Msg; if (m.conversation_id === selectedRef.current) setMessages(ms => ms.map(x => x.id === m.id ? { ...x, ...m } : x)); later() })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, thread)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, later)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'statuses' }, later)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversation_members' }, later).subscribe()
+    // safety net: keep things fresh even if the live connection drops
+    const poll = window.setInterval(() => { if (document.visibilityState === 'visible') { thread(); } }, 4000)
+    const pollList = window.setInterval(() => { if (document.visibilityState === 'visible') later() }, 15000)
+    const onFocus = () => { thread(); later() }
+    window.addEventListener('focus', onFocus)
+    return () => { window.clearTimeout(t); window.clearTimeout(tt); window.clearInterval(poll); window.clearInterval(pollList); window.removeEventListener('focus', onFocus); void supabase.removeChannel(ch) }
+  }, [user, loadData, loadThread])
   useEffect(() => {
     if (!selectedId || !user) return
-    let live = true
-    void supabase.from('messages').select('id,body,kind,attachment_path,sender_id,created_at').eq('conversation_id', selectedId).order('created_at').limit(500).then(r => { if (live) setMessages(r.data ?? []) })
+    setMessages([]); setReactions({}); setReplyTo(null); void loadThread(selectedId)
     void supabase.from('conversation_members').update({ last_read_at: new Date().toISOString() }).eq('conversation_id', selectedId).eq('user_id', user.id)
     setConvs(cs => cs.map(c => c.id === selectedId ? { ...c, unread: 0 } : c))
-    return () => { live = false }
-  }, [selectedId, user])
+  }, [selectedId, user, loadThread])
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages])
 
   const friends = useMemo(() => friendships.filter(f => f.status === 'accepted').map(f => people[f.requester_id === user?.id ? f.addressee_id : f.requester_id]).filter((p): p is Person => !!p), [friendships, people, user])
@@ -106,7 +132,7 @@ export function Messenger() {
   async function send(body = input) {
     if (!body.trim() || !selected || !user) return
     setInput(''); setAttach(false)
-    const r = await supabase.from('messages').insert({ body: body.trim(), conversation_id: selected.id, sender_id: user.id, kind: 'text' }).select('id,body,kind,attachment_path,sender_id,created_at').single()
+    const r = await supabase.from('messages').insert({ body: body.trim(), conversation_id: selected.id, sender_id: user.id, kind: 'text', reply_to: replyTo?.id ?? null }).select(MSG_COLS).single(); setReplyTo(null)
     if (r.error) { toast.error(selected.channel ? 'النشر في القناة لمالكها فقط' : r.error.message); setInput(body); return }
     setMessages(ms => ms.some(x => x.id === r.data.id) ? ms : [...ms, r.data])
   }
@@ -120,7 +146,7 @@ export function Messenger() {
     const up = await supabase.storage.from('attachments').upload(path, file, { contentType: file.type || 'application/octet-stream' })
     if (up.error) { toast.error(up.error.message); setBusy(false); return }
     const body = kind === 'image' ? '📷 صورة' : kind === 'video' ? '🎬 فيديو' : kind === 'voice' ? '🎤 رسالة صوتية' : `📎 ${file.name}`
-    const r = await supabase.from('messages').insert({ body, conversation_id: selected.id, sender_id: user.id, kind, attachment_path: path }).select('id,body,kind,attachment_path,sender_id,created_at').single()
+    const r = await supabase.from('messages').insert({ body, conversation_id: selected.id, sender_id: user.id, kind, attachment_path: path, reply_to: replyTo?.id ?? null }).select(MSG_COLS).single(); setReplyTo(null)
     if (r.error) toast.error(r.error.message); else setMessages(ms => ms.some(x => x.id === r.data.id) ? ms : [...ms, r.data])
     setBusy(false)
   }
@@ -168,6 +194,16 @@ export function Messenger() {
   async function deleteStatus(s: Status) { await supabase.from('statuses').delete().eq('id', s.id); setViewer(null); void loadData() }
   async function call(personId?: string) { setModal('call'); if (user && personId && personId !== user.id) await supabase.from('call_logs').insert({ caller_id: user.id, recipient_id: personId, status: 'missed' }) }
   async function toggleFavorite() { if (!selected || !user) return; const fav = !selected.favorite; setConvs(cs => cs.map(c => c.id === selected.id ? { ...c, favorite: fav } : c)); await supabase.from('conversation_members').update({ favorite: fav }).eq('conversation_id', selected.id).eq('user_id', user.id); toast.success(fav ? 'أضيفت إلى المفضلة' : 'أزيلت من المفضلة'); setModal('') }
+  async function react(m: Msg, emoji: string) {
+    if (!user) return; setActionFor(null)
+    const mineR = reactions[m.id]?.find(r => r.user_id === user.id)
+    setReactions(g => ({ ...g, [m.id]: [...(g[m.id] ?? []).filter(r => r.user_id !== user.id), ...(mineR?.emoji === emoji ? [] : [{ message_id: m.id, user_id: user.id, emoji }])] }))
+    const r = mineR?.emoji === emoji ? await supabase.from('message_reactions').delete().eq('message_id', m.id).eq('user_id', user.id) : await supabase.from('message_reactions').upsert({ message_id: m.id, user_id: user.id, emoji })
+    if (r.error) toast.error('تعذر إضافة التفاعل')
+  }
+  async function deleteForMe(m: Msg) { setActionFor(null); setMessages(ms => ms.filter(x => x.id !== m.id)); const r = await supabase.from('message_hidden').insert({ message_id: m.id }); if (r.error) toast.error('تعذر الحذف'); else toast.success('حُذفت الرسالة لديك فقط') }
+  async function deleteForAll(m: Msg) { setActionFor(null); const r = await supabase.rpc('flux_delete_message', { mid: m.id }); if (r.error) toast.error(r.error.message); else { setMessages(ms => ms.map(x => x.id === m.id ? { ...x, deleted_at: new Date().toISOString(), body: 'تم حذف هذه الرسالة', attachment_path: null, kind: 'text' } : x)); toast.success('حُذفت الرسالة لدى الجميع') } }
+  async function editStatus(st: Status, body: string) { const r = await supabase.from('statuses').update({ body }).eq('id', st.id); if (r.error) { toast.error('تعذر التعديل'); return false } setStatuses(ss => ss.map(x => x.id === st.id ? { ...x, body } : x)); toast.success('تم تعديل الحالة'); return true }
   async function signOut() { await supabase.auth.signOut(); await navigate({ to: '/auth' }) }
   function menuAction(v: string) { if (v === 'favorites') { setFilter('favorites'); setTab('chats') } else if (v === 'signout') void signOut(); else void navigate({ to: '/settings', search: { section: v === 'settings' ? undefined : v } }) }
 
@@ -208,16 +244,24 @@ export function Messenger() {
       <nav className="bottom-nav" aria-label="التنقل الرئيسي">{tabs.map(t => <Button variant="ghost" key={t.id} className={tab === t.id ? 'active' : ''} onClick={() => { setTab(t.id); setSelectedId(null) }}><span><t.icon size={20} /></span>{t.label}</Button>)}</nav></aside>
 
     <section className={`chat-panel ${selected ? 'is-open' : ''}`}>{selected ? <><header className="chat-header"><div className="chat-person"><IconButton label="رجوع للدردشات" className="mobile-back" onClick={() => setSelectedId(null)}><ArrowRight /></IconButton><Button variant="ghost" className="chat-person-link" onClick={() => { if (selected.peer) void navigate({ to: '/u/$id', params: { id: selected.peer.id } }); else if (selected.self) menuAction('account'); else openModal('members') }}>{selected.self ? <span className="flux-avatar small avatar-0 saved-avatar"><Bookmark /></span> : <Avatar name={convName(selected)} small src={convAvatar(selected)} />}<div><h2>{convName(selected)}</h2><p className="chat-sub">{selected.self ? 'مساحتك الخاصة' : selected.kind === 'group' ? `${selected.members.length} ${selected.channel ? 'متابع' : 'عضو'}` : `@${selected.peer?.username ?? ''}`}</p></div></Button></div><div className="chat-actions">{!selected.self && selected.kind === 'direct' && <><IconButton label="اتصال صوتي" onClick={() => void call(selected.peer?.id)}><Phone /></IconButton><IconButton label="اتصال فيديو" onClick={() => void call(selected.peer?.id)}><Video /></IconButton><span className="vertical-separator" /></>}<IconButton label="بحث في المحادثة" onClick={() => openModal('searchmessages')}><Search /></IconButton><IconButton label="خيارات المحادثة" onClick={() => openModal('chatoptions')}><MoreVertical /></IconButton></div></header>
-      <div className="messages-area"><div className="chat-security"><ShieldCheck size={14} /><span>{selected.self ? 'رسائلك المحفوظة مرئية لك وحدك.' : 'هذه المحادثة خاصة. لا يطّلع عليها فريق FLUX.'}</span></div>{!messages.length && <div className="chat-empty"><Empty icon={selected.self ? Bookmark : MessageCircle} title={selected.self ? 'احفظ أي شيء هنا' : 'ابدأ المحادثة'} text={selected.self ? 'ملاحظات، صور، روابط، ورسائل صوتية لنفسك.' : `أرسل أول رسالة إلى ${convName(selected)}.`} /></div>}<div className="message-list">{messages.map((m, i) => { const mine = m.sender_id === user.id; const prev = messages[i - 1]; const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(m.created_at).toDateString(); return <div key={m.id}>{newDay && <span className="day-divider">{new Date(m.created_at).toDateString() === new Date().toDateString() ? 'اليوم' : new Date(m.created_at).toLocaleDateString('ar', { weekday: 'long', day: 'numeric', month: 'long' })}</span>}<div className={`message-line ${mine ? 'mine' : 'theirs'}`}><div className={`message-bubble ${m.attachment_path && m.kind !== 'file' ? 'media-bubble' : ''}`}>{selected.kind === 'group' && !mine && <b className="sender-name">{label(people[m.sender_id])}</b>}{m.attachment_path ? <Attachment m={m} /> : <span className="message-text">{m.body}</span>}<span className="bubble-meta"><time>{new Date(m.created_at).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' })}</time>{mine && <CheckCheck size={15} />}</span></div></div></div> })}</div><div ref={bottom} /></div>
+      <div className="messages-area"><div className="chat-security"><ShieldCheck size={14} /><span>{selected.self ? 'رسائلك المحفوظة مرئية لك وحدك.' : 'هذه المحادثة خاصة. لا يطّلع عليها فريق FLUX.'}</span></div>{!messages.length && <div className="chat-empty"><Empty icon={selected.self ? Bookmark : MessageCircle} title={selected.self ? 'احفظ أي شيء هنا' : 'ابدأ المحادثة'} text={selected.self ? 'ملاحظات، صور، روابط، ورسائل صوتية لنفسك.' : `أرسل أول رسالة إلى ${convName(selected)}.`} /></div>}<div className="message-list">{messages.map((m, i) => { const mine = m.sender_id === user.id; const prev = messages[i - 1]; const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(m.created_at).toDateString(); return <div key={m.id}>{newDay && <span className="day-divider">{new Date(m.created_at).toDateString() === new Date().toDateString() ? 'اليوم' : new Date(m.created_at).toLocaleDateString('ar', { weekday: 'long', day: 'numeric', month: 'long' })}</span>}<div className={`message-line ${mine ? 'mine' : 'theirs'}`}><div className={`message-bubble ${m.attachment_path && m.kind !== 'file' ? 'media-bubble' : ''} ${m.deleted_at ? 'deleted-bubble' : ''}`} onContextMenu={e => { e.preventDefault(); setActionFor(m) }} onDoubleClick={() => { if (!m.deleted_at) void react(m, '❤️') }}>{selected.kind === 'group' && !mine && <b className="sender-name">{label(people[m.sender_id])}</b>}{m.reply_to && !m.deleted_at && (() => { const o = messages.find(x => x.id === m.reply_to); return <span className="reply-quote"><b>{o ? (o.sender_id === user.id ? 'أنت' : label(people[o.sender_id])) : 'رسالة'}</b><span>{o ? (o.deleted_at ? 'تم حذف هذه الرسالة' : o.body) : 'رسالة غير متاحة'}</span></span> })()}{m.deleted_at ? <span className="message-text deleted-text"><Trash2 size={13} /> {mine ? 'لقد حذفت هذه الرسالة' : 'تم حذف هذه الرسالة'}</span> : m.attachment_path ? <Attachment m={m} /> : <span className="message-text">{m.body}</span>}<span className="bubble-meta"><time>{new Date(m.created_at).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' })}</time>{mine && !m.deleted_at && <CheckCheck size={15} />}</span>{!m.deleted_at && <button type="button" className="bubble-more" aria-label="خيارات الرسالة" onClick={() => setActionFor(m)}><MoreVertical size={14} /></button>}{!!reactions[m.id]?.length && <span className="bubble-reactions">{[...new Set(reactions[m.id]!.map(r => r.emoji))].join('')}{reactions[m.id]!.length > 1 && <small>{reactions[m.id]!.length}</small>}</span>}</div></div></div> })}</div><div ref={bottom} /></div>
       <div className="composer-wrap">{!canWrite ? <p className="channel-note"><Radio size={14} /> مالك القناة فقط يمكنه النشر هنا.</p> : <>{attach && <div className="attachment-panel"><div className="attachment-handle" /><div className="attachment-grid">{attachments.map(a => <Button variant="ghost" key={a.label} onClick={() => { if (a.label === 'موقع') { if (!navigator.geolocation) { toast.error('الموقع غير متاح'); return } navigator.geolocation.getCurrentPosition(pos => void send(`📍 موقعي: https://maps.google.com/?q=${pos.coords.latitude},${pos.coords.longitude}`), () => toast.error('تعذر الوصول للموقع')); return } setAccept(a.accept); setCapture(!!a.capture); setTimeout(() => fileRef.current?.click(), 0) }}><span className={`attachment-icon avatar-${a.color}`}><a.icon /></span>{a.label}</Button>)}</div></div>}
         {recSec >= 0 ? <div className="composer recording"><IconButton label="إلغاء التسجيل" onClick={() => stopRecording(false)}><Trash2 /></IconButton><div className="rec-indicator"><i /> جارٍ التسجيل <b dir="ltr">{Math.floor(recSec / 60)}:{String(recSec % 60).padStart(2, '0')}</b></div><Button size="icon" className="send-button" aria-label="إرسال الرسالة الصوتية" onClick={() => stopRecording(true)}><Send /></Button></div>
-          : <form className="composer" onSubmit={e => { e.preventDefault(); void send() }}><IconButton label="إضافة مرفق" onClick={() => setAttach(!attach)} className={attach ? 'active' : ''}>{attach ? <X /> : <Plus />}</IconButton><div className="composer-input"><input aria-label="اكتب رسالة" placeholder={busy ? 'جارٍ الرفع…' : 'اكتب رسالة…'} maxLength={4000} value={input} onChange={e => setInput(e.target.value)} /><IconButton label="إضافة رمز تعبيري" onClick={() => setInput(s => s + '😊')}><Smile /></IconButton></div>{input.trim() ? <Button size="icon" type="submit" className="send-button" aria-label="إرسال الرسالة"><Send /></Button> : <IconButton label="تسجيل رسالة صوتية" className="mic-button" onClick={() => void startRecording()}><Mic /></IconButton>}</form>}</>}</div></>
+          : <>{replyTo && <div className="reply-bar"><Reply size={16} /><div><b>الرد على {replyTo.sender_id === user.id ? 'نفسك' : label(people[replyTo.sender_id])}</b><span>{replyTo.body}</span></div><IconButton label="إلغاء الرد" onClick={() => setReplyTo(null)}><X /></IconButton></div>}<form className="composer" onSubmit={e => { e.preventDefault(); void send() }}><IconButton label="إضافة مرفق" onClick={() => setAttach(!attach)} className={attach ? 'active' : ''}>{attach ? <X /> : <Plus />}</IconButton><div className="composer-input"><input aria-label="اكتب رسالة" placeholder={busy ? 'جارٍ الرفع…' : 'اكتب رسالة…'} maxLength={4000} value={input} onChange={e => setInput(e.target.value)} /><IconButton label="إضافة رمز تعبيري" onClick={() => setInput(s => s + '😊')}><Smile /></IconButton></div>{input.trim() ? <Button size="icon" type="submit" className="send-button" aria-label="إرسال الرسالة"><Send /></Button> : <IconButton label="تسجيل رسالة صوتية" className="mic-button" onClick={() => void startRecording()}><Mic /></IconButton>}</form></>}</>}</div></>
       : <div className="desktop-empty"><Logo large /><h2>{tab === 'chats' ? 'كل محادثة، بداية جديدة.' : tab === 'status' ? 'شارك لحظاتك.' : tab === 'communities' ? 'معاً، أقرب.' : 'صوتك يصل.'}</h2><p>{tab === 'chats' ? 'اختر محادثة أو أضف صديقاً جديداً.' : tab === 'status' ? 'نص، صورة أو فيديو يختفي بعد 24 ساعة.' : tab === 'communities' ? 'مساحة تجمعك بمن يشاركونك اهتماماتك.' : 'سجل مكالماتك هنا.'}</p><Button onClick={() => openModal(tab === 'chats' ? 'addfriend' : tab === 'status' ? 'status' : tab === 'communities' ? 'community' : 'newchat')}><Plus />{tab === 'chats' ? 'إضافة صديق' : tab === 'status' ? 'إضافة حالة' : tab === 'communities' ? 'إنشاء مجتمع' : 'مكالمة جديدة'}</Button><div><ShieldCheck size={15} /> خصوصيتك في قلب FLUX</div></div>}</section>
 
     <input hidden ref={fileRef} type="file" accept={accept} capture={capture ? 'environment' : undefined} onChange={e => { void sendFile(e.target.files?.[0]); e.target.value = '' }} />
     <input hidden ref={statusFileRef} type="file" accept="image/*,video/*" onChange={e => { void postStatus(e.target.files?.[0]); e.target.value = '' }} />
 
-    {viewer && <StatusViewer viewer={viewer} setViewer={setViewer} people={people} avatars={avatars} mine={viewer.list[0]?.user_id === user.id} onDelete={s => void deleteStatus(s)} onReply={id => { setViewer(null); void chatWith(id) }} />}
+    {viewer && <StatusViewer viewer={viewer} setViewer={setViewer} people={people} avatars={avatars} mine={viewer.list[0]?.user_id === user.id} onDelete={s => void deleteStatus(s)} onEdit={editStatus} onReply={id => { setViewer(null); void chatWith(id) }} />}
+    <Dialog open={!!actionFor} onOpenChange={o => { if (!o) setActionFor(null) }}><DialogContent dir="rtl" className="flux-dialog message-actions"><DialogTitle>خيارات الرسالة</DialogTitle><DialogDescription className="sr-only">رد، تفاعل أو حذف</DialogDescription>{actionFor && <>
+      {!actionFor.deleted_at && <div className="reaction-picker">{EMOJIS.map(e => <button type="button" key={e} className={reactions[actionFor.id]?.some(r => r.user_id === user.id && r.emoji === e) ? 'picked' : ''} onClick={() => void react(actionFor, e)}>{e}</button>)}</div>}
+      {!!reactions[actionFor.id]?.length && <p className="subtle">{reactions[actionFor.id]!.map(r => `${r.emoji} ${r.user_id === user.id ? 'أنت' : label(people[r.user_id])}`).join(' · ')}</p>}
+      {!actionFor.deleted_at && canWrite && <Button variant="outline" onClick={() => { setReplyTo(actionFor); setActionFor(null) }}><Reply /> رد</Button>}
+      {!actionFor.deleted_at && actionFor.kind === 'text' && <Button variant="outline" onClick={() => { void navigator.clipboard?.writeText(actionFor.body); toast.success('تم النسخ'); setActionFor(null) }}><FileText /> نسخ</Button>}
+      <Button variant="outline" onClick={() => void deleteForMe(actionFor)}><Trash2 /> حذف لدي فقط</Button>
+      {actionFor.sender_id === user.id && !actionFor.deleted_at && <Button variant="destructive" onClick={() => void deleteForAll(actionFor)}><Trash2 /> حذف لدى الجميع</Button>}
+    </>}</DialogContent></Dialog>
 
     <Dialog open={!!modal} onOpenChange={o => { if (!o) setModal('') }}><DialogContent dir="rtl" className="flux-dialog"><DialogTitle>{({ addfriend: 'إضافة صديق', newchat: 'محادثة جديدة', group: 'مجموعة جديدة', status: 'حالة نصية', community: 'إنشاء مجتمع', channel: 'إنشاء قناة', call: 'مكالمة', searchmessages: 'البحث في المحادثة', chatoptions: 'خيارات المحادثة', report: 'الإبلاغ عن مستخدم', members: 'الأعضاء' } as Record<string, string>)[modal] ?? 'FLUX'}</DialogTitle><DialogDescription className="sr-only">خيارات FLUX</DialogDescription>
       {modal === 'addfriend' ? <>
@@ -253,17 +297,40 @@ function Attachment({ m }: { m: Msg }) {
   return <a className="attachment-download" href={url} target="_blank" rel="noopener noreferrer"><FileText /> {m.body.replace(/^📎 /, '')}</a>
 }
 
-function StatusViewer({ viewer, setViewer, people, avatars, mine, onDelete, onReply }: { viewer: { list: Status[]; index: number }; setViewer: (v: { list: Status[]; index: number } | null) => void; people: Record<string, Person>; avatars: Record<string, string>; mine: boolean; onDelete: (s: Status) => void; onReply: (id: string) => void }) {
+function StatusViewer({ viewer, setViewer, people, avatars, mine, onDelete, onEdit, onReply }: { viewer: { list: Status[]; index: number }; setViewer: (v: { list: Status[]; index: number } | null) => void; people: Record<string, Person>; avatars: Record<string, string>; mine: boolean; onDelete: (s: Status) => void; onEdit: (s: Status, body: string) => Promise<boolean>; onReply: (id: string) => void }) {
   const s = viewer.list[viewer.index]!
-  const [url, setUrl] = useState(''); const [paused, setPaused] = useState(false)
+  const [url, setUrl] = useState(''); const [paused, setPaused] = useState(false); const [progress, setProgress] = useState(0)
+  const [views, setViews] = useState<{ viewer_id: string; viewed_at: string }[]>([]); const [showViews, setShowViews] = useState(false); const [editing, setEditing] = useState<string | null>(null)
+  const elapsed = useRef(0)
+  const hold = paused || showViews || editing !== null
   const next = useCallback(() => { if (viewer.index < viewer.list.length - 1) setViewer({ ...viewer, index: viewer.index + 1 }); else setViewer(null) }, [viewer, setViewer])
-  useEffect(() => { setUrl(''); if (s.media_path) void signedUrl('statuses', s.media_path).then(setUrl) }, [s.media_path])
-  useEffect(() => { if (paused || s.media_kind === 'video') return; const t = window.setTimeout(next, 6000); return () => window.clearTimeout(t) }, [s.id, paused, next, s.media_kind])
+  const prev = () => { if (viewer.index > 0) setViewer({ ...viewer, index: viewer.index - 1 }) }
+  useEffect(() => { setUrl(''); elapsed.current = 0; setProgress(0); setShowViews(false); setEditing(null); if (s.media_path) void signedUrl('statuses', s.media_path).then(setUrl) }, [s.id, s.media_path])
+  useEffect(() => {
+    if (hold || s.media_kind === 'video') return
+    let last = performance.now(); let raf = 0
+    const tick = (now: number) => { elapsed.current += now - last; last = now; const p = Math.min(1, elapsed.current / 6000); setProgress(p); if (p >= 1) next(); else raf = requestAnimationFrame(tick) }
+    raf = requestAnimationFrame(tick); return () => cancelAnimationFrame(raf)
+  }, [s.id, hold, next, s.media_kind])
+  useEffect(() => {
+    if (mine) {
+      let live = true
+      const load = () => void supabase.from('status_views').select('viewer_id,viewed_at').eq('status_id', s.id).order('viewed_at', { ascending: false }).then(r => { if (live) setViews(r.data ?? []) })
+      load()
+      const ch = supabase.channel(`views-${s.id}-${Date.now()}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'status_views', filter: `status_id=eq.${s.id}` }, load).subscribe()
+      return () => { live = false; void supabase.removeChannel(ch) }
+    }
+    void supabase.from('status_views').upsert({ status_id: s.id }, { onConflict: 'status_id,viewer_id', ignoreDuplicates: true })
+  }, [s.id, mine])
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setViewer(null); if (e.key === 'ArrowLeft') next(); if (e.key === 'ArrowRight') prev() }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) })
   const p = people[s.user_id]
-  return <div className="status-viewer" role="dialog" aria-label="عرض الحالة"><div className="status-bars">{viewer.list.map((x, i) => <span key={x.id} className={i < viewer.index ? 'done' : i === viewer.index ? (paused ? 'active paused' : 'active') : ''} />)}</div>
-    <header><Avatar name={label(p)} small src={avatars[s.user_id]} /><div><b>{mine ? 'حالتي' : label(p)}</b><small>{timeLabel(s.created_at)}</small></div><IconButton label={paused ? 'تشغيل' : 'إيقاف مؤقت'} onClick={() => setPaused(!paused)}>{paused ? <Send /> : <Pause />}</IconButton>{mine && <IconButton label="حذف الحالة" onClick={() => onDelete(s)}><Trash2 /></IconButton>}<IconButton label="إغلاق" onClick={() => setViewer(null)}><X /></IconButton></header>
-    <div className="status-stage" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); if (e.clientX - r.left > r.width / 2) { if (viewer.index > 0) setViewer({ ...viewer, index: viewer.index - 1 }) } else next() }}>{s.media_kind === 'image' ? (url ? <img src={url} alt="" /> : null) : s.media_kind === 'video' ? (url ? <video src={url} autoPlay playsInline controls onEnded={next} /> : null) : <div className="status-text">{s.body}</div>}{s.media_kind && !['📷', '🎬'].includes(s.body) && <p className="status-caption">{s.body}</p>}</div>
-    {!mine && <footer><Button variant="secondary" onClick={() => onReply(s.user_id)}><MessageCircle /> رد على الحالة</Button></footer>}</div>
+  const caption = s.media_kind && !['📷', '🎬'].includes(s.body)
+  return <div className="status-viewer" role="dialog" aria-label="عرض الحالة"><div className="status-bars">{viewer.list.map((x, i) => <span key={x.id}><i style={{ transform: `scaleX(${i < viewer.index ? 1 : i === viewer.index ? progress : 0})` }} /></span>)}</div>
+    <header><Avatar name={label(p)} small src={avatars[s.user_id]} /><div><b>{mine ? 'حالتي' : label(p)}</b><small>{timeLabel(s.created_at)}</small></div><IconButton label={paused ? 'تشغيل' : 'إيقاف مؤقت'} onClick={() => setPaused(!paused)}>{paused ? <Play /> : <Pause />}</IconButton>{mine && <IconButton label="تعديل الحالة" onClick={() => setEditing(s.body)}><Pencil /></IconButton>}{mine && <IconButton label="حذف الحالة" onClick={() => onDelete(s)}><Trash2 /></IconButton>}<IconButton label="إغلاق" onClick={() => setViewer(null)}><X /></IconButton></header>
+    <div className="status-stage" onPointerDown={() => setPaused(true)} onPointerUp={() => setPaused(false)} onClick={e => { const r = e.currentTarget.getBoundingClientRect(); if (e.clientX - r.left > r.width / 2) prev(); else next() }}>{s.media_kind === 'image' ? (url ? <img src={url} alt="" /> : null) : s.media_kind === 'video' ? (url ? <video src={url} autoPlay playsInline ref={v => { if (v) { if (hold) v.pause(); else void v.play().catch(() => undefined) } }} onTimeUpdate={e => { const v = e.currentTarget; if (v.duration) setProgress(v.currentTime / v.duration) }} onEnded={next} /> : null) : <div className="status-text">{s.body}</div>}{caption && <p className="status-caption">{s.body}</p>}</div>
+    {editing !== null && <form className="status-edit" onSubmit={async e => { e.preventDefault(); if (editing.trim() && await onEdit(s, editing.trim())) { viewer.list[viewer.index] = { ...s, body: editing.trim() }; setEditing(null) } }}><input autoFocus maxLength={700} value={editing} onChange={e => setEditing(e.target.value)} aria-label="نص الحالة" /><Button type="submit">حفظ</Button><Button type="button" variant="secondary" onClick={() => setEditing(null)}>إلغاء</Button></form>}
+    {mine ? <footer><Button variant="secondary" onClick={() => setShowViews(!showViews)}><Eye /> {views.length} مشاهدة</Button></footer> : <footer><Button variant="secondary" onClick={() => onReply(s.user_id)}><MessageCircle /> رد على الحالة</Button></footer>}
+    {mine && showViews && <div className="views-sheet"><h3>شاهدها {views.length}</h3>{views.map(v => <div className="contact-row compact" key={v.viewer_id}><Avatar name={label(people[v.viewer_id])} small src={avatars[v.viewer_id]} /><span className="contact-copy"><b>{label(people[v.viewer_id])}</b><small>{timeLabel(v.viewed_at)}</small></span></div>)}{!views.length && <p className="subtle">لم يشاهدها أحد بعد.</p>}</div>}</div>
 }
 
 function Empty({ icon: Icon, title, text, action, onAction }: { icon: LucideIcon; title: string; text: string; action?: string; onAction?: () => void }) { return <div className="empty-state"><div><Icon /></div><h3>{title}</h3><p>{text}</p>{action && <Button onClick={onAction}>{action} <Plus /></Button>}</div> }
