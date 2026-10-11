@@ -293,14 +293,52 @@ export type Database = {
         }
         Relationships: []
       }
+      message_hidden: {
+        Row: {
+          message_id: string
+          user_id: string
+        }
+        Insert: {
+          message_id: string
+          user_id?: string
+        }
+        Update: {
+          message_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      message_reactions: {
+        Row: {
+          created_at: string
+          emoji: string
+          message_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          emoji: string
+          message_id: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          emoji?: string
+          message_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       messages: {
         Row: {
           attachment_path: string | null
           body: string
           conversation_id: string
           created_at: string
+          deleted_at: string | null
           id: string
           kind: string
+          reply_to: string | null
           sender_id: string
         }
         Insert: {
@@ -308,8 +346,10 @@ export type Database = {
           body: string
           conversation_id: string
           created_at?: string
+          deleted_at?: string | null
           id?: string
           kind?: string
+          reply_to?: string | null
           sender_id?: string
         }
         Update: {
@@ -317,8 +357,10 @@ export type Database = {
           body?: string
           conversation_id?: string
           created_at?: string
+          deleted_at?: string | null
           id?: string
           kind?: string
+          reply_to?: string | null
           sender_id?: string
         }
         Relationships: [
@@ -397,6 +439,32 @@ export type Database = {
         }
         Relationships: []
       }
+      status_views: {
+        Row: {
+          status_id: string
+          viewed_at: string
+          viewer_id: string
+        }
+        Insert: {
+          status_id: string
+          viewed_at?: string
+          viewer_id?: string
+        }
+        Update: {
+          status_id?: string
+          viewed_at?: string
+          viewer_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "status_views_status_id_fkey"
+            columns: ["status_id"]
+            isOneToOne: false
+            referencedRelation: "statuses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       statuses: {
         Row: {
           body: string
@@ -469,6 +537,7 @@ export type Database = {
         Args: { group_title: string; members: string[] }
         Returns: string
       }
+      flux_delete_message: { Args: { mid: string }; Returns: undefined }
       flux_join_community: { Args: { comm: string }; Returns: string }
       flux_member: { Args: { cid: string }; Returns: boolean }
       flux_new_public_id: { Args: never; Returns: string }
