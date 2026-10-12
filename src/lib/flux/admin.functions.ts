@@ -10,7 +10,7 @@ export const adminData = createServerFn({method:'GET'}).middleware([requireSupab
  const users=canAdmin(role,'users')?await supabaseAdmin.from('profiles').select('*'):null
   const reportsRaw=canAdmin(role,'reports')?await context.supabase.from('reports').select('*').order('created_at',{ascending:false}):null
   // Sign media in frozen report snapshots so moderators can play voice/images.
-  const reports=reportsRaw?{data:await Promise.all((reportsRaw.data??[]).map(async r=>({...r,snapshot:Array.isArray(r.snapshot)?await Promise.all((r.snapshot as Record<string,unknown>[]).map(async m=>{const p=typeof m?.['attachment_path']==='string'?m['attachment_path'] as string:null;if(!p)return m;const s=await supabaseAdmin.storage.from('attachments').createSignedUrl(p,3600);return {...m,url:s.data?.signedUrl??null}})):r.snapshot})))}:null
+  const reports=reportsRaw?{data:await Promise.all((reportsRaw.data??[]).map(async r=>({...r,snapshot:Array.isArray(r.snapshot)?await Promise.all((r.snapshot as Record<string,string|null>[]).map(async (m):Promise<Record<string,string|null>>=>{const p=typeof m?.['attachment_path']==='string'?m['attachment_path'] as string:null;if(!p)return m;const s=await supabaseAdmin.storage.from('attachments').createSignedUrl(p,3600);return {...m,url:s.data?.signedUrl??null}})):[] as Record<string,string|null>[]})))}:null
  const communities=canAdmin(role,'communities')?await supabaseAdmin.from('communities').select('*'):null
  const logs=canAdmin(role,'audit')?await context.supabase.from('audit_log').select('*').order('created_at',{ascending:false}).limit(100):null
  const team=canAdmin(role,'team')?await supabaseAdmin.from('user_roles').select('*'):null

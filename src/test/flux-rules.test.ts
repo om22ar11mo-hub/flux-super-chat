@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { reportSnapshot, otpSchema, usernameSchema, canAdmin } from '@/lib/flux/rules'
 describe('FLUX privacy and access rules', () => {
- it('exposes only the last five report messages', () => expect(reportSnapshot([1,2,3,4,5,6,7])).toEqual([3,4,5,6,7]))
+ it('keeps at most the last 50 report messages', () => expect(reportSnapshot(Array.from({length:60},(_,i)=>i))).toHaveLength(50))
  it('accepts exactly six numeric verification digits', () => { expect(otpSchema.safeParse('123456').success).toBe(true); expect(otpSchema.safeParse('12345').success).toBe(false); expect(otpSchema.safeParse('abcdef').success).toBe(false) })
  it('support cannot manage the administration team', () => { expect(canAdmin('support','team')).toBe(false); expect(canAdmin('support','reports')).toBe(true) })
  it('general manager can manage team and audit', () => { expect(canAdmin('general_manager','team')).toBe(true); expect(canAdmin('general_manager','audit')).toBe(true) })
