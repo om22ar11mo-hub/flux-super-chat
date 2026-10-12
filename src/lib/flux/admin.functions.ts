@@ -29,7 +29,7 @@ export const adminAction=createServerFn({method:'POST'}).middleware([requireSupa
 })
 export const adminSetRole=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({handle:z.string().trim().min(1).max(60),role:z.enum(['none','support','content','operations','general_manager'])}).parse(data)).handler(async({context,data})=>{
   // The database function re-checks general_manager + AAL2 and writes the audit row atomically.
-  const r=await context.supabase.rpc('flux_admin_set_role',{handle:data.handle,new_role:data.role})
+  const r=await context.supabase.rpc('flux_admin_set_role' as never,{handle:data.handle,new_role:data.role} as never)
   if(r.error)throw new Error(r.error.message)
   return {ok:true}
 })
