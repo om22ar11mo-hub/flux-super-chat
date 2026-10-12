@@ -524,6 +524,10 @@ export type Database = {
         Args: { action_name: string; body_text: string; target: string }
         Returns: undefined
       }
+      flux_admin_set_role: {
+        Args: { handle: string; new_role: string }
+        Returns: undefined
+      }
       flux_channel_writer: { Args: { cid: string }; Returns: boolean }
       flux_create_community: {
         Args: {
