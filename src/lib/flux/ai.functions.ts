@@ -13,7 +13,7 @@ export const askFluxAi = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ mode: z.enum(['summary', 'reply', 'translate', 'ask']), question: z.string().max(1000), context: z.string().max(20000) }).parse(d))
   .handler(async ({ data }) => {
-    const key = process.env.LOVABLE_API_KEY
+    const key = process.env['LOVABLE_API_KEY']
     if (!key) throw new Error('AI unavailable')
     const res = await fetch('https://ai.gateway.lovable.dev/v1/chat/completions', {
       method: 'POST',
