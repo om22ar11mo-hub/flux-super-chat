@@ -68,3 +68,6 @@ html, body { overscroll-behavior-y: contain; }
 .voice-wave span { flex: 1; border-radius: 2px; background: color-mix(in oklab, currentColor 30%, transparent); transition: background .2s; }
 .voice-wave span.on { background: var(--primary); }
 .voice-time { font-size: .72rem; opacity: .75; font-variant-numeric: tabular-nums; min-width: 2.2rem; }
+.ai-panel { display: grid; gap: .75rem; }
+.ai-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.ai-answer { padding: .8rem; border-radius: 1rem; background: var(--muted); white-space: pre-wrap; line-height: 1.7; }
