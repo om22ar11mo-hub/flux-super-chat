@@ -103,7 +103,9 @@ export function Messenger() {
     const later = () => { window.clearTimeout(t); t = window.setTimeout(() => void loadData(), 300) }
     const thread = () => { window.clearTimeout(tt); tt = window.setTimeout(() => { if (selectedRef.current) void loadThread(selectedRef.current) }, 120) }
     const ch = supabase.channel(`flux-live-${user.id}-${Date.now()}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, payload => { const m = payload.new as Msg; if (m.conversation_id === selectedRef.current) { setMessages(ms => ms.some(x => x.id === m.id) ? ms : [...ms, m]); if (m.sender_id !== user.id) void supabase.from('conversation_members').update({ last_read_at: new Date().toISOString() }).eq('conversation_id', m.conversation_id).eq('user_id', user.id) } later() })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, payload => { const m = payload.new as Msg; if (m.conversation_id === selectedRef.current) { setMessages(ms => ms.some(x => x.id === m.id) ? ms : [...ms, m]); if (m.sender_id !== user.id) void supabase.from('conversation_members').update({ last_read_at: new Date().toISOString() }).eq('conversation_id', m.conversation_id).eq('user_id', user.id) }
+        if (m.sender_id !== user.id && (m.conversation_id !== selectedRef.current || document.hidden)) { const text = m.kind === 'voice' ? '🎤 رسالة صوتية' : m.body.slice(0, 120); if (document.hidden && 'Notification' in window && Notification.permission === 'granted') { try { new Notification('FLUX — رسالة جديدة', { body: text, icon: '/favicon.svg', tag: m.conversation_id }) } catch { /* ignore */ } } else toast(text, { description: 'رسالة جديدة', action: { label: 'فتح', onClick: () => setSelectedId(m.conversation_id) } }) }
+        later() })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, payload => { const m = payload.new as Msg; if (m.conversation_id === selectedRef.current) setMessages(ms => ms.map(x => x.id === m.id ? { ...x, ...m } : x)); later() })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, thread)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, later)
@@ -120,9 +122,22 @@ export function Messenger() {
   useEffect(() => {
     if (!selectedId || !user) return
     setMessages([]); setReactions({}); setReplyTo(null); void loadThread(selectedId)
-    void supabase.from('conversation_members').update({ last_read_at: new Date().toISOString() }).eq('conversation_id', selectedId).eq('user_id', user.id)
-    setConvs(cs => cs.map(c => c.id === selectedId ? { ...c, unread: 0 } : c))
-  }, [selectedId, user, loadThread])
+    const cid = selectedId; const uid = user.id
+    const markRead = () => { setConvs(cs => cs.map(c => c.id === cid ? { ...c, unread: 0 } : c)); return supabase.from('conversation_members').update({ last_read_at: new Date().toISOString() }).eq('conversation_id', cid).eq('user_id', uid).then(() => { setConvs(cs => cs.map(c => c.id === cid ? { ...c, unread: 0 } : c)) }) }
+    void markRead()
+    return () => { void markRead().then(() => void loadData()) }
+  }, [selectedId, user, loadThread, loadData])
+  // device back button: step back inside the app instead of leaving it
+  const navState = useRef({ viewer: false, modal: false, chat: false }); navState.current = { viewer: !!viewer, modal: !!modal, chat: !!selectedId }
+  const depth = (viewer ? 1 : 0) + (modal ? 1 : 0) + (selectedId ? 1 : 0)
+  const lastDepth = useRef(0)
+  useEffect(() => { if (depth > lastDepth.current) window.history.pushState({ flux: depth }, ''); lastDepth.current = depth }, [depth])
+  useEffect(() => {
+    const onPop = () => { const n = navState.current; lastDepth.current = Math.max(0, lastDepth.current - 1); if (n.viewer) setViewer(null); else if (n.modal) setModal(''); else if (n.chat) setSelectedId(null) }
+    window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  // notifications for new messages outside the open chat
+  useEffect(() => { if (user && 'Notification' in window && Notification.permission === 'default') void Notification.requestPermission() }, [user])
   useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages])
 
   const friends = useMemo(() => friendships.filter(f => f.status === 'accepted').map(f => people[f.requester_id === user?.id ? f.addressee_id : f.requester_id]).filter((p): p is Person => !!p), [friendships, people, user])
@@ -308,7 +323,7 @@ function Attachment({ m }: { m: Msg }) {
   if (!url) return <span className="media-loading">{m.body}</span>
   if (m.kind === 'image') return <a href={url} target="_blank" rel="noopener noreferrer"><img className="bubble-media" src={url} alt="صورة" loading="lazy" /></a>
   if (m.kind === 'video') return <video className="bubble-media" src={url} controls playsInline preload="metadata" />
-  if (m.kind === 'voice') return <audio className="bubble-audio" src={url} controls preload="metadata" />
+  if (m.kind === 'voice') return <VoicePlayer url={url} />
   return <a className="attachment-download" href={url} target="_blank" rel="noopener noreferrer"><FileText /> {m.body.replace(/^📎 /, '')}</a>
 }
 
@@ -350,3 +365,16 @@ function StatusViewer({ viewer, setViewer, people, avatars, mine, onDelete, onEd
 }
 
 function Empty({ icon: Icon, title, text, action, onAction }: { icon: LucideIcon; title: string; text: string; action?: string; onAction?: () => void }) { return <div className="empty-state"><div><Icon /></div><h3>{title}</h3><p>{text}</p>{action && <Button onClick={onAction}>{action} <Plus /></Button>}</div> }
+
+function VoicePlayer({ url }: { url: string }) {
+  const a = useRef<HTMLAudioElement>(null); const [playing, setPlaying] = useState(false); const [t, setT] = useState(0); const [d, setD] = useState(0)
+  const fmt = (x: number) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`
+  const bars = useMemo(() => Array.from({ length: 28 }, (_, i) => 30 + Math.abs(Math.sin(i * 1.7 + url.length)) * 70), [url])
+  const pct = d ? t / d : 0
+  return <div className="voice-player" dir="ltr">
+    <audio ref={a} src={url} preload="metadata" onLoadedMetadata={e => setD(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0)} onTimeUpdate={e => setT(e.currentTarget.currentTime)} onEnded={() => { setPlaying(false); setT(0) }} />
+    <button type="button" className="voice-play" aria-label={playing ? 'إيقاف' : 'تشغيل'} onClick={() => { const el = a.current; if (!el) return; if (el.paused) { void el.play(); setPlaying(true) } else { el.pause(); setPlaying(false) } }}>{playing ? <Pause /> : <Play />}</button>
+    <div className="voice-wave" onClick={e => { const el = a.current; if (!el || !d) return; const r = e.currentTarget.getBoundingClientRect(); el.currentTime = ((e.clientX - r.left) / r.width) * d }}>{bars.map((h, i) => <span key={i} style={{ height: `${h}%` }} className={i / bars.length <= pct ? 'on' : ''} />)}</div>
+    <span className="voice-time">{fmt(playing || t ? t : d)}</span>
+  </div>
+}

@@ -58,3 +58,13 @@
 .report-thread { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
 .report-message small { display: block; opacity: .7; font-size: 11px; } .report-message.reported { border-inline-start: 3px solid var(--destructive); }
 .report-media { max-width: 220px; border-radius: 10px; } .admin-select { border-radius: 10px; padding: 8px; background: var(--card); border: 1px solid var(--border); }
+
+html, body { overscroll-behavior-y: contain; }
+.voice-player { display: flex; align-items: center; gap: .6rem; min-width: 220px; padding: .25rem .1rem; }
+.voice-play { flex: none; width: 2.4rem; height: 2.4rem; border-radius: 999px; display: grid; place-items: center; background: var(--primary); color: var(--primary-foreground); box-shadow: 0 4px 14px color-mix(in oklab, var(--primary) 40%, transparent); transition: transform .15s; }
+.voice-play:active { transform: scale(.92); }
+.voice-play svg { width: 1.1rem; height: 1.1rem; fill: currentColor; }
+.voice-wave { flex: 1; height: 1.8rem; display: flex; align-items: center; gap: 2px; cursor: pointer; }
+.voice-wave span { flex: 1; border-radius: 2px; background: color-mix(in oklab, currentColor 30%, transparent); transition: background .2s; }
+.voice-wave span.on { background: var(--primary); }
+.voice-time { font-size: .72rem; opacity: .75; font-variant-numeric: tabular-nums; min-width: 2.2rem; }
