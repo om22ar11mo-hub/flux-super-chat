@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Mic, MicOff, Phone, PhoneOff, Video, VideoOff } from 'lucide-react'
+import { Mic, MicOff, Moon, Phone, PhoneOff, Video, VideoOff, Volume1, Volume2 } from 'lucide-react'
 import { supabase } from '@/integrations/supabase/client'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { Avatar } from './primitives'
@@ -27,12 +27,17 @@ export type CallState = {
   seconds: number
   muted: boolean
   cameraOff: boolean
+  speaker: boolean
+  canSpeaker: boolean
+  dimMode: 'off' | 'manual' | 'near'
   start: (peerId: string, peerName: string, kind: CallKind, peerAvatar?: string) => void
   accept: () => void
   reject: () => void
   hangup: () => void
   toggleMute: () => void
   toggleCamera: () => void
+  toggleSpeaker: () => void
+  toggleDim: () => void
   localRef: React.RefObject<HTMLVideoElement | null>
   remoteRef: React.RefObject<HTMLVideoElement | null>
 }
@@ -45,6 +50,12 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
   const [seconds, setSeconds] = useState(0)
   const [muted, setMuted] = useState(false)
   const [cameraOff, setCameraOff] = useState(false)
+  const [speaker, setSpeaker] = useState(true)
+  const [canSpeaker, setCanSpeaker] = useState(false)
+  const [dimMode, setDimMode] = useState<'off' | 'manual' | 'near'>('off')
+  const audioCtx = useRef<AudioContext | null>(null)
+  const ringTimer = useRef<number | undefined>(undefined)
+  const wakeLock = useRef<{ release: () => Promise<void> } | null>(null)
   const pc = useRef<RTCPeerConnection | null>(null)
   const room = useRef<RealtimeChannel | null>(null)
   const inbox = useRef<RealtimeChannel | null>(null)
@@ -63,7 +74,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
     if (room.current) void supabase.removeChannel(room.current); room.current = null
     if (remoteRef.current) remoteRef.current.srcObject = null
     if (localRef.current) localRef.current.srcObject = null
-    setPhase('idle'); setSeconds(0); setMuted(false); setCameraOff(false)
+    setPhase('idle'); setSeconds(0); setMuted(false); setCameraOff(false); setSpeaker(true); setDimMode('off')
   }, [])
 
   const send = useCallback((msg: Signal) => {
@@ -120,6 +131,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
       if (phase !== 'idle') return
       callId.current = p.callId; peerId.current = p.from
       setKind(p.kind); setPeerName(p.fromName); setPhase('incoming')
+      if (document.hidden) void navigator.serviceWorker?.ready.then(r => r.active?.postMessage({ type: 'incoming-call', title: p.kind === 'video' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة', body: p.fromName })).catch(() => undefined)
     }).subscribe()
     inbox.current = ch
     return () => { void supabase.removeChannel(ch); inbox.current = null }
@@ -206,9 +218,83 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
     setCameraOff(c => !c)
   }, [])
 
+  const toggleDim = useCallback(() => setDimMode(m => (m === 'off' ? 'manual' : 'off')), [])
+
+  const toggleSpeaker = useCallback(async () => {
+    const el = remoteRef.current as (HTMLVideoElement & { setSinkId?: (id: string) => Promise<void> }) | null
+    if (!el?.setSinkId) return
+    try {
+      const outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput')
+      const ear = outs.find(d => /ear|handset|receiver|communications|سماعة الأذن/i.test(d.label))
+      const loud = outs.find(d => /speaker|loud|مكبر/i.test(d.label)) ?? outs.find(d => d.deviceId === 'default') ?? outs[0]
+      const next = !speaker
+      const target = next ? loud : ear
+      if (!target) return
+      await el.setSinkId(target.deviceId)
+      setSpeaker(next)
+    } catch { /* output switching isn't supported on this device */ }
+  }, [speaker])
+
+  useEffect(() => {
+    const unlock = () => {
+      try {
+        if (!audioCtx.current) audioCtx.current = new AudioContext()
+        if (audioCtx.current.state === 'suspended') void audioCtx.current.resume()
+      } catch { /* audio unavailable */ }
+      if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission().catch(() => undefined)
+    }
+    window.addEventListener('pointerdown', unlock, { once: true })
+    window.addEventListener('keydown', unlock, { once: true })
+    return () => { window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock) }
+  }, [])
+
+  useEffect(() => {
+    window.clearInterval(ringTimer.current); ringTimer.current = undefined
+    if (phase !== 'incoming' && phase !== 'outgoing') { navigator.vibrate?.(0); if (phase !== 'idle') void navigator.serviceWorker?.ready.then(r => r.active?.postMessage({ type: 'clear-call' })).catch(() => undefined); return }
+    const tone = (freq: number, start: number, dur: number) => {
+      const ctx = audioCtx.current
+      if (!ctx || ctx.state !== 'running') return
+      const o = ctx.createOscillator(); const g = ctx.createGain(); const t0 = ctx.currentTime + start
+      o.type = 'sine'; o.frequency.value = freq
+      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.28, t0 + 0.02); g.gain.setValueAtTime(0.28, t0 + dur - 0.04); g.gain.linearRampToValueAtTime(0, t0 + dur)
+      o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + dur + 0.05)
+    }
+    const cycle = () => {
+      if (phase === 'incoming') { tone(880, 0, 0.18); tone(660, 0.22, 0.18); tone(880, 0.6, 0.18); tone(660, 0.82, 0.18); navigator.vibrate?.([300, 150, 300]) }
+      else tone(425, 0, 1)
+    }
+    cycle()
+    ringTimer.current = window.setInterval(cycle, phase === 'incoming' ? 2200 : 4000)
+    return () => { window.clearInterval(ringTimer.current); ringTimer.current = undefined; navigator.vibrate?.(0) }
+  }, [phase])
+
+  useEffect(() => {
+    if (phase === 'idle') return
+    const wl = (navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }).wakeLock
+    void wl?.request('screen').then(l => { wakeLock.current = l }).catch(() => undefined)
+    return () => { void wakeLock.current?.release().catch(() => undefined); wakeLock.current = null }
+  }, [phase])
+
+  useEffect(() => {
+    if (phase !== 'active') return
+    const el = remoteRef.current as (HTMLVideoElement & { setSinkId?: unknown }) | null
+    if (!el || typeof el.setSinkId !== 'function') return
+    void navigator.mediaDevices.enumerateDevices().then(list => setCanSpeaker(list.filter(d => d.kind === 'audiooutput').length > 1)).catch(() => undefined)
+  }, [phase])
+
+  useEffect(() => {
+    if (phase !== 'active' || kind !== 'audio') return
+    type Prox = { near: boolean; start: () => void; stop: () => void; addEventListener: (t: string, f: () => void) => void }
+    const Sensor = (window as unknown as { ProximitySensor?: new (o?: { frequency: number }) => Prox }).ProximitySensor
+    if (!Sensor) return
+    let sensor: Prox | null = null
+    try { sensor = new Sensor({ frequency: 5 }); const sn = sensor; sn.addEventListener('reading', () => setDimMode(m => (sn.near ? 'near' : m === 'near' ? 'off' : m))); sn.start() } catch { sensor = null }
+    return () => { try { sensor?.stop() } catch { /* ignore */ } }
+  }, [phase, kind])
+
   useEffect(() => cleanup, [cleanup])
 
-  return { phase, kind, peerName, peerAvatar, seconds, muted, cameraOff, start, accept, reject, hangup, toggleMute, toggleCamera, localRef, remoteRef }
+  return { phase, kind, peerName, peerAvatar, seconds, muted, cameraOff, speaker, canSpeaker, dimMode, start, accept, reject, hangup, toggleMute, toggleCamera, toggleSpeaker: () => { void toggleSpeaker() }, toggleDim, localRef, remoteRef }
 }
 
 const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
@@ -217,6 +303,7 @@ export function CallOverlay({ call }: { call: CallState }) {
   if (call.phase === 'idle') return null
   return (
     <div className="call-overlay" dir="rtl">
+      {call.dimMode !== 'off' && <div className="call-dim" onClick={() => { if (call.dimMode === 'manual') call.toggleDim() }}><span>{call.dimMode === 'manual' ? 'المس الشاشة للعودة' : ''}</span></div>}
       {call.kind === 'video' && <video ref={call.remoteRef} autoPlay playsInline className="call-remote" />}
       {call.kind === 'audio' && <video ref={call.remoteRef} autoPlay playsInline className="call-remote-audio" />}
       {call.kind === 'video' && <video ref={call.localRef} autoPlay playsInline muted className="call-local" />}
@@ -237,6 +324,8 @@ export function CallOverlay({ call }: { call: CallState }) {
           <>
             <button className={`call-btn ${call.muted ? 'call-btn-off' : ''}`} onClick={call.toggleMute} aria-label="كتم الصوت">{call.muted ? <MicOff /> : <Mic />}</button>
             {call.kind === 'video' && <button className={`call-btn ${call.cameraOff ? 'call-btn-off' : ''}`} onClick={call.toggleCamera} aria-label="إيقاف الكاميرا">{call.cameraOff ? <VideoOff /> : <Video />}</button>}
+            {call.phase === 'active' && call.canSpeaker && <button className={`call-btn ${call.speaker ? 'call-btn-on' : ''}`} onClick={call.toggleSpeaker} aria-label="مكبر الصوت">{call.speaker ? <Volume2 /> : <Volume1 />}</button>}
+            {call.phase === 'active' && call.kind === 'audio' && <button className="call-btn" onClick={call.toggleDim} aria-label="شاشة سوداء"><Moon /></button>}
             <button className="call-btn call-decline" onClick={call.hangup} aria-label="إنهاء المكالمة"><PhoneOff /></button>
           </>
         )}
