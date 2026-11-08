@@ -139,7 +139,24 @@ export function Messenger() {
   }, [])
   // notifications for new messages outside the open chat
   useEffect(() => { if (user && 'Notification' in window && Notification.permission === 'default') void Notification.requestPermission() }, [user])
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [messages])
+    // مراقبة مكان التمرير: التمرير للأسفل فقط إذا كان المستخدم قريباً من آخر رسالة
+  const messagesAreaRef = useRef<HTMLDivElement>(null);
+  const isNearBottomRef = useRef(true);
+
+  const handleScroll = () => {
+    const el = messagesAreaRef.current;
+    if (!el) return;
+    // إذا كانت المسافة بين مكانك ونهاية الشات أقل من 150 بكسل، فالمستخدم في الأسفل
+    const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    isNearBottomRef.current = distanceToBottom < 150;
+  };
+
+  useEffect(() => {
+    if (isNearBottomRef.current) {
+      bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [messages]);
+
 
   const friends = useMemo(() => friendships.filter(f => f.status === 'accepted').map(f => people[f.requester_id === user?.id ? f.addressee_id : f.requester_id]).filter((p): p is Person => !!p), [friendships, people, user])
   const incoming = friendships.filter(f => f.status === 'pending' && f.addressee_id === user?.id)
