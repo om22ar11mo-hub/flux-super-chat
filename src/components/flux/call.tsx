@@ -14,7 +14,10 @@ type Signal =
   | { t: 'sdp'; callId: string; sdp: RTCSessionDescriptionInit }
   | { t: 'ice'; callId: string; ice: RTCIceCandidateInit }
 
-const RTC_CONFIG: RTCConfiguration = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }] }
+const env = import.meta.env as unknown as Record<string, string | undefined>
+const iceServers: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }]
+if (env.VITE_TURN_URL) iceServers.push({ urls: env.VITE_TURN_URL.split(',').map(u => u.trim()), username: env.VITE_TURN_USERNAME ?? '', credential: env.VITE_TURN_CREDENTIAL ?? '' })
+const RTC_CONFIG: RTCConfiguration = { iceServers }
 
 export type CallState = {
   phase: Phase
@@ -46,6 +49,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
   const room = useRef<RealtimeChannel | null>(null)
   const inbox = useRef<RealtimeChannel | null>(null)
   const localStream = useRef<MediaStream | null>(null)
+  const pendingIce = useRef<RTCIceCandidateInit[]>([])
   const callId = useRef('')
   const peerId = useRef('')
   const timer = useRef<number | undefined>(undefined)
@@ -54,7 +58,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
 
   const cleanup = useCallback(() => {
     window.clearInterval(timer.current)
-    pc.current?.close(); pc.current = null
+    pc.current?.close(); pc.current = null; pendingIce.current = []
     localStream.current?.getTracks().forEach(t => t.stop()); localStream.current = null
     if (room.current) void supabase.removeChannel(room.current); room.current = null
     if (remoteRef.current) remoteRef.current.srcObject = null
@@ -84,6 +88,20 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
     localStream.current = stream
     if (localRef.current) { localRef.current.srcObject = stream; localRef.current.muted = true }
     stream.getTracks().forEach(t => pc.current?.addTrack(t, stream))
+  }, [])
+
+  const addIce = useCallback(async (ice: RTCIceCandidateInit) => {
+    const conn = pc.current
+    if (!conn) return
+    if (conn.remoteDescription) await conn.addIceCandidate(ice).catch(() => undefined)
+    else pendingIce.current.push(ice)
+  }, [])
+
+  const flushIce = useCallback(async () => {
+    const conn = pc.current
+    if (!conn) return
+    const list = pendingIce.current; pendingIce.current = []
+    for (const ice of list) await conn.addIceCandidate(ice).catch(() => undefined)
   }, [])
 
   const joinRoom = useCallback((id: string, onSignal: (m: Signal) => void) => {
@@ -122,9 +140,10 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
         send({ t: 'sdp', callId: id, sdp: offer })
       } else if (m.t === 'sdp' && pc.current && !pc.current.currentRemoteDescription) {
         await pc.current.setRemoteDescription(m.sdp)
+        await flushIce()
         setPhase('active'); beginTimer()
-      } else if (m.t === 'ice' && pc.current) {
-        await pc.current.addIceCandidate(m.ice).catch(() => undefined)
+      } else if (m.t === 'ice') {
+        await addIce(m.ice)
       } else if (m.t === 'reject' || m.t === 'end') {
         cleanup()
       }
@@ -138,7 +157,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
       }
     })
     void supabase.from('call_logs').insert({ caller_id: userId, recipient_id: to, status: 'ringing' })
-  }, [userId, phase, myName, joinRoom, makePeer, attachLocal, send, beginTimer, cleanup])
+  }, [userId, phase, myName, joinRoom, makePeer, attachLocal, send, beginTimer, cleanup, addIce, flushIce])
 
   const accept = useCallback(() => {
     const id = callId.current
@@ -146,23 +165,25 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
       if (m.callId !== id) return
       if (m.t === 'sdp' && pc.current && m.sdp.type === 'offer') {
         await pc.current.setRemoteDescription(m.sdp)
+        await flushIce()
         const answer = await pc.current.createAnswer()
         await pc.current.setLocalDescription(answer)
         send({ t: 'sdp', callId: id, sdp: answer })
         setPhase('active'); beginTimer()
-      } else if (m.t === 'ice' && pc.current) {
-        await pc.current.addIceCandidate(m.ice).catch(() => undefined)
+      } else if (m.t === 'ice') {
+        await addIce(m.ice)
       } else if (m.t === 'end') {
         cleanup()
       }
     })
     // wait for channel subscribe, then notify caller
     window.setTimeout(() => {
-      send({ t: 'accept', callId: id })
       makePeer(id)
-      void attachLocal(kind)
+      attachLocal(kind)
+        .then(() => send({ t: 'accept', callId: id }))
+        .catch(() => { send({ t: 'reject', callId: id }); cleanup() })
     }, 600)
-  }, [joinRoom, makePeer, attachLocal, send, kind, beginTimer, cleanup])
+  }, [joinRoom, makePeer, attachLocal, send, kind, beginTimer, cleanup, addIce, flushIce])
 
   const reject = useCallback(() => {
     joinRoom(callId.current, () => undefined)
