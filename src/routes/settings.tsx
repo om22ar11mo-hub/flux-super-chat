@@ -1,11 +1,12 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Camera, LogOut, Moon, Sun } from 'lucide-react'
+import { ArrowRight, Camera, LogOut } from 'lucide-react'
 import { toast } from 'sonner'
 import { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { supabase } from '@/integrations/supabase/client'
-import { Avatar, useTheme } from '@/components/flux/primitives'
+import { Avatar } from '@/components/flux/primitives'
+import { ThemePicker } from '@/components/flux/theme'
 import { usernameSchema } from '@/lib/flux/rules'
 import { signedUrl } from '@/lib/flux/media'
 
@@ -16,7 +17,7 @@ export const Route = createFileRoute('/settings')({
 })
 
 function SettingsPage() {
-  const navigate = useNavigate(); const { dark, toggle } = useTheme(); const fileRef = useRef<HTMLInputElement>(null)
+  const navigate = useNavigate(); const fileRef = useRef<HTMLInputElement>(null)
   const [uid, setUid] = useState(''); const [email, setEmail] = useState(''); const [created, setCreated] = useState('')
   const [p, setP] = useState({ display_name: '', username: '', bio: '', public_id: '', avatar: '' })
   useEffect(() => { void (async () => { const { data } = await supabase.auth.getUser(); if (!data.user) { void navigate({ to: '/auth' }); return } setUid(data.user.id); setEmail(data.user.email ?? ''); setCreated(data.user.created_at); const r = await supabase.from('profiles').select('*').eq('id', data.user.id).single(); if (r.data) setP({ display_name: r.data.display_name, username: r.data.username, bio: r.data.bio, public_id: r.data.public_id, avatar: await signedUrl('avatars', r.data.avatar_url) }) })() }, [navigate])
@@ -25,6 +26,7 @@ function SettingsPage() {
   return <main className="profile-page" dir="rtl"><header className="profile-top"><Button variant="ghost" size="icon" aria-label="رجوع" onClick={() => navigate({ to: '/' })}><ArrowRight /></Button><h1>حسابي</h1></header>
     <section className="profile-hero"><button type="button" className="profile-avatar" onClick={() => fileRef.current?.click()} aria-label="تغيير الصورة"><Avatar name={p.display_name || p.username || 'أ'} src={p.avatar} /><Camera /></button><h2>{p.display_name || p.username}</h2><p dir="ltr">@{p.username} · ID {p.public_id}</p></section>
     <section className="profile-card"><label className="field">الاسم<input value={p.display_name} maxLength={100} onChange={e => setP({ ...p, display_name: e.target.value })} /></label><label className="field">اسم المستخدم<input dir="ltr" value={p.username} maxLength={24} onChange={e => setP({ ...p, username: e.target.value })} /></label><label className="field">نبذة<textarea maxLength={200} value={p.bio} onChange={e => setP({ ...p, bio: e.target.value })} /></label><label className="field">المعرّف (ID)<input dir="ltr" readOnly value={p.public_id} /></label><label className="field">البريد الإلكتروني<input dir="ltr" readOnly value={email} /></label><Button onClick={() => void save()}>حفظ التغييرات</Button></section>
-    <section className="profile-card"><Button variant="ghost" onClick={toggle}>{dark ? <Sun /> : <Moon />} {dark ? 'الوضع النهاري' : 'الوضع الليلي'}</Button><p className="subtle">تاريخ الإنشاء: {created ? new Date(created).toLocaleDateString('ar') : '—'}</p><Button variant="destructive" onClick={async () => { await supabase.auth.signOut(); void navigate({ to: '/auth' }) }}><LogOut /> تسجيل الخروج</Button></section>
+    <section className="profile-card"><h3 className="profile-section-title">السمة والمظهر</h3><ThemePicker /></section>
+    <section className="profile-card"><p className="subtle">تاريخ الإنشاء: {created ? new Date(created).toLocaleDateString('ar') : '—'}</p><Button variant="destructive" onClick={async () => { await supabase.auth.signOut(); void navigate({ to: '/auth' }) }}><LogOut /> تسجيل الخروج</Button></section>
     <input hidden ref={fileRef} type="file" accept="image/*" onChange={e => void photo(e.target.files?.[0])} /></main>
 }
