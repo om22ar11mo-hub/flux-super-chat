@@ -29,6 +29,7 @@ export function timeLabel(iso: string) {
   if (d.toDateString() === y.toDateString()) return 'أمس'
   return d.toLocaleDateString('ar', { day: 'numeric', month: 'short' })
 }
+
 export async function uploadMedia(file: File, userId: string, bucket = 'attachments'): Promise<string | null> {
   const safe = file.name.replace(/[^\w.\-]/g, '_').slice(-80) || 'file'
   const path = `${userId}/${crypto.randomUUID()}-${safe}`
