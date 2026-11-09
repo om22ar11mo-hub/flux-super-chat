@@ -1,90 +1,595 @@
-/* ===== FLUX themes: 5 selectable looks, applied via <html data-theme="..."> ===== */
-html[data-theme='purple']{--background:#0e0b29;--foreground:#f2f0ff;--card:#14103a;--primary:#6c5ce7;--primary-foreground:#fff;--secondary:#1b1650;--muted-foreground:#a09cd0;--accent:#2a2370;--border:rgba(255,255,255,.1);--destructive:#ef5b78;--chat-background:#0e0b29;--message-in:#1f1a5c;--message-out:#6c5ce7;--message-out-text:#fff;--online:#34d399;--read:#8bd3ff;--overlay:rgba(8,5,30,.62);--shadow:0 12px 40px rgba(5,3,25,.6);--warning:#f5b84b;--glass:rgba(255,255,255,.055);--glass-brd:rgba(255,255,255,.09);--nav-bg:rgba(26,21,70,.92);--prim-bg:linear-gradient(135deg,#6c5ce7,#8b7cf6);--prim-fg:#fff;--prim-shadow:0 8px 20px rgba(108,92,231,.5);--page-bg:radial-gradient(120% 55% at 50% -8%,rgba(108,92,231,.5),transparent 62%),#0e0b29}
-html[data-theme='orange']{--background:#120a06;--foreground:#fff3e6;--card:#1d120a;--primary:#d9650f;--primary-foreground:#fff;--secondary:#2a180d;--muted-foreground:#c9a58a;--accent:#3a2111;--border:rgba(255,190,140,.2);--destructive:#ef5b5b;--chat-background:#120a06;--message-in:#2e1b0e;--message-out:#d9650f;--message-out-text:#fff;--online:#34d399;--read:#ffd2a8;--overlay:rgba(12,6,2,.65);--shadow:0 12px 40px rgba(0,0,0,.6);--warning:#f5b84b;--glass:linear-gradient(135deg,rgba(255,150,70,.14),rgba(110,45,8,.3));--glass-brd:rgba(255,190,140,.26);--nav-bg:rgba(55,28,10,.88);--prim-bg:linear-gradient(135deg,#d9650f,#f0892f);--prim-fg:#fff;--prim-shadow:0 8px 22px rgba(217,101,15,.5);--page-bg:radial-gradient(110% 60% at 50% 28%,rgba(200,90,15,.42),transparent 65%),radial-gradient(70% 40% at 90% 100%,rgba(110,45,8,.5),transparent 70%),#120a06}
-html[data-theme='clay']{--background:#e8f1fa;--foreground:#17324d;--card:#f7fbff;--primary:#2a86e0;--primary-foreground:#fff;--secondary:#eaf3fb;--muted-foreground:#6d8399;--accent:#d9eaf8;--border:#d3e2f0;--destructive:#e0484f;--chat-background:#e8f1fa;--message-in:#f7fbff;--message-out:#2a86e0;--message-out-text:#fff;--online:#22b07d;--read:#bfe3ff;--overlay:rgba(20,40,70,.45);--shadow:10px 10px 22px rgba(120,160,200,.3),-8px -8px 18px #fff;--warning:#d98a12;--glass:#f7fbff;--glass-brd:transparent;--nav-bg:#f7fbff;--prim-bg:linear-gradient(180deg,#6fc8ff,#2a86e0);--prim-fg:#fff;--prim-shadow:inset 0 3px 4px rgba(255,255,255,.55),inset 0 -4px 6px rgba(0,60,140,.35),0 8px 14px rgba(42,134,224,.4);--page-bg:#e8f1fa;--raise:10px 10px 22px rgba(120,160,200,.3),-8px -8px 18px #fff;--sink:inset 4px 4px 8px rgba(120,160,200,.3),inset -4px -4px 8px #fff}
-html[data-theme='light']{--background:#f5f7ff;--foreground:#101528;--card:#fff;--primary:#4f6bf0;--primary-foreground:#fff;--secondary:#eef1fb;--muted-foreground:#7a8199;--accent:#e4e9ff;--border:#e6e9f5;--destructive:#e0484f;--chat-background:#f5f7ff;--message-in:#fff;--message-out:#4f6bf0;--message-out-text:#fff;--online:#22b07d;--read:#b9c6ff;--overlay:rgba(16,21,40,.45);--shadow:0 10px 30px rgba(60,80,160,.12);--warning:#d98a12;--glass:#fff;--glass-brd:#e6e9f5;--nav-bg:#fff;--prim-bg:#4f6bf0;--prim-fg:#fff;--prim-shadow:0 6px 14px rgba(79,107,240,.35);--page-bg:#f5f7ff}
-html[data-theme='yellow']{--background:#fff1c2;--foreground:#3b2f1a;--card:#fffdf6;--primary:#f2b134;--primary-foreground:#3b2a08;--secondary:#fff0bf;--muted-foreground:#8a7648;--accent:#ffe49a;--border:#f1dfa4;--destructive:#d9465a;--chat-background:#fff4cf;--message-in:#fffdf6;--message-out:#ffd36b;--message-out-text:#3b2f1a;--online:#22b07d;--read:#c28a1a;--overlay:rgba(70,50,10,.4);--shadow:0 10px 26px rgba(190,140,40,.22);--warning:#c27a0a;--glass:#fffdf6;--glass-brd:transparent;--nav-bg:#fffdf6;--prim-bg:linear-gradient(135deg,#ffd36b,#ff9ec4);--prim-fg:#3b2a08;--prim-shadow:0 8px 18px rgba(255,170,120,.45);--page-bg:linear-gradient(180deg,#fff6d4,#ffe08e 75%,#ffd36b)}
+/* ===== FLUX Design System: 5 Frosted Glass & Tactile Themes ===== */
 
-/* ===== page surfaces ===== */
-html[data-theme] body{background:var(--page-bg);background-attachment:fixed}
-html[data-theme] .messenger-page,html[data-theme] .auth-page,html[data-theme] .profile-page,html[data-theme] .admin-page{background:var(--page-bg);color:var(--foreground)}
-html[data-theme] .desktop-rail{background:var(--nav-bg);border-left:1px solid var(--glass-brd)}
-html[data-theme] .conversation-sidebar{background:transparent;border-left:1px solid var(--glass-brd)}
-html[data-theme] .chat-panel{background:var(--chat-background)}
-html[data-theme] .admin-sidebar{background:var(--nav-bg);border-left:1px solid var(--glass-brd)}
+/* 1. Deep Obsidian & Cyber-Purple */
+html[data-theme='purple'] {
+  --background: #09071c;
+  --foreground: #f4f2ff;
+  --card: rgba(22, 17, 54, 0.65);
+  --primary: #7c6df2;
+  --primary-foreground: #ffffff;
+  --secondary: rgba(124, 109, 242, 0.08);
+  --muted-foreground: #a6a1d4;
+  --accent: rgba(124, 109, 242, 0.18);
+  --border: rgba(255, 255, 255, 0.12);
+  --destructive: #ff5277;
+  --chat-background: #09071c;
+  --message-in: rgba(29, 23, 74, 0.75);
+  --message-out: #7c6df2;
+  --message-out-text: #ffffff;
+  --online: #34d399;
+  --read: #7dd3fc;
+  --overlay: rgba(6, 4, 22, 0.7);
+  --shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  --warning: #f59e0b;
+  --glass: rgba(255, 255, 255, 0.06);
+  --glass-brd: rgba(255, 255, 255, 0.14);
+  --nav-bg: rgba(18, 14, 46, 0.78);
+  --prim-bg: linear-gradient(135deg, #7c6df2 0%, #a78bfa 100%);
+  --prim-fg: #ffffff;
+  --prim-shadow: 0 8px 24px rgba(124, 109, 242, 0.45);
+  --page-bg: radial-gradient(120% 70% at 50% -10%, rgba(124, 109, 242, 0.35), transparent 70%),
+             radial-gradient(80% 50% at 100% 100%, rgba(99, 102, 241, 0.18), transparent 70%),
+             #09071c;
+}
 
-/* ===== logo ===== */
-html .flux-logo svg{background:none;padding:0;border-radius:0;width:36px;height:auto;color:inherit}
-html .flux-logo.large svg{width:90px;height:auto}
-html .flux-logo.mark{display:block}
-html .desktop-rail>.flux-logo svg{width:38px;height:auto}
+/* 2. Liquid Frosted Orange Glass (الزجاج البرتقالي الفاخر الشفاف) */
+html[data-theme='orange'] {
+  --background: #0c0602;
+  --foreground: #fff5ec;
+  --card: rgba(26, 14, 7, 0.65);
+  --primary: #f97316;
+  --primary-foreground: #ffffff;
+  --secondary: rgba(249, 115, 22, 0.09);
+  --muted-foreground: #d4a78c;
+  --accent: rgba(249, 115, 22, 0.18);
+  --border: rgba(255, 170, 100, 0.18);
+  --destructive: #ef4444;
+  --chat-background: #0c0602;
+  --message-in: rgba(38, 20, 10, 0.78);
+  --message-out: #ea580c;
+  --message-out-text: #ffffff;
+  --online: #34d399;
+  --read: #fed7aa;
+  --overlay: rgba(12, 6, 2, 0.75);
+  --shadow: 0 16px 45px rgba(0, 0, 0, 0.6);
+  --warning: #f59e0b;
+  --glass: rgba(255, 130, 45, 0.08);
+  --glass-brd: rgba(255, 180, 100, 0.22);
+  --nav-bg: rgba(24, 12, 5, 0.82);
+  --prim-bg: linear-gradient(135deg, #f97316 0%, #ea580c 100%);
+  --prim-fg: #ffffff;
+  --prim-shadow: 0 8px 26px rgba(249, 115, 22, 0.45);
+  --page-bg: radial-gradient(110% 70% at 50% -10%, rgba(249, 115, 22, 0.32), transparent 70%),
+             radial-gradient(80% 50% at 90% 100%, rgba(234, 88, 12, 0.22), transparent 75%),
+             #0c0602;
+}
 
-/* ===== lists, cards, buttons ===== */
-html[data-theme] .contact-row{background:var(--glass);border:1px solid var(--glass-brd);border-radius:22px;height:76px;margin-bottom:8px;color:var(--foreground)}
-html[data-theme] .contact-row:hover{background:var(--accent)}
-html[data-theme] .contact-row.selected{background:var(--accent)}
-html[data-theme] .contact-meta b{background:var(--prim-bg);color:var(--prim-fg)}
-html[data-theme] .header-actions .icon-button,html[data-theme] .icon-button{color:var(--foreground)}
-html[data-theme] .header-actions .icon-button{background:var(--glass);border:1px solid var(--glass-brd)}
-html[data-theme] .search-field,html[data-theme] .field input,html[data-theme] .field textarea{background:var(--glass);border:1px solid var(--glass-brd);color:var(--foreground)}
-html[data-theme] .filter-bar button{background:var(--glass);border:1px solid var(--glass-brd);color:var(--muted-foreground)}
-html[data-theme] .filter-bar button.selected{background:var(--prim-bg);color:var(--prim-fg);box-shadow:var(--prim-shadow)}
-html[data-theme] .profile-card,html[data-theme] .metric,html[data-theme] .admin-report-row,html[data-theme] .admin-table-row,html[data-theme] .admin-content-row,html[data-theme] .audit-row>div,html[data-theme] .attachment-panel{background:var(--glass);border:1px solid var(--glass-brd);border-radius:24px}
-html[data-theme] .chat-header{background:var(--nav-bg);border-bottom:1px solid var(--glass-brd);border-radius:0 0 24px 24px}
-html[data-theme] .composer-wrap{background:transparent;border-top:0;padding-bottom:16px}
-html[data-theme] .composer-input{background:var(--glass);border:1px solid var(--glass-brd);border-radius:28px;height:48px}
-html[data-theme] .composer-input input{color:var(--foreground)}
-html[data-theme] .composer>.icon-button{background:var(--glass);border:1px solid var(--glass-brd)}
-html[data-theme] .send-button,html[data-theme] .mic-button{background:var(--prim-bg)!important;color:var(--prim-fg)!important;box-shadow:var(--prim-shadow)}
-html[data-theme] .message-bubble{border:1px solid var(--glass-brd);border-radius:20px;background:var(--message-in);color:var(--foreground)}
-html[data-theme] .mine .message-bubble{background:var(--prim-bg);color:var(--prim-fg);border:0}
-html[data-theme] .mine .bubble-meta{color:inherit;opacity:.75}
-html[data-theme] .auth-submit:not(.auth-secondary),html[data-theme] .btn-clay{background:var(--prim-bg)!important;color:var(--prim-fg)!important;box-shadow:var(--prim-shadow)!important;border:0!important;border-radius:26px!important}
-html[data-theme] .auth-secondary{background:var(--glass)!important;color:var(--foreground)!important;border:1px solid var(--glass-brd)!important;border-radius:26px!important;box-shadow:none!important}
-html[data-theme] .auth-body .auth-submit{height:52px}
+/* 3. Claymorphism Tactile (أزرار الصلصال ثلاثية الأبعاد) */
+html[data-theme='clay'] {
+  --background: #e8f1fa;
+  --foreground: #17324d;
+  --card: #f7fbff;
+  --primary: #2a86e0;
+  --primary-foreground: #ffffff;
+  --secondary: #eaf3fb;
+  --muted-foreground: #6d8399;
+  --accent: #d9eaf8;
+  --border: #d3e2f0;
+  --destructive: #e0484f;
+  --chat-background: #e8f1fa;
+  --message-in: #f7fbff;
+  --message-out: #2a86e0;
+  --message-out-text: #ffffff;
+  --online: #22b07d;
+  --read: #bfe3ff;
+  --overlay: rgba(20, 40, 70, 0.45);
+  --shadow: 10px 10px 22px rgba(120, 160, 200, 0.3), -8px -8px 18px #ffffff;
+  --warning: #d98a12;
+  --glass: #f7fbff;
+  --glass-brd: transparent;
+  --nav-bg: #f7fbff;
+  --prim-bg: linear-gradient(180deg, #6fc8ff, #2a86e0);
+  --prim-fg: #ffffff;
+  --prim-shadow: inset 0 3px 4px rgba(255, 255, 255, 0.55), inset 0 -4px 6px rgba(0, 60, 140, 0.35), 0 8px 14px rgba(42, 134, 224, 0.4);
+  --page-bg: #e8f1fa;
+  --raise: 10px 10px 22px rgba(120, 160, 200, 0.3), -8px -8px 18px #ffffff;
+  --sink: inset 4px 4px 8px rgba(120, 160, 200, 0.3), inset -4px -4px 8px #ffffff;
+}
 
-/* ===== floating bottom nav (active item grows and shows its name) ===== */
-html[data-theme] .bottom-nav{display:flex;justify-content:space-around;align-items:center;height:68px;margin:0 14px 16px;padding:7px;border-radius:34px;background:var(--nav-bg);border:1px solid var(--glass-brd);box-shadow:var(--shadow)}
-html[data-theme] .bottom-nav button{flex:1;height:52px;flex-direction:row;gap:0;font-size:0;border-radius:26px;background:transparent;color:var(--muted-foreground);justify-content:center;align-items:center}
-html[data-theme] .bottom-nav button>span{width:auto;height:auto;background:none}
-html[data-theme] .bottom-nav button.active{flex:0 0 auto;padding:0 18px;gap:7px;font-size:13px;font-weight:700;background:var(--prim-bg);color:var(--prim-fg);box-shadow:var(--prim-shadow)}
-html[data-theme] .bottom-nav button.active>span{background:none}
+/* 4. Clean Minimalist Light */
+html[data-theme='light'] {
+  --background: #f7f9fc;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --primary: #3b82f6;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f5f9;
+  --muted-foreground: #64748b;
+  --accent: #e2e8f0;
+  --border: #e2e8f0;
+  --destructive: #ef4444;
+  --chat-background: #f8fafc;
+  --message-in: #ffffff;
+  --message-out: #3b82f6;
+  --message-out-text: #ffffff;
+  --online: #22c55e;
+  --read: #93c5fd;
+  --overlay: rgba(15, 23, 42, 0.5);
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.06);
+  --warning: #f59e0b;
+  --glass: #ffffff;
+  --glass-brd: #e2e8f0;
+  --nav-bg: rgba(255, 255, 255, 0.9);
+  --prim-bg: #3b82f6;
+  --prim-fg: #ffffff;
+  --prim-shadow: 0 6px 18px rgba(59, 130, 246, 0.35);
+  --page-bg: #f8fafc;
+}
 
-/* ===== theme specific details ===== */
-html[data-theme='purple'] .search-field{background:#fff;border-color:transparent}
-html[data-theme='purple'] .search-field input{color:#1b1650}
-html[data-theme='clay'] .contact-row,html[data-theme='clay'] .profile-card,html[data-theme='clay'] .metric,html[data-theme='clay'] .header-actions .icon-button,html[data-theme='clay'] .bottom-nav{box-shadow:var(--raise)}
-html[data-theme='clay'] .message-bubble,html[data-theme='clay'] .composer-input{box-shadow:var(--raise)}
-html[data-theme='clay'] .search-field,html[data-theme='clay'] .field input,html[data-theme='clay'] .field textarea{box-shadow:var(--sink);border:0}
-html[data-theme='clay'] .contact-row,html[data-theme='clay'] .message-bubble,html[data-theme='yellow'] .message-bubble,html[data-theme='yellow'] .contact-row{border:0}
-html[data-theme='yellow'] .contact-row,html[data-theme='yellow'] .profile-card,html[data-theme='yellow'] .metric,html[data-theme='yellow'] .composer-input,html[data-theme='yellow'] .bottom-nav{box-shadow:var(--shadow)}
-html[data-theme='light'] .contact-row{background:transparent;border:0;border-bottom:1px solid var(--border);border-radius:0;margin-bottom:0}
-html[data-theme='light'] .bottom-nav{margin:0;border-radius:0;height:72px;border:0;border-top:1px solid var(--border);box-shadow:none}
+/* 5. Golden Amber */
+html[data-theme='yellow'] {
+  --background: #141006;
+  --foreground: #fff9e6;
+  --card: rgba(36, 28, 12, 0.65);
+  --primary: #eab308;
+  --primary-foreground: #1c1503;
+  --secondary: rgba(234, 179, 8, 0.1);
+  --muted-foreground: #d1be8a;
+  --accent: rgba(234, 179, 8, 0.18);
+  --border: rgba(234, 179, 8, 0.2);
+  --destructive: #ef4444;
+  --chat-background: #141006;
+  --message-in: rgba(42, 33, 14, 0.8);
+  --message-out: #eab308;
+  --message-out-text: #1c1503;
+  --online: #22c55e;
+  --read: #fef08a;
+  --overlay: rgba(20, 16, 6, 0.7);
+  --shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  --warning: #f59e0b;
+  --glass: rgba(234, 179, 8, 0.08);
+  --glass-brd: rgba(234, 179, 8, 0.22);
+  --nav-bg: rgba(28, 22, 9, 0.82);
+  --prim-bg: linear-gradient(135deg, #facc15 0%, #ca8a04 100%);
+  --prim-fg: #1c1503;
+  --prim-shadow: 0 8px 24px rgba(234, 179, 8, 0.4);
+  --page-bg: radial-gradient(110% 70% at 50% -10%, rgba(234, 179, 8, 0.28), transparent 70%), #141006;
+}
 
-/* ===== login screen (logo tile, no cover photo) ===== */
-html .auth-cover{height:auto;padding:70px 0 8px;display:flex;flex-direction:column;align-items:center;gap:14px}
-html .auth-cover::after{display:none}
-html .auth-logo-tile{display:flex;align-items:center;justify-content:center;width:104px;height:104px;border-radius:30px;background:var(--glass);border:1px solid var(--glass-brd);box-shadow:var(--shadow);position:relative;z-index:1}
-html .auth-logo-tile .flux-logo{display:block;line-height:0}
-html .auth-logo-tile .flux-logo svg{width:66px;display:block}
-html .auth-word{position:relative;z-index:1;font:800 34px Arial,sans-serif;letter-spacing:1px;color:var(--foreground)}
-html[data-theme] .auth-shell{background:var(--page-bg);box-shadow:none}
-html[data-theme] .auth-top button{color:var(--foreground);background:var(--glass);border:1px solid var(--glass-brd)}
-html[data-theme] .auth-body{min-height:0}
+/* ===== أسطح الزجاج وضبابية الخلفية (Glass Backdrops) ===== */
+html[data-theme] body {
+  background: var(--page-bg);
+  background-attachment: fixed;
+}
 
-/* ===== account page avatar circle ===== */
-html .profile-avatar{position:relative;display:block;width:118px;height:118px;padding:3px;border-radius:50%;background:var(--prim-bg,var(--primary));box-shadow:var(--prim-shadow,none)}
-html .profile-avatar .flux-avatar{width:112px;height:112px;border:3px solid var(--background)}
-html .profile-avatar .flux-avatar img{object-position:center 30%}
-html .profile-avatar>svg{bottom:0;left:0;width:36px;height:36px;padding:8px;border:3px solid var(--background);background:var(--primary);color:var(--primary-foreground)}
-html .profile-section-title{font-size:15px;font-weight:700;margin:0 0 4px}
+html[data-theme] .messenger-page,
+html[data-theme] .auth-page,
+html[data-theme] .profile-page,
+html[data-theme] .admin-page {
+  background: var(--page-bg);
+  color: var(--foreground);
+}
 
-/* ===== theme picker (settings) ===== */
-.theme-grid{display:flex;gap:12px;overflow-x:auto;padding:4px 2px 10px}
-.theme-card{flex:none;width:92px;background:none;border:0;padding:0;text-align:center;color:var(--foreground)}
-.theme-preview{position:relative;display:block;height:120px;border-radius:20px;overflow:hidden;border:2px solid transparent;box-shadow:0 6px 14px rgba(0,0,0,.25)}
-.theme-preview i{display:block;height:14px;border-radius:7px;margin:12px 10px 0;opacity:.6}
-.theme-preview i:first-child{height:10px;opacity:.9}
-.theme-preview b{position:absolute;top:6px;left:6px;width:20px;height:20px;border-radius:50%;background:var(--primary);color:var(--primary-foreground);display:grid;place-items:center}
-.theme-card.selected .theme-preview{border-color:var(--primary)}
-.theme-name{display:block;font-size:11px;font-weight:600;margin-top:8px}
+html[data-theme] .desktop-rail {
+  background: var(--nav-bg);
+  border-left: 1px solid var(--glass-brd);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+}
+
+html[data-theme] .conversation-sidebar {
+  background: transparent;
+  border-left: 1px solid var(--glass-brd);
+}
+
+html[data-theme] .chat-panel {
+  background: var(--chat-background);
+}
+
+html[data-theme] .admin-sidebar {
+  background: var(--nav-bg);
+  border-left: 1px solid var(--glass-brd);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+}
+
+/* ===== شعار FLUX ===== */
+html .flux-logo svg {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  width: 36px;
+  height: auto;
+  color: inherit;
+}
+html .flux-logo.large svg {
+  width: 86px;
+  height: auto;
+}
+html .flux-logo.mark {
+  display: block;
+}
+html .desktop-rail > .flux-logo svg {
+  width: 38px;
+  height: auto;
+}
+
+/* ===== صفوف المحادثات والأزرار الزجاجية ===== */
+html[data-theme] .contact-row {
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+  border-radius: 20px;
+  height: 76px;
+  margin-bottom: 8px;
+  color: var(--foreground);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+html[data-theme] .contact-row:hover {
+  background: var(--accent);
+  border-color: var(--border);
+  transform: translateY(-1px);
+}
+
+html[data-theme] .contact-row.selected {
+  background: var(--accent);
+  border-color: var(--primary);
+}
+
+html[data-theme] .contact-meta b {
+  background: var(--prim-bg);
+  color: var(--prim-fg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+html[data-theme] .header-actions .icon-button,
+html[data-theme] .icon-button {
+  color: var(--foreground);
+}
+
+html[data-theme] .header-actions .icon-button {
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+html[data-theme] .search-field,
+html[data-theme] .field input,
+html[data-theme] .field textarea {
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+  color: var(--foreground);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+html[data-theme] .filter-bar button {
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+  color: var(--muted-foreground);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+html[data-theme] .filter-bar button.selected {
+  background: var(--prim-bg);
+  color: var(--prim-fg);
+  box-shadow: var(--prim-shadow);
+  border-color: transparent;
+}
+
+html[data-theme] .profile-card,
+html[data-theme] .metric,
+html[data-theme] .admin-report-row,
+html[data-theme] .admin-table-row,
+html[data-theme] .admin-content-row,
+html[data-theme] .audit-row > div,
+html[data-theme] .attachment-panel {
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+  border-radius: 24px;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+html[data-theme] .chat-header {
+  background: var(--nav-bg);
+  border-bottom: 1px solid var(--glass-brd);
+  border-radius: 0 0 24px 24px;
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+}
+
+html[data-theme] .composer-wrap {
+  background: transparent;
+  border-top: 0;
+  padding-bottom: 16px;
+}
+
+html[data-theme] .composer-input {
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+  border-radius: 28px;
+  height: 48px;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+html[data-theme] .composer-input input {
+  color: var(--foreground);
+}
+
+html[data-theme] .composer > .icon-button {
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+html[data-theme] .send-button,
+html[data-theme] .mic-button {
+  background: var(--prim-bg) !important;
+  color: var(--prim-fg) !important;
+  box-shadow: var(--prim-shadow);
+}
+
+html[data-theme] .message-bubble {
+  border: 1px solid var(--glass-brd);
+  border-radius: 20px;
+  background: var(--message-in);
+  color: var(--foreground);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+html[data-theme] .mine .message-bubble {
+  background: var(--prim-bg);
+  color: var(--prim-fg);
+  border: 0;
+  box-shadow: var(--prim-shadow);
+}
+
+html[data-theme] .mine .bubble-meta {
+  color: inherit;
+  opacity: 0.85;
+}
+
+html[data-theme] .auth-submit:not(.auth-secondary),
+html[data-theme] .btn-clay {
+  background: var(--prim-bg) !important;
+  color: var(--prim-fg) !important;
+  box-shadow: var(--prim-shadow) !important;
+  border: 0 !important;
+  border-radius: 26px !important;
+}
+
+html[data-theme] .auth-secondary {
+  background: var(--glass) !important;
+  color: var(--foreground) !important;
+  border: 1px solid var(--glass-brd) !important;
+  border-radius: 26px !important;
+  box-shadow: none !important;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+html[data-theme] .auth-body .auth-submit {
+  height: 52px;
+}
+
+/* ===== شريط التنقل الزجاجي العائم في الأسفل (Floating Glass Bottom Nav) ===== */
+html[data-theme] .bottom-nav {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  height: 68px;
+  margin: 0 16px 16px;
+  padding: 8px;
+  border-radius: 34px;
+  background: var(--nav-bg);
+  border: 1px solid var(--glass-brd);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+}
+
+html[data-theme] .bottom-nav button {
+  flex: 1;
+  height: 52px;
+  flex-direction: row;
+  gap: 0;
+  font-size: 0;
+  border-radius: 26px;
+  background: transparent;
+  color: var(--muted-foreground);
+  justify-content: center;
+  align-items: center;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html[data-theme] .bottom-nav button > span {
+  width: auto;
+  height: auto;
+  background: none;
+}
+
+html[data-theme] .bottom-nav button.active {
+  flex: 0 0 auto;
+  padding: 0 20px;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--prim-bg);
+  color: var(--prim-fg);
+  box-shadow: var(--prim-shadow);
+}
+
+html[data-theme] .bottom-nav button.active > span {
+  background: none;
+}
+
+/* ===== شاشة تسجيل الدخول الزجاجية (Glass Auth Card) ===== */
+html .auth-cover {
+  height: auto;
+  padding: 60px 0 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+html .auth-cover::after {
+  display: none;
+}
+
+html .auth-logo-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 104px;
+  height: 104px;
+  border-radius: 30px;
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  position: relative;
+  z-index: 1;
+}
+
+html .auth-logo-tile .flux-logo {
+  display: block;
+  line-height: 0;
+}
+
+html .auth-logo-tile .flux-logo svg {
+  width: 64px;
+  display: block;
+}
+
+html .auth-word {
+  position: relative;
+  z-index: 1;
+  font: 800 34px Arial, sans-serif;
+  letter-spacing: 1.5px;
+  color: var(--foreground);
+}
+
+html[data-theme] .auth-shell {
+  background: var(--card);
+  border: 1px solid var(--glass-brd);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(32px) saturate(180%);
+  -webkit-backdrop-filter: blur(32px) saturate(180%);
+}
+
+html[data-theme] .auth-top button {
+  color: var(--foreground);
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+}
+
+html[data-theme] .auth-body {
+  min-height: 0;
+}
+
+/* ===== تفاصيل الحساب ومحدد الثيمات ===== */
+html .profile-avatar {
+  position: relative;
+  display: block;
+  width: 118px;
+  height: 118px;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--prim-bg, var(--primary));
+  box-shadow: var(--prim-shadow, none);
+}
+
+html .profile-avatar .flux-avatar {
+  width: 112px;
+  height: 112px;
+  border: 3px solid var(--background);
+}
+
+html .profile-avatar .flux-avatar img {
+  object-position: center 30%;
+}
+
+html .profile-avatar > svg {
+  bottom: 0;
+  left: 0;
+  width: 36px;
+  height: 36px;
+  padding: 8px;
+  border: 3px solid var(--background);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.theme-grid {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding: 4px 2px 10px;
+}
+
+.theme-card {
+  flex: none;
+  width: 92px;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: center;
+  color: var(--foreground);
+}
+
+.theme-preview {
+  position: relative;
+  display: block;
+  height: 120px;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.25);
+}
+
+.theme-preview i {
+  display: block;
+  height: 14px;
+  border-radius: 7px;
+  margin: 12px 10px 0;
+  opacity: 0.6;
+}
+
+.theme-preview i:first-child {
+  height: 10px;
+  opacity: 0.9;
+}
+
+.theme-preview b {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  display: grid;
+  place-items: center;
+}
+
+.theme-card.selected .theme-preview {
+  border-color: var(--primary);
+}
+
+.theme-name {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 8px;
+}
