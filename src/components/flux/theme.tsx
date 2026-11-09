@@ -33,7 +33,7 @@ function apply(id: ThemeId) {
   const t = THEMES.find(x => x.id === id) ?? THEMES[0]
   if (!t) return
   const root = document.documentElement
-  root.dataset.theme = t.id
+  root.dataset['theme'] = t.id
   root.classList.toggle('dark', t.dark)
 }
 
