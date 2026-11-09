@@ -14,7 +14,7 @@ import { toast } from 'sonner'
 import { signedUrl, uploadMedia, mediaKind } from '@/lib/flux/media'
 
 type Person = { id: string; username: string; display_name: string | null; avatar_url: string | null; public_id: string }
-type Conv = { id: string; kind: string; title: string | null; members: string[]; self?: boolean; peer?: Person; favorite: boolean; lastBody: string; lastAt: string; unread: number; communityId?: string; channel?: boolean; ownerId?: string }
+type Conv = { id: string; kind: string; title: string | null; members: string[]; self?: boolean; peer?: Person | undefined; favorite: boolean; lastBody: string; lastAt: string; unread: number; communityId?: string; channel?: boolean; ownerId?: string }
 type Msg = { id: string; body: string; kind: string; attachment_path: string | null; sender_id: string; created_at: string; reply_to: string | null; deleted_at: string | null; conversation_id?: string }
 type Reaction = { message_id: string; user_id: string; emoji: string }
 const MSG_COLS = 'id,body,kind,attachment_path,sender_id,created_at,reply_to,deleted_at,conversation_id'
@@ -87,10 +87,6 @@ export function Messenger() {
   selectedRef.current = selectedId
 
   const callState = useFluxCall(user?.id ?? null, label(me ?? undefined))
-
-    const p = people[cid]
-    return { name: label(p), avatar: avatars[cid] }
-  })
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
@@ -347,7 +343,7 @@ export function Messenger() {
     setUsernameBusy(true); setUsernameErr('')
     try {
       usernameSchema.parse(newUsername.trim())
-      const taken = await supabase.rpc('flux_username_taken', { uname: newUsername.trim() })
+      const taken = await supabase.rpc('flux_username_taken', { name: newUsername.trim() })
       if (taken.data) { setUsernameErr('اسم المستخدم محجوز، اختر اسماً آخر'); setUsernameBusy(false); return }
       const up = await supabase.from('profiles').update({ username: newUsername.trim() }).eq('id', user.id)
       if (up.error) throw up.error
@@ -537,7 +533,11 @@ export function Messenger() {
           {input.trim() ? (
             <IconButton label="إرسال" onClick={() => void sendText()} className="send-btn"><Send /></IconButton>
           ) : (
-            <IconButton label={recSec >= 0 ? 'إيقاف وتسجيل' : 'تسجيل صوتي'} onMouseDown={() => void startRecording()} onMouseUp={() => stopRecording(true)} className={`record-btn ${recSec >= 0 ? 'recording' : ''}`}><Mic /></IconButton>
+            <IconButton
+              label={recSec >= 0 ? 'إيقاف وإرسال' : 'تسجيل صوتي'}
+              onClick={() => (recSec >= 0 ? stopRecording(true) : void startRecording())}
+              className={`record-btn ${recSec >= 0 ? 'recording' : ''}`}
+            ><Mic /></IconButton>
           )}
         </footer>
       </> : (
