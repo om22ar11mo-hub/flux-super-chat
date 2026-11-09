@@ -14,7 +14,7 @@ import { toast } from 'sonner'
 import { signedUrl, uploadMedia, mediaKind } from '@/lib/flux/media'
 
 type Person = { id: string; username: string; display_name: string | null; avatar_url: string | null; public_id: string }
-type Conv = { id: string; kind: string; title: string | null; members: string[]; self?: boolean; peer?: Person | undefined; favorite: boolean; lastBody: string; lastAt: string; unread: number; communityId?: string; channel?: boolean; ownerId?: string }
+type Conv = { id: string; kind: string; title: string | null; members: string[]; self?: boolean; peer?: Person | undefined; favorite: boolean; lastBody: string; lastAt: string; unread: number; communityId?: string | undefined; channel?: boolean; ownerId?: string | undefined }
 type Msg = { id: string; body: string; kind: string; attachment_path: string | null; sender_id: string; created_at: string; reply_to: string | null; deleted_at: string | null; conversation_id?: string }
 type Reaction = { message_id: string; user_id: string; emoji: string }
 const MSG_COLS = 'id,body,kind,attachment_path,sender_id,created_at,reply_to,deleted_at,conversation_id'
@@ -589,7 +589,7 @@ function AiChatAssistant({ context }: { context: string }) {
     setMessages(prev => [...prev, { role: 'user', text: userMsg }])
     setBusy(true)
     try {
-      const res = await askFluxAi({ data: { mode: 'chat', question: userMsg, context } })
+      const res = await askFluxAi({ data: { mode: 'ask', question: userMsg, context } })
       setMessages(prev => [...prev, { role: 'assistant', text: res.answer }])
     } catch {
       setMessages(prev => [...prev, { role: 'assistant', text: 'عذراً، أواجه صعوبة في الاتصال حالياً. حاول بعد قليل.' }])
@@ -622,28 +622,28 @@ function AiChatAssistant({ context }: { context: string }) {
 
 function MediaImage({ path }: { path: string }) {
   const [url, setUrl] = useState('')
-  useEffect(() => { void signedUrl('media', path).then(setUrl) }, [path])
+  useEffect(() => { void signedUrl('attachments', path).then(setUrl) }, [path])
   if (!url) return <div className="media-placeholder">📷 جاري التحميل...</div>
   return <img src={url} alt="صورة" className="bubble-media-img" loading="lazy" />
 }
 
 function MediaVideo({ path }: { path: string }) {
   const [url, setUrl] = useState('')
-  useEffect(() => { void signedUrl('media', path).then(setUrl) }, [path])
+  useEffect(() => { void signedUrl('attachments', path).then(setUrl) }, [path])
   if (!url) return <div className="media-placeholder">🎬 جاري التحميل...</div>
   return <video src={url} controls className="bubble-media-video" />
 }
 
 function VoicePlayer({ path }: { path: string }) {
   const [url, setUrl] = useState('')
-  useEffect(() => { void signedUrl('media', path).then(setUrl) }, [path])
+  useEffect(() => { void signedUrl('attachments', path).then(setUrl) }, [path])
   if (!url) return <span>🎤 رسالة صوتية</span>
   return <audio src={url} controls className="voice-audio-elem" />
 }
 
 function FileAttachment({ path, name }: { path: string; name: string }) {
   const [url, setUrl] = useState('')
-  useEffect(() => { void signedUrl('media', path).then(setUrl) }, [path])
+  useEffect(() => { void signedUrl('attachments', path).then(setUrl) }, [path])
   return <a href={url} target="_blank" rel="noopener noreferrer" className="bubble-file-link">
     <FileText size={18} />
     <span>{name}</span>
