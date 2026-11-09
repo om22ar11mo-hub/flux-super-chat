@@ -86,7 +86,8 @@ export function Messenger() {
   const selectedRef = useRef<string | null>(null)
   selectedRef.current = selectedId
 
-  const callState = useFluxCall(user?.id ?? null, (cid) => {
+  const callState = useFluxCall(user?.id ?? null, label(me ?? undefined))
+
     const p = people[cid]
     return { name: label(p), avatar: avatars[cid] }
   })
