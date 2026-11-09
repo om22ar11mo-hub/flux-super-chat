@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import themesCss from "../themes.css?url";
+import messengerCss from "../flux-messenger.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from '@/components/ui/sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -95,6 +96,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "stylesheet", href: themesCss },
+      { rel: "stylesheet", href: messengerCss },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
