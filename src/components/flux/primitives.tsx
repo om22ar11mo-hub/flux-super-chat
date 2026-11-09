@@ -1,10 +1,30 @@
 import { Button } from '@/components/ui/button'
 import { MoreVertical, Moon, Sun, Monitor, UserRound, Settings, Star, CircleHelp, QrCode, LogOut } from 'lucide-react'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
-import { useEffect, useState, type ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-export function Logo({ large = false }: { large?: boolean }) { return <div className={`flux-logo ${large ? 'large' : ''}`} dir="ltr"><svg viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"><path d="M18 29V22q0-5 5-7L43 6q11-4 8 5-1 4-5 6L25 27q-7 3-7 9v14q0 10 8 7 5-2 5-8V31"/><path d="M18 44l25-11q10-4 9-10-1-5-7-3l-14 6"/></g></svg><span>FLUX</span></div> }
+import { useFluxTheme } from './theme'
+export function Logo({ large = false, mark = false }: { large?: boolean; mark?: boolean }) {
+  return (
+    <div className={`flux-logo ${large ? 'large' : ''} ${mark ? 'mark' : ''}`} dir="ltr">
+      <svg viewBox="0 0 100 87" aria-hidden="true">
+        <defs>
+          <linearGradient id="flux-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f7a043" /><stop offset="1" stopColor="#e2566c" /></linearGradient>
+          <mask id="flux-m"><rect width="100" height="87" fill="#fff" /><circle cx="27" cy="59" r="10.5" fill="#000" /></mask>
+        </defs>
+        <path d="M9.5 21C12 9 17 .5 28 .5H100C100 13 92 21 82 21z" fill="url(#flux-g)" />
+        <path d="M19.5 21C24 14 30 9.5 38 9.5H99C98 16 92 21 82 21z" fill="#e2566c" />
+        <g mask="url(#flux-m)">
+          <circle cx="30" cy="58" r="29.5" fill="url(#flux-g)" />
+          <path d="M30 28.5H73C73 41 65 49 55 49H30z" fill="#f7a043" />
+          <circle cx="40" cy="62" r="19" fill="#a3157d" opacity=".9" />
+        </g>
+      </svg>
+      {!mark && <span>FLUX</span>}
+    </div>
+  )
+}
 export function Avatar({ name, color = 0, small = false, online = false, src }: { name: string; color?: number | undefined; small?: boolean; online?: boolean; src?: string | null | undefined }) { return <span className={`flux-avatar avatar-${color % 5} ${small ? 'small' : ''}`}>{src ? <img src={src} alt={name} /> : name.slice(0, 1)}{online && <i />}</span> }
 export function IconButton({ label, children, onClick, className = '' }: { label: string; children: ReactNode; onClick?: () => void; className?: string }) { return <Button type="button" variant="ghost" size="icon" className={`icon-button ${className}`} aria-label={label} title={label} onClick={onClick}>{children}</Button> }
-export function useTheme() { const [dark, setDark] = useState(false); useEffect(() => { setDark(localStorage.getItem('flux-theme') === 'dark') }, []); useEffect(() => { document.documentElement.classList.toggle('dark', dark) }, [dark]); function toggle() { setDark(v => { localStorage.setItem('flux-theme', v ? 'light' : 'dark'); return !v }) } return { dark, toggle } }
+export function useTheme() { const { dark, toggle } = useFluxTheme(); return { dark, toggle } }
 export function AppMenu({ dark, toggle, onSelect, auth = false, signedIn = false }: { dark: boolean; toggle: () => void; onSelect: (value: string) => void; auth?: boolean; signedIn?: boolean }) { return <DropdownMenu dir="rtl"><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="icon-button" aria-label="المزيد" title="المزيد"><MoreVertical /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="flux-menu">{(auth ? [['help', 'مساعدة', CircleHelp], ['qr', 'ربط جهاز عبر QR', QrCode]] : [['devices', 'الأجهزة المرتبطة', Monitor], ['account', 'حسابي', UserRound], ['settings', 'الإعدادات', Settings], ['favorites', 'الرسائل المفضلة', Star]]).map(([key,label,Icon]) => { const Glyph = Icon as typeof Monitor; return <DropdownMenuItem key={String(key)} onSelect={() => onSelect(String(key))}><Glyph />{String(label)}</DropdownMenuItem> })}<DropdownMenuSeparator /><DropdownMenuItem onSelect={toggle}>{dark ? <Sun /> : <Moon />}{dark ? 'الوضع النهاري' : 'الوضع الليلي'}</DropdownMenuItem>{!auth && signedIn && <DropdownMenuItem onSelect={() => onSelect('signout')}><LogOut />تسجيل الخروج</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu> }
