@@ -16,7 +16,8 @@ type Signal =
 
 const env = import.meta.env as unknown as Record<string, string | undefined>
 const iceServers: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }]
-if (env.VITE_TURN_URL) iceServers.push({ urls: env.VITE_TURN_URL.split(',').map(u => u.trim()), username: env.VITE_TURN_USERNAME ?? '', credential: env.VITE_TURN_CREDENTIAL ?? '' })
+const turnUrl = env['VITE_TURN_URL']
+if (turnUrl) iceServers.push({ urls: turnUrl.split(',').map(u => u.trim()), username: env['VITE_TURN_USERNAME'] ?? '', credential: env['VITE_TURN_CREDENTIAL'] ?? '' })
 const RTC_CONFIG: RTCConfiguration = { iceServers }
 
 export type CallState = {
