@@ -4,6 +4,7 @@ import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuIte
 import { type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useFluxTheme } from './theme'
+
 export function Logo({ large = false, mark = false }: { large?: boolean; mark?: boolean }) {
   return (
     <div className={`flux-logo ${large ? 'large' : ''} ${mark ? 'mark' : ''}`} dir="ltr">
@@ -24,7 +25,20 @@ export function Logo({ large = false, mark = false }: { large?: boolean; mark?: 
     </div>
   )
 }
-export function Avatar({ name, color = 0, small = false, online = false, src }: { name: string; color?: number | undefined; small?: boolean; online?: boolean; src?: string | null | undefined }) { return <span className={`flux-avatar avatar-${color % 5} ${small ? 'small' : ''}`}>{src ? <img src={src} alt={name} /> : name.slice(0, 1)}{online && <i />}</span> }
-export function IconButton({ label, children, onClick, className = '' }: { label: string; children: ReactNode; onClick?: () => void; className?: string }) { return <Button type="button" variant="ghost" size="icon" className={`icon-button ${className}`} aria-label={label} title={label} onClick={onClick}>{children}</Button> }
-export function useTheme() { const { dark, toggle } = useFluxTheme(); return { dark, toggle } }
-export function AppMenu({ dark, toggle, onSelect, auth = false, signedIn = false }: { dark: boolean; toggle: () => void; onSelect: (value: string) => void; auth?: boolean; signedIn?: boolean }) { return <DropdownMenu dir="rtl"><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="icon-button" aria-label="المزيد" title="المزيد"><MoreVertical /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="flux-menu">{(auth ? [['help', 'مساعدة', CircleHelp], ['qr', 'ربط جهاز عبر QR', QrCode]] : [['devices', 'الأجهزة المرتبطة', Monitor], ['account', 'حسابي', UserRound], ['settings', 'الإعدادات', Settings], ['favorites', 'الرسائل المفضلة', Star]]).map(([key,label,Icon]) => { const Glyph = Icon as typeof Monitor; return <DropdownMenuItem key={String(key)} onSelect={() => onSelect(String(key))}><Glyph />{String(label)}</DropdownMenuItem> })}<DropdownMenuSeparator /><DropdownMenuItem onSelect={toggle}>{dark ? <Sun /> : <Moon />}{dark ? 'الوضع النهاري' : 'الوضع الليلي'}</DropdownMenuItem>{!auth && signedIn && <DropdownMenuItem onSelect={() => onSelect('signout')}><LogOut />تسجيل الخروج</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu> }
+
+export function Avatar({ name, color = 0, small = false, online = false, src }: { name: string; color?: number | undefined; small?: boolean; online?: boolean; src?: string | null | undefined }) {
+  return <span className={`flux-avatar avatar-${color % 5} ${small ? 'small' : ''}`}>{src ? <img src={src} alt={name} /> : name.slice(0, 1)}{online && <i />}</span>
+}
+
+export function IconButton({ label, children, onClick, className = '' }: { label: string; children: ReactNode; onClick?: () => void; className?: string }) {
+  return <Button type="button" variant="ghost" size="icon" className={`icon-button ${className}`} aria-label={label} title={label} onClick={onClick}>{children}</Button>
+}
+
+export function useTheme() {
+  const { dark, toggle } = useFluxTheme()
+  return { dark, toggle }
+}
+
+export function AppMenu({ dark, toggle, onSelect, auth = false, signedIn = false }: { dark: boolean; toggle: () => void; onSelect: (value: string) => void; auth?: boolean; signedIn?: boolean }) {
+  return <DropdownMenu dir="rtl"><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="icon-button" aria-label="المزيد" title="المزيد"><MoreVertical /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="flux-menu">{(auth ? [['help', 'مساعدة', CircleHelp], ['qr', 'ربط جهاز عبر QR', QrCode]] : [['devices', 'الأجهزة المرتبطة', Monitor], ['account', 'حسابي', UserRound], ['settings', 'الإعدادات', Settings], ['favorites', 'الرسائل المفضلة', Star]]).map(([key,label,Icon]) => { const Glyph = Icon as typeof Monitor; return <DropdownMenuItem key={String(key)} onSelect={() => onSelect(String(key))}><Glyph />{String(label)}</DropdownMenuItem> })}<DropdownMenuSeparator /><DropdownMenuItem onSelect={toggle}>{dark ? <Sun /> : <Moon />}{dark ? 'الوضع النهاري' : 'الوضع الليلي'}</DropdownMenuItem>{!auth && signedIn && <DropdownMenuItem onSelect={() => onSelect('signout')}><LogOut />تسجيل الخروج</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
+}
