@@ -11,6 +11,7 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import themesCss from "../themes.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from '@/components/ui/sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -93,11 +94,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
+      { rel: "stylesheet", href: themesCss },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
       { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;500;600;700;800&display=swap' },
     ],
+    scripts: [{ children: "(function(){try{var v=localStorage.getItem('flux-theme');var ok={purple:1,orange:1,clay:1,light:1,yellow:1};var id=ok[v]?v:(v==='dark'?'purple':v==='light'?'light':(matchMedia('(prefers-color-scheme: dark)').matches?'purple':'light'));var d=document.documentElement;d.dataset.theme=id;if(id==='purple'||id==='orange')d.classList.add('dark')}catch(e){}})()" }],
   }),
   shellComponent: RootShell,
   component: RootComponent,
@@ -107,7 +110,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="ar" dir="rtl">
+    <html lang="ar" dir="rtl" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
