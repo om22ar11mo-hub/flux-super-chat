@@ -18,6 +18,20 @@ export function AuthScreen() {
   const [error, setError] = useState('')
   const [modal, setModal] = useState<string>('')
   const navigate = useNavigate()
+    useEffect(() => {
+    // التقاط جلسة جوجل فور العودة من الرابط
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (session?.user) {
+        void navigate({ to: '/', replace: true })
+      }
+    })
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session?.user) {
+        void navigate({ to: '/', replace: true })
+      }
+    })
+    return () => sub.subscription.unsubscribe()
+  }, [navigate])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
