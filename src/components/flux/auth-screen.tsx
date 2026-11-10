@@ -1,31 +1,290 @@
 import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { ArrowLeft, Eye, EyeOff, Globe, ShieldCheck, ArrowRight, Mail, QrCode } from 'lucide-react'
+import { Eye, EyeOff, ShieldCheck, Mail, Lock, User, Sparkles, ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { supabase } from '@/integrations/supabase/client'
 import { lovable } from '@/integrations/lovable/index'
 import { usernameSchema, passwordSchema } from '@/lib/flux/rules'
-import { Logo, AppMenu, useTheme } from './primitives'
+import { Logo, useTheme } from './primitives'
+
 export function AuthScreen() {
- const [step,setStep] = useState('welcome'); const [email,setEmail] = useState(''); const [username,setUsername] = useState(''); const [password,setPassword] = useState(''); const [confirm,setConfirm] = useState(''); const [show,setShow] = useState(false); const [busy,setBusy] = useState(false); const [error,setError] = useState(''); const [code,setCode] = useState(''); const [modal,setModal] = useState(''); const {dark,toggle} = useTheme(); const navigate = useNavigate();
- function go(next:string) { setError(''); setStep(next) }
- async function submit() { setBusy(true); setError(''); try {
-  if (step === 'email') { if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('أدخل بريداً إلكترونياً صحيحاً'); go('username') }
-  else if (step === 'username') { setUsername(usernameSchema.parse(username.replace(/^@/,''))); go('password') }
-   else if (step === 'password') { passwordSchema.parse(password); if (password !== confirm) throw new Error('كلمتا المرور غير متطابقتين'); const taken = await supabase.rpc('flux_username_taken',{name:username}); if(taken.data) throw new Error('اسم المستخدم مستخدم بالفعل، اختر اسماً آخر'); const {data,error} = await supabase.auth.signUp({ email,password,options:{data:{username,display_name:username},emailRedirectTo:window.location.origin} }); if(error) throw new Error(error.message.includes('registered')?'هذا البريد مسجّل بالفعل':error.message); if(data.session) await navigate({to:'/'}); else go('login') }
-   else if (step === 'login') { const {error} = await supabase.auth.signInWithPassword({email,password}); if(error) throw new Error('البريد أو كلمة المرور غير صحيحة'); await navigate({to:'/'}) }
-  else if (step === 'forgot') { const result = await supabase.auth.resetPasswordForEmail(email,{redirectTo:`${window.location.origin}/reset-password`}); if(result.error) throw result.error; go('resetSent') }
- } catch(e) { setError(e instanceof Error ? e.message : 'حدث خطأ، حاول مرة أخرى') } finally { setBusy(false) } }
- const titles:Record<string,string> = {welcome:'أهلاً بك في FLUX',choice:'مرحباً بك',email:'إنشاء حساب',username:'إنشاء حساب',password:'إنشاء حساب',login:'تسجيل دخول',otp:'التحقق من هويتك',forgot:'نسيت كلمة المرور؟',confirmEmail:'تحقق من بريدك',resetSent:'راجع بريدك الإلكتروني'}
- const subtitles:Record<string,string> = {welcome:'مساحتك للتواصل، بأمان.',choice:'سجّل دخولك أو أنشئ حساباً جديداً',email:'أدخل بريدك الإلكتروني للبدء',username:'اختر اسم مستخدم خاصاً بك',password:'أنشئ كلمة مرور قوية لحسابك',login:'أهلاً بعودتك. سجّل دخولك للمتابعة',otp:'أدخل رمز التحقق المكوّن من 6 أرقام المرسل إلى بريدك',forgot:'سنرسل إليك رابطاً لإعادة تعيين كلمة المرور',confirmEmail:'أرسلنا رابط تأكيد إلى بريدك؛ أكّده ثم سجّل دخولك.',resetSent:'أرسلنا رابط إعادة تعيين كلمة المرور، إن كان الحساب موجوداً.'}
- return <main className="auth-page" dir="rtl"><div className="auth-shell"><div className="auth-cover"><div className="auth-top"><AppMenu dark={dark} toggle={toggle} auth onSelect={setModal}/>{step !== 'welcome' && <Button variant="ghost" size="icon" aria-label="رجوع" onClick={()=>go('choice')}><ArrowRight /></Button>}</div><div className="auth-logo-tile"><Logo mark large /></div><div className="auth-word">FLUX</div></div><section className="auth-body"><h1>{titles[step]}</h1><p className="auth-subtitle">{subtitles[step]}</p>{['email','username','password'].includes(step) && <div className="step-progress">{['email','username','password'].map(s=><span key={s} className={['email','username','password'].indexOf(s)<=['email','username','password'].indexOf(step)?'complete':''}/>)}</div>}
- {step==='welcome' ? <><Button className="auth-submit" onClick={()=>go('choice')}>المتابعة <ArrowLeft /></Button><label className="language-control"><Globe /> اللغة <select aria-label="اللغة"><option>العربية (Arabic)</option></select></label><div className="legal-links"><Button variant="link" onClick={()=>setModal('terms')}>شروط الخدمة</Button><Button variant="link" onClick={()=>setModal('privacy')}>سياسة الخصوصية</Button></div><Button variant="ghost" asChild className="preview-link"><Link to="/">استكشاف FLUX <ArrowLeft /></Link></Button></> : step==='choice' ? <><Button className="auth-submit" onClick={()=>go('login')}>تسجيل دخول</Button><Button variant="outline" className="auth-submit auth-secondary" onClick={()=>go('email')}>إنشاء حساب</Button></> : ['confirmEmail','resetSent'].includes(step) ? <><Mail className="confirmation-icon"/><p dir="ltr" className="email-confirm">{email}</p><Button className="auth-submit" onClick={()=>go('login')}>تسجيل دخول</Button></> : <form onSubmit={e=>{e.preventDefault();void submit()}}>
- {['email','login','forgot'].includes(step) && <label className="field">البريد الإلكتروني<input type="email" dir="ltr" placeholder="name@example.com" autoComplete="email" value={email} maxLength={255} onChange={e=>setEmail(e.target.value)} required /></label>}
- {step==='username' && <label className="field">اسم المستخدم<input dir="ltr" placeholder="@username" value={username} maxLength={24} onChange={e=>setUsername(e.target.value)} required /></label>}
- {['password','login'].includes(step) && <label className="field">كلمة المرور<div className="password-field"><input dir="ltr" type={show?'text':'password'} placeholder="••••••••••" value={password} minLength={8} maxLength={128} autoComplete={step==='login'?'current-password':'new-password'} onChange={e=>setPassword(e.target.value)} required/><Button variant="ghost" size="icon" type="button" aria-label="إظهار كلمة المرور" onClick={()=>setShow(!show)}>{show?<EyeOff/>:<Eye/>}</Button></div></label>}
- {step==='password' && <label className="field">تأكيد كلمة المرور<input dir="ltr" type={show?'text':'password'} value={confirm} minLength={8} onChange={e=>setConfirm(e.target.value)} required/></label>}
- {step==='otp' && <><ShieldCheck className="confirmation-icon"/><div className="otp-field"><input aria-label="رمز التحقق" dir="ltr" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,''))} placeholder="000000" required/></div></>}
- {step==='login' && <Button variant="link" type="button" className="forgot-link" onClick={()=>go('forgot')}>نسيت كلمة المرور؟</Button>}{error && <p role="alert" className="form-error">{error}</p>}<Button className="auth-submit" disabled={busy}>{busy?'جارٍ المتابعة…':step==='password'?'إنشاء الحساب':step==='login'?'تسجيل الدخول':step==='otp'?'تأكيد الرمز':step==='forgot'?'إرسال رابط الاستعادة':<>التالي <ArrowLeft/></>}</Button>{['login','email','choice'].includes(step) && <Button type="button" variant="outline" className="auth-submit auth-secondary" onClick={async()=>{const r=await lovable.auth.signInWithOAuth('google',{redirect_uri:window.location.origin}); if(r.error) setError('تعذر الدخول بجوجل، حاول مرة أخرى')}}>المتابعة باستخدام Google</Button>}<div className="auth-switch">{step==='login'?'ليس لديك حساب؟':'لديك حساب؟'}<Button variant="link" type="button" onClick={()=>go(step==='login'?'email':'login')}>{step==='login'?'إنشاء حساب':'تسجيل دخول'}</Button></div></form>}
- </section><div className="auth-footer"><ShieldCheck size={14}/> تواصل بثقة. خصوصيتك أولاً.</div></div><Dialog open={!!modal} onOpenChange={()=>setModal('')}><DialogContent dir="rtl"><DialogTitle>{modal==='terms'?'شروط الخدمة':modal==='privacy'?'سياسة الخصوصية':modal==='qr'?'ربط جهاز':'مساعدة'}</DialogTitle><DialogDescription>{modal==='privacy'?'لا يطّلع فريق المراجعة على محادثاتك الخاصة. عند تقديم بلاغ تُشارك فقط آخر خمس رسائل وقت البلاغ.':modal==='terms'?'احترم الآخرين ولا تشارك محتوى مخالفاً. هذه صياغة أولية تحتاج اعتماد صاحب التطبيق قبل النشر.':modal==='qr'?'سجّل الدخول أولاً لربط جهاز بأمان.':'لإنشاء حساب، استخدم بريدك الإلكتروني واسم مستخدم خاصاً بك.'}</DialogDescription>{modal==='qr' && <QrCode className="confirmation-icon"/>}</DialogContent></Dialog></main>
+  const [isSignUp, setIsSignUp] = useState(false)
+  const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [modal, setModal] = useState<string>('')
+  const navigate = useNavigate()
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    setError('')
+    setBusy(true)
+
+    try {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new Error('يرجى إدخال بريد إلكتروني صالح')
+      }
+
+      passwordSchema.parse(password)
+
+      if (isSignUp) {
+        const cleanUsername = usernameSchema.parse(username.replace(/^@/, ''))
+        const taken = await supabase.rpc('flux_username_taken', { name: cleanUsername })
+        if (taken.data) {
+          throw new Error('اسم المستخدم مستخدم بالفعل، اختر اسماً آخر')
+        }
+
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: { username: cleanUsername, display_name: cleanUsername },
+            emailRedirectTo: window.location.origin,
+          },
+        })
+
+        if (signUpError) {
+          throw new Error(signUpError.message.includes('registered') ? 'هذا البريد مسجل بالفعل، يمكنك تسجيل الدخول مباشرة' : signUpError.message)
+        }
+
+        if (data.session) {
+          await navigate({ to: '/' })
+        } else {
+          setModal('confirmEmail')
+        }
+      } else {
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        })
+        if (signInError) {
+          throw new Error('البريد الإلكتروني أو كلمة المرور غير صحيحة')
+        }
+        await navigate({ to: '/' })
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع، يرجى المحاولة لاحقاً')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleGoogleSignIn() {
+    setError('')
+    try {
+      const result = await lovable.auth.signInWithOAuth('google', {
+        redirect_uri: window.location.origin,
+      })
+      if (result.error) {
+        setError('تعذر تسجيل الدخول بواسطة Google، يرجى المحاولة مرة أخرى')
+      }
+    } catch {
+      setError('تعذر الاتصال بخدمة Google')
+    }
+  }
+
+  return (
+    <main className="auth-page min-h-screen w-full flex items-center justify-center p-4 bg-background relative overflow-hidden" dir="rtl">
+      {/* خلفية جمالية بتوهج زجاجي */}
+      <div className="absolute -top-32 -right-32 w-96 h-96 rounded-full bg-primary/20 blur-3xl pointer-events-none" />
+      <div className="absolute -bottom-32 -left-32 w-96 h-96 rounded-full bg-accent/20 blur-3xl pointer-events-none" />
+
+      <div className="auth-shell w-full max-w-md relative z-10">
+        <div className="auth-cover text-center mb-6">
+          <div className="inline-flex items-center justify-center p-3 rounded-2xl bg-card/60 backdrop-blur-xl border border-border/50 shadow-xl mb-3">
+            <Logo mark large />
+          </div>
+          <h1 className="text-2xl font-black tracking-tight text-foreground flex items-center justify-center gap-2">
+            FLUX <span className="text-xs px-2 py-0.5 rounded-full bg-primary/15 text-primary font-medium">سوبر شات</span>
+          </h1>
+          <p className="text-xs text-muted-foreground mt-1">
+            {isSignUp ? 'أنشئ حسابك الجديد وتواصل بخصوصية فائقة' : 'مرحباً بعودتك! سجّل دخولك للمتابعة'}
+          </p>
+        </div>
+
+        <section className="auth-body p-6 sm:p-8 rounded-3xl bg-card/75 backdrop-blur-2xl border border-border/60 shadow-2xl">
+          {/* زر جوجل للدخول السريع */}
+          <Button
+            type="button"
+            variant="outline"
+            className="w-full h-12 rounded-2xl font-semibold border-border/80 hover:bg-muted/60 transition-all flex items-center justify-center gap-3 mb-5 shadow-sm"
+            onClick={handleGoogleSignIn}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+            </svg>
+            المتابعة باستخدام Google
+          </Button>
+
+          {/* الفاصل الزمني "أو" */}
+          <div className="relative flex items-center justify-center my-5">
+            <div className="border-t border-border/60 w-full" />
+            <span className="bg-card px-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider absolute">
+              أو بالبريد الإلكتروني
+            </span>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {isSignUp && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <User size={14} className="text-primary" /> اسم المستخدم
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    dir="ltr"
+                    required
+                    placeholder="username"
+                    value={username}
+                    maxLength={24}
+                    onChange={e => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                    className="w-full h-11 px-3.5 pl-8 rounded-xl bg-background/60 border border-border/80 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all text-sm font-mono"
+                  />
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-bold">@</span>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                <Mail size={14} className="text-primary" /> البريد الإلكتروني
+              </label>
+              <input
+                type="email"
+                dir="ltr"
+                required
+                autoComplete="email"
+                placeholder="name@example.com"
+                value={email}
+                maxLength={255}
+                onChange={e => setEmail(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-xl bg-background/60 border border-border/80 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all text-sm"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <Lock size={14} className="text-primary" /> كلمة المرور
+                </label>
+                {!isSignUp && (
+                  <button
+                    type="button"
+                    onClick={() => setModal('forgot')}
+                    className="text-[11px] text-primary hover:underline"
+                  >
+                    نسيت كلمة المرور؟
+                  </button>
+                )}
+              </div>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  dir="ltr"
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  placeholder="••••••••••"
+                  autoComplete={isSignUp ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={e => setPassword(e.target.value)}
+                  className="w-full h-11 px-3.5 pl-10 rounded-xl bg-background/60 border border-border/80 focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none transition-all text-sm font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+
+            {error && (
+              <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs leading-relaxed" role="alert">
+                {error}
+              </div>
+            )}
+
+            <Button
+              type="submit"
+              disabled={busy}
+              className="w-full h-11 rounded-xl font-bold bg-primary text-primary-foreground hover:bg-primary/90 transition-all shadow-md mt-2"
+            >
+              {busy ? 'جارٍ المعالجة…' : isSignUp ? 'إنشاء حساب جديد' : 'تسجيل الدخول'}
+            </Button>
+          </form>
+
+          {/* التبديل بين الدخول والإنشاء */}
+          <div className="mt-6 pt-4 border-t border-border/50 text-center">
+            <button
+              type="button"
+              onClick={() => { setIsSignUp(!isSignUp); setError('') }}
+              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+            >
+              {isSignUp ? (
+                <>لديك حساب بالفعل؟ <span className="text-primary font-bold">تسجيل الدخول</span></>
+              ) : (
+                <>ليس لديك حساب؟ <span className="text-primary font-bold">إنشاء حساب جديد</span></>
+              )}
+            </button>
+          </div>
+        </section>
+
+        {/* تذييل الأمان */}
+        <div className="mt-6 flex items-center justify-center gap-2 text-[11px] text-muted-foreground/80">
+          <ShieldCheck size={14} className="text-primary" />
+          <span>محادثاتك مشفرة ومحمية بخصوصية تامة</span>
+          <span>·</span>
+          <Link to="/" className="text-primary hover:underline">استكشاف كزائر</Link>
+        </div>
+      </div>
+
+      {/* نافذة التأكيد أو استرجاع كلمة المرور */}
+      <Dialog open={!!modal} onOpenChange={() => setModal('')}>
+        <DialogContent dir="rtl" className="sm:max-w-md rounded-2xl">
+          <DialogTitle>
+            {modal === 'confirmEmail' ? 'تحقق من بريدك الإلكتروني' : 'استعادة كلمة المرور'}
+          </DialogTitle>
+          <DialogDescription className="text-xs leading-relaxed text-muted-foreground">
+            {modal === 'confirmEmail'
+              ? `أرسلنا رابط التحقق إلى ${email}. يرجى فتح البريد وتأكيد الحساب لتسجيل الدخول.`
+              : 'أدخل بريدك الإلكتروني وسنرسل إليك رابط إعادة تعيين كلمة المرور.'}
+          </DialogDescription>
+          {modal === 'forgot' && (
+            <div className="space-y-3 pt-2">
+              <input
+                type="email"
+                dir="ltr"
+                placeholder="name@example.com"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg border border-border text-sm"
+              />
+              <Button
+                className="w-full"
+                onClick={async () => {
+                  if (!email) return
+                  await supabase.auth.resetPasswordForEmail(email, {
+                    redirectTo: `${window.location.origin}/reset-password`,
+                  })
+                  setModal('')
+                }}
+              >
+                إرسال الرابط
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </main>
+  )
 }
