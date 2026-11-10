@@ -567,10 +567,18 @@ export function Messenger() {
               {m.kind === 'voice' && m.attachment_path && <VoicePlayer path={m.attachment_path} />}
               {m.kind === 'file' && m.attachment_path && <FileAttachment path={m.attachment_path} name={m.body} />}
               {m.kind === 'text' && <p>{m.body}</p>}
-              <div className="message-meta">
+                        <div className="message-meta">
                 <time>{timeLabel(m.created_at)}</time>
-                {isMe && <CheckCheck size={13} className={reads.length ? 'read' : ''} />}
+                {(m as any).updated_at && <span className="edited-badge" style={{ fontSize: '10px', opacity: 0.7 }}>(مُعدلة)</span>}
+                {isMe && (
+                  m.id.startsWith('temp-') ? (
+                    <span title="جاري الرفع..." style={{ display: 'inline-block', animation: 'spin 1s linear infinite' }}>⏳</span>
+                  ) : (
+                    <CheckCheck size={13} className={reads.length ? 'read' : ''} />
+                  )
+                )}
               </div>
+
               {rList.length > 0 && <div className="reactions-pill">
                 {rList.map((r, idx) => <span key={idx}>{r.emoji}</span>)}
               </div>}
