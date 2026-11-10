@@ -285,18 +285,66 @@ export function Messenger() {
     setMessages(ms => ms.some(x => x.id === r.data.id) ? ms : [...ms, r.data])
   }
 
-  async function sendFile(file: File | undefined, forceKind?: string) {
+    async function sendFile(file: File | undefined, forceKind?: string) {
     if (!file || !selected || !user) return
-    if (file.size > 25 * 1024 * 1024) { toast.error('الحد الأقصى للملف 25 ميغابايت'); return }
-    setBusy(true)
+    if (file.size > 50 * 1024 * 1024) { toast.error('الحد الأقصى للملف 50 ميغابايت'); return }
+    
+    // إغلاق قائمة المرفقات فوراً لعدم تعطيل المستخدم
+    setShowAttach(false)
     const kind = forceKind ?? mediaKind(file)
-    const path = await uploadMedia(file, user.id)
-    if (!path) { toast.error('فشل رفع الملف'); setBusy(false); return }
-    const r = await supabase.from('messages').insert({ conversation_id: selected.id, sender_id: user.id, body: file.name, kind, attachment_path: path, reply_to: replyTo?.id ?? null }).select(MSG_COLS).single()
-    setReplyTo(null); setShowAttach(false)
-    if (r.error) toast.error(r.error.message); else setMessages(ms => ms.some(x => x.id === r.data.id) ? ms : [...ms, r.data])
-    setBusy(false)
+    
+    // إنشاء رابط معاينة محلي فوري للملف
+    const localUrl = URL.createObjectURL(file)
+    const tempId = `temp-${crypto.randomUUID()}`
+    const convId = selected.id
+
+    // 1. إضافة فقاعة الرسالة فوراً داخل الشات كمعاينة مباشرة
+    const optimisticMsg: Msg = {
+      id: tempId,
+      conversation_id: convId,
+      sender_id: user.id,
+      body: file.name,
+      kind,
+      attachment_path: localUrl,
+      created_at: new Date().toISOString(),
+      reply_to: replyTo?.id ?? null,
+      deleted_at: null
+    }
+    setMessages(prev => [...prev, optimisticMsg])
+    setReplyTo(null)
+
+    // 2. الرفع في السيرفر في الخلفية مع تمرير convId لسياسة الأمان RLS
+    try {
+      const path = await uploadMedia(file, user.id, convId)
+      if (!path) {
+        toast.error('تعذر رفع الملف، يرجى المحاولة مرة أخرى')
+        setMessages(prev => prev.filter(m => m.id !== tempId))
+        return
+      }
+
+      // حفظ الرسالة في قاعدة البيانات
+      const r = await supabase.from('messages').insert({
+        conversation_id: convId,
+        sender_id: user.id,
+        body: file.name,
+        kind,
+        attachment_path: path,
+        reply_to: optimisticMsg.reply_to
+      }).select(MSG_COLS).single()
+
+      if (r.error) {
+        toast.error(r.error.message)
+        setMessages(prev => prev.filter(m => m.id !== tempId))
+      } else {
+        // استبدال الرسالة المؤقتة بالرسالة الحقيقية المسجلة بالسيرفر
+        setMessages(prev => prev.map(m => m.id === tempId ? r.data : m))
+      }
+    } catch {
+      toast.error('حدث خطأ أثناء الرفع')
+      setMessages(prev => prev.filter(m => m.id !== tempId))
+    }
   }
+
 
   async function startRecording() {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { toast.error('التسجيل الصوتي غير مدعوم في هذا المتصفح'); return }
