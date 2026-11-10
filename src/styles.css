@@ -95,15 +95,23 @@
     font: inherit;
     letter-spacing: 0;
   }
+    /* إلغاء المربع الأزرق والوميض وحواف التركيز المزعجة مع توهج ناعم متوافق مع OKLCH */
+  input, textarea, select, button, a {
+    outline: none !important;
+    -webkit-tap-highlight-color: transparent !important;
+  }
+
   button:focus-visible, a:focus-visible {
     outline: none !important;
-    box-shadow: 0 0 0 2px var(--accent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 30%, transparent) !important;
   }
+
   input:focus, textarea:focus, select:focus {
     outline: none !important;
     border-color: var(--primary) !important;
-    box-shadow: 0 0 0 2px var(--accent) !important;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 25%, transparent) !important;
   }
+
   h1, h2, h3, p { margin: 0; }
   button { cursor: pointer; }
   input, textarea { min-width: 0; }
