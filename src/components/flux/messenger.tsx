@@ -88,16 +88,31 @@ export function Messenger() {
 
   const callState = useFluxCall(user?.id ?? null, label(me ?? undefined))
 
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      if (!data.user) {
+    useEffect(() => {
+    const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (session?.user) {
+        setUser(session.user)
+        selfId.current = session.user.id
+      } else if (event === 'SIGNED_OUT') {
         void navigate({ to: '/auth', replace: true })
-        return
       }
-      setUser(data.user)
-      selfId.current = data.user.id
     })
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session?.user) {
+        setUser(data.session.user)
+        selfId.current = data.session.user.id
+      } else {
+        const hasAuthParams = window.location.hash.includes('access_token') || window.location.search.includes('code=')
+        if (!hasAuthParams) {
+          void navigate({ to: '/auth', replace: true })
+        }
+      }
+    })
+
+    return () => authSub.subscription.unsubscribe()
   }, [navigate])
+
 
   const loadData = useCallback(async () => {
     if (!user) return
