@@ -80,6 +80,7 @@
   * {
     border-color: var(--border);
     box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
   }
   body {
     margin: 0;
@@ -88,16 +89,15 @@
     font-family: var(--font-sans);
     font-size: 14px;
     letter-spacing: 0;
-    -webkit-font-smoothing: antialiased;
+    direction: rtl;
   }
   button, input, select, textarea {
     font: inherit;
     letter-spacing: 0;
   }
-  /* إلغاء المربع الأزرق الافتراضي المزعج للمتصفح نهائياً */
-  button, a, input, textarea, select {
+  button:focus-visible, a:focus-visible {
     outline: none !important;
-    -webkit-tap-highlight-color: transparent;
+    box-shadow: 0 0 0 2px var(--accent) !important;
   }
   input:focus, textarea:focus, select:focus {
     outline: none !important;
@@ -116,6 +116,7 @@
   -webkit-user-select: none;
 }
 
+/* ===== شعار FLUX والأيقونات الأساسية ===== */
 .flux-logo {
   display: flex;
   align-items: center;
@@ -193,6 +194,7 @@
 .icon-button svg { width: 18px; height: 18px; }
 .icon-button.active { background: var(--accent); color: var(--primary); }
 
+/* ===== واجهة الماسنجر الأساسية ===== */
 .messenger-page {
   height: 100dvh;
   max-height: 100dvh;
@@ -271,6 +273,309 @@
 .composer { display: flex; align-items: center; gap: 12px; }
 .composer-input { display: flex; align-items: center; width: 100%; background: var(--secondary); height: 46px; border: 1px solid var(--border); border-radius: 28px; padding: 0 15px 0 5px; }
 .composer-input input { background: none; border: 0; width: 100%; font-size: 13px; color: var(--foreground); }
+
+/* ===== شاشة تسجيل الدخول الزجاجية الفاخرة (Auth Glassmorphism) ===== */
+.auth-page {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 16px;
+  background: var(--page-bg);
+  color: var(--foreground);
+}
+
+.auth-shell {
+  width: 100%;
+  max-width: 440px;
+  min-height: 640px;
+  border-radius: 28px;
+  background: var(--card);
+  border: 1px solid var(--glass-brd);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(32px) saturate(190%);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.auth-cover {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 44px 24px 18px;
+  gap: 12px;
+}
+
+.auth-top {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 5;
+}
+
+.auth-top button {
+  color: var(--foreground);
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+  border-radius: 50%;
+}
+
+.auth-logo-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 96px;
+  border-radius: 26px;
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+.auth-word {
+  font: 800 30px Arial, sans-serif;
+  letter-spacing: 2px;
+  color: var(--foreground);
+}
+
+.auth-body {
+  padding: 10px 32px 28px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  text-align: center;
+}
+
+.auth-body h1 {
+  font-size: 24px;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.auth-subtitle {
+  font-size: 13px;
+  color: var(--muted-foreground);
+  margin-bottom: 20px;
+  line-height: 1.6;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  font-weight: 700;
+  gap: 8px;
+  margin: 14px 0;
+  text-align: right;
+  color: var(--foreground);
+}
+
+.field input {
+  height: 48px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+  color: var(--foreground);
+  font-size: 14px;
+  outline: none;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.auth-submit {
+  width: 100%;
+  height: 50px;
+  border-radius: 25px !important;
+  font-size: 15px;
+  font-weight: 700;
+  margin: 10px 0;
+  background: var(--prim-bg) !important;
+  color: var(--prim-fg) !important;
+  box-shadow: var(--prim-shadow) !important;
+  border: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.auth-submit:active {
+  transform: scale(0.97);
+}
+
+.auth-secondary {
+  background: var(--glass) !important;
+  color: var(--foreground) !important;
+  border: 1px solid var(--glass-brd) !important;
+  box-shadow: none !important;
+}
+
+.step-progress {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.step-progress > span {
+  width: 44px;
+  height: 4px;
+  border-radius: 4px;
+  background: var(--glass-brd);
+}
+
+.step-progress > span.complete {
+  background: var(--primary);
+}
+
+.password-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-field input {
+  width: 100%;
+  padding-left: 46px;
+}
+
+.password-field button {
+  position: absolute;
+  left: 6px;
+  color: var(--muted-foreground);
+}
+
+.language-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.language-control select {
+  background: transparent;
+  border: none;
+  color: var(--foreground);
+  font-size: 13px;
+  outline: none;
+}
+
+.legal-links {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.legal-links button {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  padding: 4px 8px;
+}
+
+.preview-link {
+  margin: 8px auto 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.auth-footer {
+  padding: 16px 20px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-top: 1px solid var(--glass-brd);
+  margin-top: auto;
+}
+
+.auth-switch {
+  font-size: 13px;
+  color: var(--muted-foreground);
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.auth-switch button {
+  color: var(--primary);
+  font-weight: 700;
+  padding: 0 4px;
+}
+
+.forgot-link {
+  font-size: 12px;
+  color: var(--primary);
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 0;
+}
+
+.form-error {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #ef4444;
+  font-size: 12px;
+  margin: 10px 0;
+  text-align: right;
+}
+
+.confirmation-icon {
+  width: 56px;
+  height: 56px;
+  color: var(--primary);
+  margin: 16px auto;
+  display: block;
+}
+
+.email-confirm {
+  font-size: 14px;
+  color: var(--muted-foreground);
+  margin-bottom: 20px;
+  text-align: center;
+}
+
+.otp-field input {
+  width: 100%;
+  height: 56px;
+  text-align: center;
+  font-size: 28px;
+  letter-spacing: 8px;
+  font-family: monospace;
+  background: var(--glass);
+  border: 1px solid var(--glass-brd);
+  border-radius: 14px;
+  color: var(--foreground);
+}
 
 /* ===== واجهة المساعد الذكي FLUX AI الفاخرة (مطابقة للصور 100%) ===== */
 .flux-ai-screen {
@@ -486,12 +791,23 @@ html[data-theme='light'] .ai-glowing-orb {
   backdrop-filter: blur(20px);
 }
 
-/* تنسيقات المكالمات والشاشات الصغيرة */
-@media(max-width: 720px) {
+/* ===== التجاوب مع شاشات الهواتف والأجهزة اللوحية ===== */
+@media (max-width: 720px) {
   .messenger-page { display: block; height: 100dvh; }
   .desktop-rail { display: none; }
   .conversation-sidebar { width: 100%; height: 100dvh; border: 0; }
   .chat-panel { display: none; position: absolute; inset: 0; width: 100%; height: 100dvh; }
   .chat-panel.is-open { display: flex; }
   .mobile-back { display: flex; }
+}
+
+@media (max-width: 480px) {
+  .auth-page {
+    padding: 0;
+  }
+  .auth-shell {
+    min-height: 100dvh;
+    border-radius: 0;
+    border: none;
+  }
 }
