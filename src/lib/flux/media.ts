@@ -4,7 +4,8 @@ const cache = new Map<string, { url: string; at: number }>()
 
 export async function signedUrl(bucket: string, path: string | null | undefined) {
   if (!path) return ''
-  if (path.startsWith('https://')) return path
+    if (path.startsWith('https://') || path.startsWith('blob:') || path.startsWith('data:')) return path
+
   const key = `${bucket}/${path}`
   const hit = cache.get(key)
   if (hit && Date.now() - hit.at < 50 * 60 * 1000) return hit.url
