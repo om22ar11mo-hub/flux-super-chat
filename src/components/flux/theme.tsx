@@ -182,3 +182,7 @@ export function ThemePicker() {
     </div>
   )
 }
+export function useFluxTheme() {
+  const { isDark, toggleColorMode } = useThemeState()
+  return { dark: isDark, toggle: toggleColorMode }
+}
