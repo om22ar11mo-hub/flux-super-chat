@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Eye, EyeOff, ShieldCheck, Mail, Lock, User, Sparkles, ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
