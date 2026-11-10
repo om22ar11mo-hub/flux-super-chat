@@ -29,11 +29,22 @@ export function timeLabel(iso: string) {
   if (d.toDateString() === y.toDateString()) return 'أمس'
   return d.toLocaleDateString('ar', { day: 'numeric', month: 'short' })
 }
-
-export async function uploadMedia(file: File, userId: string, bucket = 'attachments'): Promise<string | null> {
+export async function uploadMedia(
+  file: File,
+  userId: string,
+  conversationId?: string,
+  bucket = 'attachments'
+): Promise<string | null> {
   const safe = file.name.replace(/[^\w.\-]/g, '_').slice(-80) || 'file'
-  const path = `${userId}/${crypto.randomUUID()}-${safe}`
-  const { error } = await supabase.storage.from(bucket).upload(path, file, { contentType: file.type || 'application/octet-stream' })
-  if (error) return null
+  const prefix = conversationId ? `${conversationId}/${userId}` : userId
+  const path = `${prefix}/${crypto.randomUUID()}-${safe}`
+  const { error } = await supabase.storage.from(bucket).upload(path, file, {
+    contentType: file.type || 'application/octet-stream',
+  })
+  if (error) {
+    console.error('Storage upload error:', error)
+    return null
+  }
   return path
 }
+
