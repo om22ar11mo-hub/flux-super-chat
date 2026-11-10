@@ -90,10 +90,14 @@ export function Messenger() {
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data }) => {
+      if (!data.user) {
+        void navigate({ to: '/auth', replace: true })
+        return
+      }
       setUser(data.user)
-      selfId.current = data.user?.id ?? null
+      selfId.current = data.user.id
     })
-  }, [])
+  }, [navigate])
 
   const loadData = useCallback(async () => {
     if (!user) return
