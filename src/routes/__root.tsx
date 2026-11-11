@@ -99,7 +99,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "stylesheet", href: messengerCss },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "manifest", href: "/manifest.webmanifest" },
-      { rel: "apple-touch-icon", href: "/icons/apple-touch-icon.png" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
       { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;500;600;700;800&display=swap' },
     ],
     scripts: [{ children: "(function(){try{var v=localStorage.getItem('flux-theme');var ok={purple:1,orange:1,clay:1,light:1,yellow:1};var id=ok[v]?v:(v==='dark'?'purple':v==='light'?'light':(matchMedia('(prefers-color-scheme: dark)').matches?'purple':'light'));var d=document.documentElement;d.dataset.theme=id;if(id==='purple'||id==='orange')d.classList.add('dark')}catch(e){}})()" }],
