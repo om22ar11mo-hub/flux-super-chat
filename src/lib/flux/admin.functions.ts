@@ -3,10 +3,13 @@ import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware'
 import { z } from 'zod'
 import { canAdmin } from './rules'
 
+const RANK = ['general_manager', 'operations', 'content', 'support']
+const topRole = (rows?: { role: string }[] | null) => (rows ?? []).map(r => r.role).sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0]
+
 export const adminData = createServerFn({method:'GET'}).middleware([requireSupabaseAuth]).handler(async({context})=>{
  const roles=await context.supabase.from('user_roles').select('role').eq('user_id',context.userId)
  if(!roles.data?.length || context.claims.aal!=='aal2') throw new Error('Not found')
- const role=roles.data[0]?.role; if(!role) throw new Error("Not found")
+ const role=topRole(roles.data); if(!role) throw new Error("Not found")
  const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
  const users=canAdmin(role,'users')?await supabaseAdmin.from('profiles').select('*'):null
   const reportsRaw=canAdmin(role,'reports')?await context.supabase.from('reports').select('*').order('created_at',{ascending:false}):null
@@ -25,7 +28,7 @@ export const adminData = createServerFn({method:'GET'}).middleware([requireSupab
 
 export const adminAction=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({action:z.enum(['ban','freeze','unban','restrict','dismiss','suspend','remove','broadcast']),id:z.string().uuid().optional(),body:z.string().trim().max(2000).optional()}).parse(data)).handler(async({context,data})=>{
  const roles=await context.supabase.from('user_roles').select('role').eq('user_id',context.userId)
- const role=roles.data?.[0]?.role; const section=['ban','freeze','unban','restrict'].includes(data.action)?'users':data.action==='dismiss'?'reports':data.action==='broadcast'?'notifications':'communities'
+ const role=topRole(roles.data); const section=['ban','freeze','unban','restrict'].includes(data.action)?'users':data.action==='dismiss'?'reports':data.action==='broadcast'?'notifications':'communities'
  if(!role||!canAdmin(role,section)||context.claims.aal!=='aal2')throw new Error('Not found')
  const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
  const result=await context.supabase.rpc('flux_admin_action',{action_name:data.action,target:data.id??'00000000-0000-0000-0000-000000000000',body_text:data.body??''})
@@ -35,17 +38,20 @@ export const adminAction=createServerFn({method:'POST'}).middleware([requireSupa
 })
 
 export const adminSetRole=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({handle:z.string().trim().min(1).max(60),role:z.enum(['none','support','content','operations','general_manager'])}).parse(data)).handler(async({context,data})=>{
-  const r=await context.supabase.rpc('flux_admin_set_role' as never,{handle:data.handle,new_role:data.role} as never)
+  const r=await context.supabase.rpc('flux_admin_set_role',{handle:data.handle,new_role:data.role})
   if(r.error)throw new Error(r.error.message)
   return {ok:true}
 })
 
 export const adminAddMember=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({community:z.string().uuid(),handle:z.string().trim().min(1).max(64)}).parse(data)).handler(async({data,context})=>{
+  const roles=await context.supabase.from('user_roles').select('role').eq('user_id',context.userId)
+  const role=topRole(roles.data)
+  if(!role||!canAdmin(role,'communities')||context.claims.aal!=='aal2')throw new Error('Not found')
   const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
   const h=data.handle.replace(/^@/,'').toLowerCase().replace(/[^a-z0-9_-]/g,'')
   const u=await supabaseAdmin.from('profiles').select('id').or(`username.eq.${h},public_id.eq.${h}`).limit(1).maybeSingle()
   if(!u.data)throw new Error('المستخدم غير موجود')
-  const r=await context.supabase.rpc('flux_admin_add_member' as never,{comm:data.community,target:u.data.id} as never)
+  const r=await context.supabase.rpc('flux_admin_add_member',{comm:data.community,target:u.data.id})
   if(r.error)throw new Error(r.error.message)
   return {ok:true}
 })
