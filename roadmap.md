@@ -11,3 +11,4 @@
 - [ ] Live voice/video calls and microphone recording — not implemented; current calls explicitly unavailable.
 - [ ] Complete delivery/read receipts, presence, group creation, membership management, broadcasts readback, full analytics and administrative password reset — follow-up implementation remains.
 - [ ] Exact reference artwork matching and legal copy approval — brand artwork and approved terms/privacy needed.
+- [ ] Review, reconcile, and apply the three uploaded FLUX batches, including their database changes, then validate the integrated app.
