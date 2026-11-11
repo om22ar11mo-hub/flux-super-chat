@@ -120,7 +120,7 @@ export function AuthScreen() {
             FLUX <span className="text-xs px-2 py-0.5 rounded-full bg-primary/15 text-primary font-medium">سوبر شات</span>
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
-            {isSignUp ? 'أنشئ حسابك الجديد وتواصل بخصوصية فائقة' : 'مرحباً بعودتك! سجّل دخولك للمتابعة'}
+            {isSignUp ? 'أنشئ حسابك الجديد وتواصل بسهولة' : 'مرحباً بعودتك! سجّل دخولك للمتابعة'}
           </p>
         </div>
 
@@ -256,7 +256,7 @@ export function AuthScreen() {
 
         <div className="mt-6 flex items-center justify-center gap-2 text-[11px] text-muted-foreground/80">
           <ShieldCheck size={14} className="text-primary" />
-          <span>محادثاتك مشفرة ومحمية بخصوصية تامة</span>
+          <span>حسابك محمي وبياناتك خاصة بك</span>
           <span>·</span>
           <Link to="/" className="text-primary hover:underline">استكشاف كزائر</Link>
         </div>
