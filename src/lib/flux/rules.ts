@@ -10,10 +10,10 @@ export function reportSnapshot<T>(messages: T[]) {
 }
 
 export const adminPermissions = {
-  support: ['reports'],
-  content: ['reports', 'users', 'communities'],
-  operations: ['overview', 'users', 'reports', 'communities', 'notifications', 'analytics'],
-  general_manager: ['overview', 'users', 'reports', 'communities', 'notifications', 'analytics', 'team', 'audit']
+  support: ['reports', 'appearance'],
+  content: ['reports', 'users', 'communities', 'appearance'],
+  operations: ['overview', 'users', 'reports', 'communities', 'notifications', 'analytics', 'appearance'],
+  general_manager: ['overview', 'users', 'reports', 'communities', 'notifications', 'analytics', 'appearance', 'team', 'audit']
 } as const
 
 export function canAdmin(role: string, section: string) {
