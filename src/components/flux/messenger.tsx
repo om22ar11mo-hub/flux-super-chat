@@ -18,9 +18,9 @@ import { MessageMenu, ChatRowMenu, AddFriendModal, NewChatModal, CreateModal, St
 
 type Person = { id: string; username: string; display_name: string | null; avatar_url: string | null; public_id: string }
 type Conv = { id: string; kind: string; title: string | null; members: string[]; self?: boolean; peer?: Person | undefined; favorite: boolean; lastBody: string; lastAt: string; unread: number; communityId?: string | undefined; channel?: boolean; ownerId?: string | undefined }
-type Msg = { id: string; body: string; kind: string; attachment_path: string | null; sender_id: string; created_at: string; reply_to: string | null; deleted_at: string | null; conversation_id?: string }
+type Msg = { id: string; body: string; kind: string; attachment_path: string | null; sender_id: string; created_at: string; reply_to: string | null; deleted_at: string | null; updated_at?: string | null; conversation_id?: string }
 type Reaction = { message_id: string; user_id: string; emoji: string }
-const MSG_COLS = 'id,body,kind,attachment_path,sender_id,created_at,reply_to,deleted_at,conversation_id'
+const MSG_COLS = 'id,body,kind,attachment_path,sender_id,created_at,reply_to,deleted_at,updated_at,conversation_id'
 const EMOJIS = ['❤️', '😂', '👍', '😮', '😢', '🙏']
 const ALL_EMOJIS = [...'😀😃😄😁😆😅🤣😂🙂🙃😉😊😇🥰😍🤩😘😗😚😙😋😛😜🤪😝🤑🤗🤭🤫🤔🤐🤨😐😑😶😏😒🙄😬😮‍💨🤥😌😔😪🤤😴😷🤒🤕🤢🤮🥵🥶🥴😵🤯🤠🥳😎🤓🧐😕😟🙁😮😯😲😳🥺😦😧😨😰😥😢😭😱😖😣😞😓😩😫🥱😤😡😠🤬😈👿💀💩🤡👻👽🤖😺😸😹😻😼😽🙀😿😾🙈🙉🙊💋💌💘💝💖💗💓💞💕💟❣💔🧡💛💚💙💜🤎🖤🤍💯💢💥💫💦💨💬💭💤👋🤚🖐✋🖖👌🤌🤏✌🤞🤟🤘🤙👈👉👆🖕👇👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏💪🦾👀👁👅👄🌹🌸🌺🌻🌼🌷🍀🔥⭐🌟✨⚡☀🌙🌈☁❄🎉🎊🎁🎈🎂🍰☕🍕🍔🍟⚽🏆🎮🎧🎵🎶📱💻📷🎬📚✅❌⚠❓❗🇪🇬🇸🇦'].filter(c => !/[\u200d\ufe0f]/.test(c))
 type Community = { id: string; name: string; description: string; kind: string; owner_id: string; conversation_id: string | null; members: number; joined: boolean }
@@ -60,6 +60,7 @@ export function Messenger() {
   const [calls, setCalls] = useState<{ id: string; caller_id: string; recipient_id: string; status: string; created_at: string }[]>([])
   const [reactions, setReactions] = useState<Record<string, Reaction[]>>({})
   const [reads, setReads] = useState<string[]>([])
+  const isRead = (m: Msg) => reads.length > 0 && reads.every(r => !!r && r >= m.created_at)
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [modal, setModal] = useState('')
@@ -295,7 +296,7 @@ async function sendText() {
     const em = editing; setEditing(null)
     const u = await supabase.from('messages').update({ body }).eq('id', em.id)
     if (u.error) { toast.error(u.error.message); setInput(body); return }
-    setMessages(ms => ms.map(x => x.id === em.id ? { ...x, body, updated_at: new Date().toISOString() } as Msg : x)); return
+    setMessages(ms => ms.map(x => x.id === em.id ? { ...x, body, updated_at: new Date().toISOString() } : x)); return
   }
   const r = await supabase.from('messages').insert({ conversation_id: selected.id, sender_id: user.id, body, kind: 'text', reply_to: replyTo?.id ?? null }).select(MSG_COLS).single()
   setReplyTo(null)
@@ -467,7 +468,7 @@ async function deleteChatForMe(c: Conv) {
   setRowMenu(null)
   const r = await supabase.from('messages').select('id').eq('conversation_id', c.id).limit(1000)
   const rows = (r.data ?? []).map(x => ({ message_id: x.id }))
-  if (rows.length) await supabase.from('message_hidden').insert(rows)
+  if (rows.length) await supabase.from('message_hidden').upsert(rows, { onConflict: 'message_id,user_id', ignoreDuplicates: true })
   togglePref('hidden', c.id, true); if (selectedId === c.id) setSelectedId(null); void loadData()
 }
 async function toggleFavorite(c: Conv) {
@@ -498,7 +499,7 @@ const statusGroups = useMemo(() => { const g: Record<string, Status[]> = {}; sta
 const myStatuses = user ? statusGroups[user.id] ?? [] : []
 const otherStatusUsers = Object.keys(statusGroups).filter(id => id !== user?.id)
 
-const isGoogleUserWithoutUsername = !!user && !!me && (me.username.startsWith('user_') || me.username.startsWith('flux_user_'))
+const isGoogleUserWithoutUsername = !!user && !!me && /^u_[0-9a-f]{12}$/.test(me.username)
   if (!user) return <main className="messenger-page loading-page" dir="rtl"><Logo large /></main>
 
   return <main className="messenger-page" dir={dir}>
@@ -556,7 +557,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && (me.username.startsWith('u
             </div>
           </Button>)}
           {!filtered.length && <Empty icon={MessageCircle} title="لا توجد دردشات" text="أضف أصدقاءك وابدأ الدردشة الآن." action="إضافة صديق" onAction={() => openModal('addfriend')} />}
-          <div className="list-end"><ShieldCheck size={13} /> رسائلك مشفرة وخاصة دائماً</div>
+          <div className="list-end"><ShieldCheck size={13} /> رسائلك خاصة بأعضاء المحادثة فقط</div>
         </>}
 
         {tab === 'status' && <>
@@ -594,7 +595,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && (me.username.startsWith('u
             const peerId = c.caller_id === user.id ? c.recipient_id : c.caller_id
             return <Button variant="ghost" className="contact-row" key={c.id} onClick={() => startCall(peerId, 'audio')}>
               <Avatar name={label(people[peerId])} src={avatars[peerId]} />
-              <div className="contact-copy"><span className="contact-name">{label(people[peerId])}</span><p className="contact-excerpt">{timeLabel(c.created_at)} · {c.status === 'completed' ? 'مكتملة' : 'لم يُرد عليها'}</p></div>
+              <div className="contact-copy"><span className="contact-name">{label(people[peerId])}</span><p className="contact-excerpt">{timeLabel(c.created_at)} · {c.status === 'completed' || c.status === 'answered' ? 'مكتملة' : 'لم يُرد عليها'}</p></div>
               <Phone size={16} />
             </Button>
           })}
@@ -635,12 +636,12 @@ const isGoogleUserWithoutUsername = !!user && !!me && (me.username.startsWith('u
               {m.kind === 'text' && <p>{m.body}</p>}
                         <div className="message-meta">
                 <time>{timeLabel(m.created_at)}</time>
-                {(m as any).updated_at && <span className="edited-badge" style={{ fontSize: '10px', opacity: 0.7 }}>(مُعدلة)</span>}
+                {m.updated_at && !m.deleted_at && <span className="edited-badge" style={{ fontSize: '10px', opacity: 0.7 }}>(مُعدلة)</span>}
                 {isMe && (
                   m.id.startsWith('temp-') ? (
                     <span title="جاري الرفع..." style={{ display: 'inline-block', animation: 'spin 1s linear infinite' }}>⏳</span>
                   ) : (
-                    <CheckCheck size={13} className={reads.length ? 'read' : ''} />
+                    <CheckCheck size={13} className={isRead(m) ? 'read' : ''} />
                   )
                 )}
               </div>
@@ -746,6 +747,16 @@ const isGoogleUserWithoutUsername = !!user && !!me && (me.username.startsWith('u
 
     <input type="file" ref={statusFileRef} hidden accept="image/*,video/*" onChange={e => { void postStatus(e.target.files?.[0]); e.target.value = '' }} />
     <CallOverlay call={callState} />
+
+    <Dialog open={isGoogleUserWithoutUsername}>
+      <DialogContent dir="rtl" onInteractOutside={e => e.preventDefault()} onEscapeKeyDown={e => e.preventDefault()}>
+        <DialogTitle>اختر اسم المستخدم</DialogTitle>
+        <DialogDescription>اسم فريد من 3 إلى 24 حرفاً إنجليزياً أو أرقاماً أو _ ليجدك أصدقاؤك به.</DialogDescription>
+        <input dir="ltr" className="fx-textarea" value={newUsername} maxLength={24} placeholder="username" onChange={e => setNewUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} onKeyDown={e => { if (e.key === 'Enter') void saveUsername() }} />
+        {usernameErr && <p role="alert" className="form-error">{usernameErr}</p>}
+        <Button disabled={usernameBusy || newUsername.length < 3} onClick={() => void saveUsername()}>حفظ</Button>
+      </DialogContent>
+    </Dialog>
   </main>
 }
 function AiChatAssistant({ context }: { context: string }) {
