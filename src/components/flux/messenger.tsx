@@ -498,7 +498,8 @@ const statusGroups = useMemo(() => { const g: Record<string, Status[]> = {}; sta
 const myStatuses = user ? statusGroups[user.id] ?? [] : []
 const otherStatusUsers = Object.keys(statusGroups).filter(id => id !== user?.id)
 
-const isGoogleUserWithoutUsername = !!user && !!me && (me.username.startsWith('user_') || me.username.startsWith('flux_user_'))  if (!user) return <main className="messenger-page loading-page" dir="rtl"><Logo large /></main>
+const isGoogleUserWithoutUsername = !!user && !!me && (me.username.startsWith('user_') || me.username.startsWith('flux_user_'))
+  if (!user) return <main className="messenger-page loading-page" dir="rtl"><Logo large /></main>
 
   return <main className="messenger-page" dir={dir}>
     <div className="desktop-rail">
