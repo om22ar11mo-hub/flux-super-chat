@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode, PointerEvent as RPointerEvent } from 'react'
-import { X, Reply, Copy, Pencil, Trash2, Pin, BellOff, Bell, Archive, EyeOff, Star, UserPlus, Check, Plus, Radio, UsersRound, Crown } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { ReactNode, PointerEvent as RPointerEvent, MouseEvent as RMouseEvent } from 'react'
+import { X, Reply, Copy, Pencil, Trash2, Pin, BellOff, Bell, Archive, EyeOff, Star, UserPlus, Check, Users, UserMinus, Eye, LogOut } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
@@ -8,163 +8,168 @@ import { signedUrl } from '@/lib/flux/media'
 import { Avatar } from './primitives'
 import { useI18n } from '@/lib/flux/i18n'
 
-export interface OPerson { id: string; display_name: string | null; handle: string | null; avatar_path?: string | null; status?: string | null }
-export interface OConversation { id: string; type: string; title: string | null; channel_handle?: string | null; avatar_path?: string | null; community_id?: string | null; last_message_preview?: string | null; updated_at?: string }
+/* ------------------------------------------------------------------ */
+/* Shared lightweight types (structurally compatible with messenger)   */
+/* ------------------------------------------------------------------ */
+export interface OPerson { id: string; username: string; display_name: string | null; avatar_url?: string | null; public_id?: string }
+export interface OConv { id: string; kind: string; members: string[]; favorite: boolean; lastBody: string; self?: boolean | undefined; channel?: boolean | undefined; ownerId?: string | undefined; communityId?: string | undefined }
+export interface OStatus { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string }
 
-/* ---------- long press hook (420ms) ---------- */
-export function useLongPress<T = unknown>(onLongPress: (payload: T, pos: { x: number; y: number }) => void, ms = 420) {
-  const timer = useRef<number | null>(null)
-  const pos = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
-  const start = useCallback((payload: T, e: RPointerEvent) => {
-    pos.current = { x: e.clientX, y: e.clientY }
-    timer.current = window.setTimeout(() => {
-      onLongPress(payload, pos.current)
-      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        try { navigator.vibrate(20) } catch {}
-      }
-    }, ms)
-  }, [onLongPress, ms])
-  const clear = useCallback(() => {
-    if (timer.current !== null) {
-      window.clearTimeout(timer.current)
-      timer.current = null
+const pname = (p?: OPerson) => (p ? p.display_name || p.username : 'مستخدم')
+
+/* ------------------------------------------------------------------ */
+/* Chat preferences (hidden / archived / pinned / muted) — persisted   */
+/* ------------------------------------------------------------------ */
+export type PrefKey = 'hidden' | 'archived' | 'pinned' | 'muted'
+export type ChatPrefs = Record<PrefKey, string[]>
+const PREF_KEY = 'flux-chat-prefs'
+const EMPTY: ChatPrefs = { hidden: [], archived: [], pinned: [], muted: [] }
+const prefListeners = new Set<() => void>()
+let prefCache: ChatPrefs | null = null
+
+function readPrefs(): ChatPrefs {
+  if (prefCache) return prefCache
+  try {
+    const raw = JSON.parse(localStorage.getItem(PREF_KEY) ?? '{}') as Partial<ChatPrefs>
+    prefCache = {
+      hidden: Array.isArray(raw.hidden) ? raw.hidden : [],
+      archived: Array.isArray(raw.archived) ? raw.archived : [],
+      pinned: Array.isArray(raw.pinned) ? raw.pinned : [],
+      muted: Array.isArray(raw.muted) ? raw.muted : [],
     }
+  } catch { prefCache = { ...EMPTY } }
+  return prefCache
+}
+function writePrefs(next: ChatPrefs) {
+  prefCache = next
+  try { localStorage.setItem(PREF_KEY, JSON.stringify(next)) } catch { /* storage unavailable */ }
+  prefListeners.forEach(f => f())
+}
+
+export function useChatPrefs() {
+  const prefs = useSyncExternalStore(
+    cb => { prefListeners.add(cb); return () => { prefListeners.delete(cb) } },
+    readPrefs,
+    () => EMPTY,
+  )
+  /** toggle(key, id) flips; toggle(key, id, true|false) forces the value. */
+  const toggle = useCallback((key: PrefKey, id: string, force?: boolean) => {
+    const cur = readPrefs()
+    const has = cur[key].includes(id)
+    const want = force ?? !has
+    if (want === has) return
+    writePrefs({ ...cur, [key]: want ? [...cur[key], id] : cur[key].filter(x => x !== id) })
   }, [])
-  return {
-    onPointerDown: (payload: T) => (e: RPointerEvent) => start(payload, e),
+  return { prefs, toggle }
+}
+
+/* ------------------------------------------------------------------ */
+/* Long press: const lp = useLongPress();  <div {...lp(() => ...)} />  */
+/* ------------------------------------------------------------------ */
+export function useLongPress(ms = 420) {
+  const timer = useRef<number | null>(null)
+  const fired = useRef(false)
+  const origin = useRef({ x: 0, y: 0 })
+  const clear = useCallback(() => { if (timer.current !== null) { window.clearTimeout(timer.current); timer.current = null } }, [])
+  useEffect(() => clear, [clear])
+  return useCallback((onLong: () => void) => ({
+    onPointerDown: (e: RPointerEvent) => {
+      fired.current = false; origin.current = { x: e.clientX, y: e.clientY }; clear()
+      timer.current = window.setTimeout(() => { fired.current = true; timer.current = null; try { navigator.vibrate?.(20) } catch { /* unsupported */ } onLong() }, ms)
+    },
+    onPointerMove: (e: RPointerEvent) => { if (timer.current !== null && Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) > 10) clear() },
     onPointerUp: clear,
     onPointerLeave: clear,
     onPointerCancel: clear,
-  }
+    onContextMenu: (e: RMouseEvent) => { e.preventDefault(); clear(); fired.current = true; onLong() },
+    // swallow the click that follows a long press so it does not also open the chat
+    onClickCapture: (e: RMouseEvent) => { if (fired.current) { e.preventDefault(); e.stopPropagation(); fired.current = false } },
+  }), [clear, ms])
 }
 
-/* ---------- glass modal backdrop ---------- */
-function Backdrop({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+/* ------------------------------------------------------------------ */
+/* Primitives                                                          */
+/* ------------------------------------------------------------------ */
+function Backdrop({ onClose, bottom = false, children }: { onClose: () => void; bottom?: boolean; children: ReactNode }) {
   useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
   }, [onClose])
-  return (
-    <div className="fx-overlay-backdrop" onClick={onClose}>
-      <div className="fx-overlay-shell" onClick={e => e.stopPropagation()}>{children}</div>
-    </div>
-  )
+  return <div className={`fx-backdrop ${bottom ? 'bottom' : ''}`} onClick={onClose}><div className="fx-stop" onClick={e => e.stopPropagation()}>{children}</div></div>
 }
 
 function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  return (
-    <Backdrop onClose={onClose}>
-      <div className="fx-sheet">
-        <header className="fx-sheet-head">
-          <button type="button" className="fx-sheet-close" onClick={onClose} aria-label="close"><X size={18} /></button>
-          <h3 className="fx-sheet-title">{title}</h3>
-          <span style={{ width: 32 }} />
-        </header>
-        <div className="fx-sheet-body">{children}</div>
-      </div>
-    </Backdrop>
-  )
+  const { tr } = useI18n()
+  return <Backdrop onClose={onClose} bottom>
+    <div className="fx-sheet" role="dialog" aria-label={title}>
+      <header><h3>{title}</h3><button type="button" aria-label={tr('close')} onClick={onClose}><X size={16} /></button></header>
+      <div className="fx-sheet-body">{children}</div>
+    </div>
+  </Backdrop>
 }
 
-/* ---------- message menu ---------- */
-export function MessageMenu({
-  x, y, canEdit, isFavorite, onReply, onCopy, onEdit, onDelete, onFavorite, onClose,
-}: {
-  x: number; y: number; canEdit: boolean; isFavorite?: boolean
-  onReply: () => void; onCopy: () => void; onEdit?: () => void; onDelete?: () => void; onFavorite?: () => void; onClose: () => void
+function PersonRow({ p, avatar, selected, onClick, extra }: { p: OPerson | undefined; avatar?: string | undefined; selected?: boolean; onClick?: () => void; extra?: ReactNode }) {
+  const body = <><Avatar name={pname(p)} src={avatar} small /><span className="grow"><span>{pname(p)}</span><small dir="ltr">@{p?.username ?? ''}</small></span>{selected !== undefined && (selected ? <span className="fx-chip ok"><Check size={13} /></span> : null)}{extra}</>
+  return onClick
+    ? <button type="button" className={`fx-row clickable ${selected ? 'on' : ''}`} onClick={onClick}>{body}</button>
+    : <div className="fx-row">{body}</div>
+}
+
+/* ------------------------------------------------------------------ */
+/* Message menu                                                        */
+/* ------------------------------------------------------------------ */
+export function MessageMenu({ msg, isMe, mineEmoji, emojis, canEdit, onClose, onReact, onReply, onCopy, onEdit, onDeleteMe, onDeleteAll }: {
+  msg: { body: string; kind: string; deleted_at?: string | null }; isMe: boolean; mineEmoji?: string | undefined; emojis: string[]; canEdit: boolean
+  onClose: () => void; onReact: (e: string) => void; onReply: () => void; onCopy: () => void; onEdit: () => void; onDeleteMe: () => void; onDeleteAll: () => void
 }) {
   const { tr } = useI18n()
-  const style = useMemo(() => {
-    const w = 210; const h = canEdit ? 210 : 130
-    const top = Math.min(window.innerHeight - h - 16, Math.max(16, y - 40))
-    const left = Math.min(window.innerWidth - w - 16, Math.max(16, x - w / 2))
-    return { top, left, width: w }
-  }, [x, y, canEdit])
-
-  return (
-    <div className="fx-menu-backdrop" onClick={onClose}>
-      <div className="fx-glass-menu" style={style} onClick={e => e.stopPropagation()}>
-        <button type="button" onClick={() => { onReply(); onClose() }}><Reply size={16} /><span>{tr('reply')}</span></button>
-        <button type="button" onClick={() => { onCopy(); onClose() }}><Copy size={16} /><span>{tr('copy')}</span></button>
-        {onFavorite && <button type="button" onClick={() => { onFavorite(); onClose() }}><Star size={16} className={isFavorite ? 'fx-starred' : ''} /><span>{isFavorite ? tr('unfavorite') : tr('favorite')}</span></button>}
-        {canEdit && onEdit && <button type="button" onClick={() => { onEdit(); onClose() }}><Pencil size={16} /><span>{tr('edit')}</span></button>}
-        {canEdit && onDelete && <button type="button" className="danger" onClick={() => { onDelete(); onClose() }}><Trash2 size={16} /><span>{tr('delete')}</span></button>}
+  const deleted = !!msg.deleted_at
+  return <Backdrop onClose={onClose}>
+    <div className={`fx-msg-menu ${isMe ? 'mine' : ''}`}>
+      {!deleted && <div className="fx-emoji-bar">{emojis.map(e => <button type="button" key={e} className={mineEmoji === e ? 'on' : ''} onClick={() => onReact(e)}>{e}</button>)}</div>}
+      <div className={`fx-preview ${isMe ? 'out' : 'in'}`}>{msg.kind === 'text' ? msg.body : `📎 ${msg.body}`}</div>
+      <div className="fx-actions">
+        {!deleted && <button type="button" className="fx-action" onClick={onReply}>{tr('reply')}<Reply size={17} /></button>}
+        {!deleted && msg.kind === 'text' && <button type="button" className="fx-action" onClick={onCopy}>{tr('copy')}<Copy size={17} /></button>}
+        {canEdit && !deleted && msg.kind === 'text' && <button type="button" className="fx-action" onClick={onEdit}>{tr('edit')}<Pencil size={17} /></button>}
+        <button type="button" className="fx-action danger" onClick={onDeleteMe}>حذف لدي<Trash2 size={17} /></button>
+        {isMe && !deleted && <button type="button" className="fx-action danger" onClick={onDeleteAll}>حذف للجميع<Trash2 size={17} /></button>}
       </div>
     </div>
-  )
+  </Backdrop>
 }
 
-/* ---------- chat row menu ---------- */
-export function ChatRowMenu({
-  x, y, isPinned, isMuted, isArchived, isHidden,
-  onPin, onMute, onArchive, onHide, onDelete, onClose,
-}: {
-  x: number; y: number; isPinned?: boolean; isMuted?: boolean; isArchived?: boolean; isHidden?: boolean
-  onPin: () => void; onMute: () => void; onArchive: () => void; onHide: () => void; onDelete: () => void; onClose: () => void
+/* ------------------------------------------------------------------ */
+/* Chat row menu (long press on a conversation)                        */
+/* ------------------------------------------------------------------ */
+export function ChatRowMenu({ conv, name, pinned, muted, archived, onClose, onOpen, onPin, onMute, onArchive, onFavorite, onHide, onDelete }: {
+  conv: OConv; name: string; selfId: string; people: Record<string, OPerson>
+  pinned: boolean; muted: boolean; archived: boolean
+  onClose: () => void; onOpen: () => void; onPin: () => void; onMute: () => void; onArchive: () => void; onFavorite: () => void; onHide: () => void; onDelete: () => void
 }) {
   const { tr } = useI18n()
-  const style = useMemo(() => {
-    const w = 220; const h = 230
-    const top = Math.min(window.innerHeight - h - 16, Math.max(16, y - 20))
-    const left = Math.min(window.innerWidth - w - 16, Math.max(16, x - w / 2))
-    return { top, left, width: w }
-  }, [x, y])
-
-  return (
-    <div className="fx-menu-backdrop" onClick={onClose}>
-      <div className="fx-glass-menu" style={style} onClick={e => e.stopPropagation()}>
-        <button type="button" onClick={() => { onPin(); onClose() }}><Pin size={16} /><span>{isPinned ? tr('unpin') : tr('pin')}</span></button>
-        <button type="button" onClick={() => { onMute(); onClose() }}>{isMuted ? <Bell size={16} /> : <BellOff size={16} />}<span>{isMuted ? tr('unmute') : tr('mute')}</span></button>
-        <button type="button" onClick={() => { onArchive(); onClose() }}><Archive size={16} /><span>{isArchived ? tr('unarchive') : tr('archive')}</span></button>
-        <button type="button" onClick={() => { onHide(); onClose() }}><EyeOff size={16} /><span>{isHidden ? tr('unhide') : tr('hide')}</span></button>
-        <button type="button" className="danger" onClick={() => { onDelete(); onClose() }}><Trash2 size={16} /><span>{tr('delete_chat')}</span></button>
+  return <Backdrop onClose={onClose}>
+    <div className="fx-row-menu">
+      <button type="button" className="fx-peek" onClick={onOpen}>
+        <div className="fx-peek-head"><b>{name}</b></div>
+        <div className="fx-peek-body"><div className="fx-bubble in">{conv.lastBody || '…'}</div></div>
+      </button>
+      <div className="fx-actions">
+        <button type="button" className="fx-action" onClick={onPin}>{pinned ? tr('unpin') : tr('pin')}<Pin size={17} /></button>
+        <button type="button" className="fx-action" onClick={onMute}>{muted ? tr('unmute') : tr('mute')}{muted ? <Bell size={17} /> : <BellOff size={17} />}</button>
+        <button type="button" className="fx-action" onClick={onFavorite}>{conv.favorite ? tr('unfavorite') : tr('favorite')}<Star size={17} /></button>
+        <button type="button" className="fx-action" onClick={onArchive}>{archived ? tr('unarchive') : tr('archive')}<Archive size={17} /></button>
+        <button type="button" className="fx-action" onClick={onHide}>{tr('hide')}<EyeOff size={17} /></button>
+        <button type="button" className="fx-action danger" onClick={onDelete}>{tr('delete_chat')}<Trash2 size={17} /></button>
       </div>
     </div>
-  )
+  </Backdrop>
 }
 
-/* ---------- chat peek (Telegram-like instant preview) ---------- */
-export function ChatPeekModal({
-  conversation, avatarUrl, onClose, onOpen,
-}: {
-  conversation: OConversation; avatarUrl: string; onClose: () => void; onOpen: () => void
-}) {
-  const { tr } = useI18n()
-  const [messages, setMessages] = useState<{ id: string; content: string | null; created_at: string }[]>([])
-  useEffect(() => {
-    let active = true
-    void (async () => {
-      const { data } = await supabase.from('messages').select('id, content, created_at').eq('conversation_id', conversation.id).order('created_at', { ascending: false }).limit(6)
-      if (active && data) setMessages(data.reverse())
-    })()
-    return () => { active = false }
-  }, [conversation.id])
-
-  return (
-    <Backdrop onClose={onClose}>
-      <div className="fx-peek-card">
-        <header className="fx-peek-head">
-          <Avatar url={avatarUrl} name={conversation.title || 'Chat'} size={44} />
-          <div className="fx-peek-meta">
-            <h4>{conversation.title || tr('chat')}</h4>
-            <span>{conversation.type}</span>
-          </div>
-        </header>
-        <div className="fx-peek-body">
-          {messages.length === 0 ? <p className="fx-peek-empty">{tr('no_messages')}</p> : messages.map(m => (
-            <div key={m.id} className="fx-peek-bubble">{m.content || '...'}</div>
-          ))}
-        </div>
-        <div className="fx-peek-actions">
-          <button type="button" className="fx-btn-glass" onClick={onClose}>{tr('close')}</button>
-          <button type="button" className="fx-primary" onClick={() => { onClose(); onOpen() }}>{tr('open_chat')}</button>
-        </div>
-      </div>
-    </Backdrop>
-  )
-}
-/* ---------- add friend ---------- */
+/* ------------------------------------------------------------------ */
+/* Add friend + incoming requests                                      */
+/* ------------------------------------------------------------------ */
 export function AddFriendModal({ incoming, people, avatars, onAccept, onReject, onChanged, onClose }: {
   incoming: { id: string; requester_id: string }[]; people: Record<string, OPerson>; avatars: Record<string, string>
   onAccept: (id: string) => void; onReject: (id: string) => void; onChanged: () => void; onClose: () => void
@@ -180,118 +185,161 @@ export function AddFriendModal({ incoming, people, avatars, onAccept, onReject, 
     toast.success(tr('request_sent')); setH(''); onChanged()
   }
   return <Sheet title={tr('add_friend')} onClose={onClose}>
-    <div className="fx-field"><input autoFocus dir="ltr" value={h} onChange={e => setH(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void add() }} placeholder={tr('username_or_id')} /><button type="button" className="fx-primary" disabled={busy || !h.trim()} onClick={() => void add()}><UserPlus size={16} />{tr('add_friend')}</button></div>
-    {incoming.length > 0 && <><h4 className="fx-label">{tr('friend_requests')}</h4>
-      <div className="fx-list">{incoming.map(req => {
-        const p = people[req.requester_id]
-        return <div key={req.id} className="fx-row"><Avatar url={avatars[req.requester_id] || ''} name={p?.display_name || 'U'} size={38} /><div className="fx-row-body"><b>{p?.display_name || req.requester_id.slice(0, 8)}</b><small>@{p?.handle || 'user'}</small></div><div className="fx-row-actions"><button type="button" className="fx-btn-ok" onClick={() => onAccept(req.id)}><Check size={14} /></button><button type="button" className="fx-btn-no" onClick={() => onReject(req.id)}><X size={14} /></button></div></div>
-      })}</div></>}
-  </Sheet>
-}
-
-/* ---------- new channel ---------- */
-export function NewChannelModal({ onCreated, onClose }: { onCreated: (id: string) => void; onClose: () => void }) {
-  const { tr } = useI18n()
-  const [title, setTitle] = useState(''); const [handle, setHandle] = useState(''); const [about, setAbout] = useState(''); const [busy, setBusy] = useState(false)
-  async function create() {
-    const t = title.trim(); const h = handle.trim().replace(/^@/, ''); if (!t || !h || busy) return
-    setBusy(true)
-    const { data: u } = await supabase.auth.getUser()
-    if (!u?.user) { setBusy(false); return }
-    const { data: conv, error } = await supabase.from('conversations').insert({
-      type: 'channel', title: t, channel_handle: h, created_by: u.user.id,
-      only_admins_can_send: true,
-    } as never).select('id').single()
-    if (error || !conv) { setBusy(false); toast.error(error?.message || 'Error'); return }
-    await supabase.from('conversation_members').insert({ conversation_id: conv.id, user_id: u.user.id, role: 'owner' } as never)
-    setBusy(false); toast.success(tr('channel_created')); onCreated(conv.id)
-  }
-  return <Sheet title={tr('new_channel')} onClose={onClose}>
-    <div className="fx-form">
-      <label>{tr('channel_name')}<input autoFocus value={title} onChange={e => setTitle(e.target.value)} placeholder="مثال: أخبار فلوكس" /></label>
-      <label>{tr('channel_handle')}<input dir="ltr" value={handle} onChange={e => setHandle(e.target.value)} placeholder="flux_news" /></label>
-      <label>{tr('channel_description')}<textarea rows={3} value={about} onChange={e => setAbout(e.target.value)} placeholder="عن ماذا تتحدث هذه القناة؟" /></label>
-      <button type="button" className="fx-primary full" disabled={busy || !title.trim() || !handle.trim()} onClick={() => void create()}><Radio size={16} />{tr('create_channel')}</button>
+    <div className="fx-field">
+      <input autoFocus dir="ltr" value={h} onChange={e => setH(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void add() }} placeholder={tr('username_or_id')} />
+      <button type="button" className="fx-primary" disabled={busy || !h.trim()} onClick={() => void add()}><UserPlus size={16} />{tr('add_friend')}</button>
     </div>
+    {incoming.length > 0 && <>
+      <h4 className="fx-label">{tr('friend_requests')}</h4>
+      {incoming.map(req => <PersonRow key={req.id} p={people[req.requester_id]} avatar={avatars[req.requester_id]} extra={<>
+        <button type="button" className="fx-chip ok" aria-label="قبول" onClick={() => onAccept(req.id)}><Check size={14} /></button>
+        <button type="button" className="fx-chip" aria-label="رفض" onClick={() => onReject(req.id)}><X size={14} /></button></>} />)}
+    </>}
   </Sheet>
 }
 
-/* ---------- new community ---------- */
-export function NewCommunityModal({ onCreated, onClose }: { onCreated: (id: string) => void; onClose: () => void }) {
-  const { tr } = useI18n()
-  const [name, setName] = useState(''); const [about, setAbout] = useState(''); const [busy, setBusy] = useState(false)
-  async function create() {
-    const n = name.trim(); if (!n || busy) return
-    setBusy(true)
-    const { data: u } = await supabase.auth.getUser(); if (!u?.user) { setBusy(false); return }
-    const { data: c, error } = await supabase.from('communities').insert({ name: n, description: about.trim() || null, created_by: u.user.id } as never).select('id').single()
-    if (error || !c) { setBusy(false); toast.error(error?.message || 'Error'); return }
-    await supabase.from('community_members').insert({ community_id: c.id, user_id: u.user.id, role: 'owner' } as never)
-    // create general chat
-    const { data: conv } = await supabase.from('conversations').insert({
-      type: 'group', title: `${n} — دردشة عامة`, community_id: c.id, created_by: u.user.id,
-    } as never).select('id').single()
-    if (conv) await supabase.from('conversation_members').insert({ conversation_id: conv.id, user_id: u.user.id, role: 'owner' } as never)
-    setBusy(false); toast.success(tr('community_created')); onCreated(c.id)
-  }
-  return <Sheet title={tr('new_community')} onClose={onClose}>
-    <div className="fx-form">
-      <label>{tr('community_name')}<input autoFocus value={name} onChange={e => setName(e.target.value)} placeholder="مثال: مصممو فلوكس" /></label>
-      <label>{tr('community_description')}<textarea rows={3} value={about} onChange={e => setAbout(e.target.value)} placeholder="اجمع مجموعاتك وقنواتك في مكان واحد" /></label>
-      <button type="button" className="fx-primary full" disabled={busy || !name.trim()} onClick={() => void create()}><UsersRound size={16} />{tr('create_community')}</button>
-    </div>
-  </Sheet>
-}
-
-/* ---------- bottom dock (macOS / glass tactile tabs) ---------- */
-export function BottomDock({
-  active, onChange, badge,
-  items,
-}: {
-  active: string
-  onChange: (id: string) => void
-  badge?: Record<string, number>
-  items: { id: string; label: string; icon: LucideIcon }[]
+/* ------------------------------------------------------------------ */
+/* New chat                                                            */
+/* ------------------------------------------------------------------ */
+export function NewChatModal({ friends, avatars, onPick, onGroup, onClose }: {
+  friends: OPerson[]; avatars: Record<string, string>; onPick: (id: string) => void; onGroup: () => void; onClose: () => void
 }) {
-  const [hover, setHover] = useState<string | null>(null)
-  const navRef = useRef<HTMLDivElement | null>(null)
-  const [lens, setLens] = useState<number | null>(null)
-  const [left, setLeft] = useState(0)
+  const { tr } = useI18n()
+  return <Sheet title={tr('new_chat')} onClose={onClose}>
+    <button type="button" className="fx-row clickable" onClick={onGroup}><span className="fx-ico"><Users size={18} /></span><span className="grow"><span>{tr('new_group')}</span></span></button>
+    <h4 className="fx-label">{tr('tab_chats')}</h4>
+    {friends.length === 0 && <p className="fx-empty">أضف أصدقاء أولاً لبدء محادثة.</p>}
+    {friends.map(p => <PersonRow key={p.id} p={p} avatar={avatars[p.id]} onClick={() => onPick(p.id)} />)}
+  </Sheet>
+}
 
+/* ------------------------------------------------------------------ */
+/* Create group / community / channel                                  */
+/* ------------------------------------------------------------------ */
+export function CreateModal({ mode, friends, avatars, busy, onClose, onCreate }: {
+  mode: string; friends: OPerson[]; avatars: Record<string, string>; busy: boolean; onClose: () => void
+  onCreate: (name: string, description: string, picked: string[]) => void
+}) {
+  const { tr } = useI18n()
+  const [name, setName] = useState(''); const [desc, setDesc] = useState(''); const [picked, setPicked] = useState<string[]>([])
+  const title = mode === 'group' ? tr('new_group') : mode === 'channel' ? tr('create_channel') : tr('create_community')
+  const flip = (id: string) => setPicked(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id])
+  return <Sheet title={title} onClose={onClose}>
+    <div className="fx-field">
+      <input autoFocus maxLength={100} value={name} onChange={e => setName(e.target.value)} placeholder="الاسم" />
+      {mode !== 'group' && <textarea className="fx-textarea" rows={3} maxLength={300} value={desc} onChange={e => setDesc(e.target.value)} placeholder="الوصف (اختياري)" />}
+    </div>
+    {mode !== 'channel' && <>
+      <h4 className="fx-label">إضافة أعضاء ({picked.length})</h4>
+      {friends.map(p => <PersonRow key={p.id} p={p} avatar={avatars[p.id]} selected={picked.includes(p.id)} onClick={() => flip(p.id)} />)}
+    </>}
+    <button type="button" className="fx-primary wide" disabled={busy || !name.trim()} onClick={() => onCreate(name.trim(), desc.trim(), picked)}>{busy ? '…' : tr('done')}</button>
+  </Sheet>
+}
+
+/* ------------------------------------------------------------------ */
+/* Text status                                                         */
+/* ------------------------------------------------------------------ */
+export function StatusModal({ busy, onPost, onClose }: { busy: boolean; onPost: (text: string) => void; onClose: () => void }) {
+  const { tr } = useI18n()
+  const [t, setT] = useState('')
+  return <Sheet title={tr('my_status')} onClose={onClose}>
+    <textarea className="fx-textarea" autoFocus rows={5} maxLength={700} value={t} onChange={e => setT(e.target.value)} placeholder="اكتب حالتك…" />
+    <button type="button" className="fx-primary wide" disabled={busy || !t.trim()} onClick={() => onPost(t.trim())}>{busy ? '…' : tr('send')}</button>
+  </Sheet>
+}
+
+/* ------------------------------------------------------------------ */
+/* Chat info (members management)                                      */
+/* ------------------------------------------------------------------ */
+export function ChatInfoModal({ conv, name, selfId, people, friends, avatars, onClose, onFavorite, onAdd, onRemove }: {
+  conv: OConv; name: string; selfId: string; people: Record<string, OPerson>; friends: OPerson[]; avatars: Record<string, string>
+  onClose: () => void; onFavorite: () => void; onAdd: (ids: string[]) => void | Promise<void>; onRemove: (id: string) => void | Promise<void>
+}) {
+  const { tr } = useI18n()
+  const [picked, setPicked] = useState<string[]>([])
+  const isGroup = conv.kind === 'group'
+  const isOwner = conv.ownerId === selfId
+  const candidates = friends.filter(f => !conv.members.includes(f.id))
+  const flip = (id: string) => setPicked(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id])
+  return <Sheet title={name} onClose={onClose}>
+    <div className="fx-info-head"><Avatar name={name} /><b>{name}</b><small>{isGroup ? `${conv.members.length} ${tr('member')}` : ''}</small></div>
+    <button type="button" className="fx-row clickable" onClick={onFavorite}><span className="fx-ico"><Star size={17} /></span><span className="grow"><span>{conv.favorite ? tr('unfavorite') : tr('favorite')}</span></span></button>
+    {isGroup && <>
+      <h4 className="fx-label">{tr('member')}</h4>
+      {conv.members.map(id => <PersonRow key={id} p={people[id]} avatar={avatars[id]} extra={
+        id === selfId
+          ? <button type="button" className="fx-chip" onClick={() => { void onRemove(id); onClose() }}><LogOut size={13} /> مغادرة</button>
+          : isOwner ? <button type="button" className="fx-chip" aria-label="إزالة" onClick={() => void onRemove(id)}><UserMinus size={13} /></button>
+          : id === conv.ownerId ? <span className="fx-chip">مالك</span> : null} />)}
+      {isOwner && !conv.channel && candidates.length > 0 && <>
+        <h4 className="fx-label">إضافة أعضاء</h4>
+        {candidates.map(p => <PersonRow key={p.id} p={p} avatar={avatars[p.id]} selected={picked.includes(p.id)} onClick={() => flip(p.id)} />)}
+        <button type="button" className="fx-primary wide" disabled={!picked.length} onClick={async () => { await onAdd(picked); setPicked([]) }}><UserPlus size={16} />{tr('done')}</button>
+      </>}
+    </>}
+  </Sheet>
+}
+
+/* ------------------------------------------------------------------ */
+/* Status viewer (auto-advance, records views, owner sees view count)  */
+/* ------------------------------------------------------------------ */
+export function StatusViewer({ list, index, people, avatars, onClose }: {
+  list: OStatus[]; index: number; people: Record<string, OPerson>; avatars: Record<string, string>; onClose: () => void
+}) {
+  const [i, setI] = useState(index)
+  const [url, setUrl] = useState('')
+  const [views, setViews] = useState<number | null>(null)
+  const [me, setMe] = useState('')
+  const s = list[i]
+  useEffect(() => { void supabase.auth.getUser().then(r => setMe(r.data.user?.id ?? '')) }, [])
   useEffect(() => {
-    function recalc() {
-      if (navRef.current) setLeft(navRef.current.getBoundingClientRect().left)
-    }
-    recalc()
-    window.addEventListener('resize', recalc)
-    return () => window.removeEventListener('resize', recalc)
-  }, [])
-
-  const centers = useRef<{ id: string; x: number }[]>([])
+    if (!s) return
+    setUrl(''); setViews(null)
+    if (s.media_path) void signedUrl('statuses', s.media_path).then(setUrl)
+    if (me && s.user_id !== me) void supabase.from('status_views').upsert({ status_id: s.id, viewer_id: me }, { onConflict: 'status_id,viewer_id', ignoreDuplicates: true })
+    if (me && s.user_id === me) void supabase.from('status_views').select('viewer_id', { count: 'exact', head: true }).eq('status_id', s.id).then(r => setViews(r.count ?? 0))
+  }, [s, me])
   useEffect(() => {
-    if (!navRef.current) return
-    const btns = navRef.current.querySelectorAll<HTMLButtonElement>('.fx-dock-btn')
-    centers.current = Array.from(btns).map(b => {
-      const r = b.getBoundingClientRect()
-      return { id: b.dataset['id'] || '', x: r.left + r.width / 2 }
-    })
-  }, [items])
+    if (!s || s.media_kind === 'video') return
+    const t = window.setTimeout(() => { if (i < list.length - 1) setI(i + 1); else onClose() }, 5000)
+    return () => window.clearTimeout(t)
+  }, [i, s, list.length, onClose])
+  if (!s) return null
+  const p = people[s.user_id]
+  const next = () => { if (i < list.length - 1) setI(i + 1); else onClose() }
+  return <div className="fx-status" role="dialog" aria-label="حالة">
+    <div className="fx-bars">{list.map((_, k) => <i key={k} className={k < i ? 'full' : k === i ? 'run' : ''} />)}</div>
+    <div className="fx-status-head"><Avatar name={pname(p)} src={avatars[s.user_id]} small /><b>{pname(p)}</b><button type="button" aria-label="إغلاق" onClick={onClose}><X /></button></div>
+    <div className="fx-status-body" onClick={next}>
+      {s.media_kind === 'image' && url && <img src={url} alt="" />}
+      {s.media_kind === 'video' && url && <video src={url} autoPlay playsInline controls onEnded={next} onClick={e => e.stopPropagation()} />}
+      {!(s.media_path && (s.body === '📷' || s.body === '🎬')) && <p>{s.body}</p>}
+      {views !== null && <small><Eye size={14} /> {views}</small>}
+    </div>
+  </div>
+}
 
-  return (
-    <nav
-      ref={navRef}
-      className="fx-dock"
-      onPointerMove={e => setLens(e.clientX)}
-      onPointerLeave={() => { setLens(null); setHover(null) }}
-    >
-      {lens !== null && <span className="fx-lens" style={{ insetInlineStart: 'auto', left: lens - left - 34 }} />}
-      {items.map(it => {
-        const c = centers.current.find(k => k.id === it.id); const d = lens !== null && c ? Math.abs(c.x - lens) : 999
-        const scale = lens !== null ? 1 + Math.max(0, 1 - d / 90) * 0.35 : 1
-        return <button type="button" key={it.id} data-id={it.id} aria-label={it.label} title={it.label} className={`fx-dock-btn ${active === it.id ? 'active' : ''} ${hover === it.id ? 'hover' : ''}`} style={{ transform: `scale(${scale})` }} onClick={() => onChange(it.id)}>
-          <it.icon size={22} />{!!badge?.[it.id] && <b>{badge[it.id]}</b>}
-        </button>
-      })}
-    </nav>
-  )
+/* ------------------------------------------------------------------ */
+/* Composer panels                                                     */
+/* ------------------------------------------------------------------ */
+export function EmojiPanel({ emojis, onPick }: { emojis: string[]; onPick: (e: string) => void }) {
+  return <div className="fx-panel emoji">{emojis.map((e, k) => <button type="button" key={`${e}${k}`} onClick={() => onPick(e)}>{e}</button>)}</div>
+}
+
+export function AttachPanel({ items, onPick }: { items: { id: string; label: string; icon: LucideIcon; color: number }[]; onPick: (id: string) => void }) {
+  return <div className="fx-panel attach">{items.map(a => <button type="button" key={a.id} onClick={() => onPick(a.id)}><span className={`fx-attach-ico c${a.color}`}><a.icon size={22} /></span><small>{a.label}</small></button>)}</div>
+}
+
+/* ------------------------------------------------------------------ */
+/* Bottom dock (mobile)                                                */
+/* ------------------------------------------------------------------ */
+export function Dock({ items, active, badge, onChange }: {
+  items: { id: string; label: string; icon: LucideIcon }[]; active: string; badge?: Record<string, number>; onChange: (id: string) => void
+}) {
+  return <nav className="fx-dock" aria-label="التنقل">
+    {items.map(it => <button type="button" key={it.id} aria-label={it.label} title={it.label} className={`fx-dock-btn ${active === it.id ? 'active' : ''}`} onClick={() => onChange(it.id)}>
+      <it.icon size={22} />{!!badge?.[it.id] && <b>{badge[it.id]}</b>}
+    </button>)}
+  </nav>
 }
