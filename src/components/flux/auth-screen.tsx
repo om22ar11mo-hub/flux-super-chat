@@ -18,8 +18,8 @@ export function AuthScreen() {
   const [error, setError] = useState('')
   const [modal, setModal] = useState<string>('')
   const navigate = useNavigate()
-    useEffect(() => {
-    // التقاط جلسة جوجل فور العودة من الرابط
+
+  useEffect(() => {
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (session?.user) {
         void navigate({ to: '/', replace: true })
@@ -91,19 +91,23 @@ export function AuthScreen() {
     setError('')
     try {
       const result = await lovable.auth.signInWithOAuth('google', {
-        redirect_uri: window.location.origin,
+        redirect_uri: `${window.location.origin}/`,
       })
       if (result.error) {
-        setError('تعذر تسجيل الدخول بواسطة Google، يرجى المحاولة مرة أخرى')
+        const direct = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${window.location.origin}/` } })
+        if (direct.error) {
+          console.error('Google sign-in failed:', result.error, direct.error)
+          setError(`تعذر تسجيل الدخول بواسطة Google: ${direct.error.message || result.error.message}`)
+        }
       }
-    } catch {
-      setError('تعذر الاتصال بخدمة Google')
+    } catch (e) {
+      console.error('Google sign-in error:', e)
+      setError(`تعذر الاتصال بخدمة Google: ${e instanceof Error ? e.message : ''}`)
     }
   }
 
   return (
     <main className="auth-page min-h-screen w-full flex items-center justify-center p-4 bg-background relative overflow-hidden" dir="rtl">
-      {/* خلفية جمالية بتوهج زجاجي */}
       <div className="absolute -top-32 -right-32 w-96 h-96 rounded-full bg-primary/20 blur-3xl pointer-events-none" />
       <div className="absolute -bottom-32 -left-32 w-96 h-96 rounded-full bg-accent/20 blur-3xl pointer-events-none" />
 
@@ -121,7 +125,6 @@ export function AuthScreen() {
         </div>
 
         <section className="auth-body p-6 sm:p-8 rounded-3xl bg-card/75 backdrop-blur-2xl border border-border/60 shadow-2xl">
-          {/* زر جوجل للدخول السريع */}
           <Button
             type="button"
             variant="outline"
@@ -137,7 +140,6 @@ export function AuthScreen() {
             المتابعة باستخدام Google
           </Button>
 
-          {/* الفاصل الزمني "أو" */}
           <div className="relative flex items-center justify-center my-5">
             <div className="border-t border-border/60 w-full" />
             <span className="bg-card px-3 text-[11px] font-bold text-muted-foreground uppercase tracking-wider absolute">
@@ -237,7 +239,6 @@ export function AuthScreen() {
             </Button>
           </form>
 
-          {/* التبديل بين الدخول والإنشاء */}
           <div className="mt-6 pt-4 border-t border-border/50 text-center">
             <button
               type="button"
@@ -253,7 +254,6 @@ export function AuthScreen() {
           </div>
         </section>
 
-        {/* تذييل الأمان */}
         <div className="mt-6 flex items-center justify-center gap-2 text-[11px] text-muted-foreground/80">
           <ShieldCheck size={14} className="text-primary" />
           <span>محادثاتك مشفرة ومحمية بخصوصية تامة</span>
@@ -262,7 +262,6 @@ export function AuthScreen() {
         </div>
       </div>
 
-      {/* نافذة التأكيد أو استرجاع كلمة المرور */}
       <Dialog open={!!modal} onOpenChange={() => setModal('')}>
         <DialogContent dir="rtl" className="sm:max-w-md rounded-2xl">
           <DialogTitle>
