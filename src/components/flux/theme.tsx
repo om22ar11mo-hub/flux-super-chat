@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { Check, Moon, Sun, Monitor } from 'lucide-react'
+import { useI18n, LANGS } from '@/lib/flux/i18n'
 
 export type ThemeId = 'purple' | 'orange' | 'clay' | 'light' | 'yellow' | 'ios-glass'
 export type ColorMode = 'dark' | 'light' | 'system'
@@ -112,9 +113,16 @@ export function useThemeState() {
 
 export function ThemePicker() {
   const { theme, mode, isDark, setTheme, setColorMode } = useThemeState()
+  const { lang, tr, setLang } = useI18n()
 
   return (
-    <div className="space-y-4" dir="rtl">
+    <div className="space-y-4">
+      <div>
+        <label className="text-xs font-semibold text-muted-foreground mb-2 block">{tr('language')}</label>
+        <div className="grid grid-cols-2 gap-2">
+          {LANGS.map(l => <button key={l.id} type="button" onClick={() => setLang(l.id)} className={`p-2.5 rounded-xl text-xs font-medium border transition-all ${lang === l.id ? 'bg-primary/10 border-primary text-primary font-bold' : 'border-border/60 hover:bg-muted/50'}`}>{l.name}</button>)}
+        </div>
+      </div>
       <div>
         <label className="text-xs font-semibold text-muted-foreground mb-2 block">وضع الإضاءة</label>
         <div className="grid grid-cols-3 gap-2">
@@ -182,6 +190,7 @@ export function ThemePicker() {
     </div>
   )
 }
+
 export function useFluxTheme() {
   const { isDark, toggleColorMode } = useThemeState()
   return { dark: isDark, toggle: toggleColorMode }
