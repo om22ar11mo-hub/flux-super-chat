@@ -64,12 +64,15 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
   const pendingIce = useRef<RTCIceCandidateInit[]>([])
   const callId = useRef('')
   const peerId = useRef('')
+  const isCaller = useRef(false)
+  const secRef = useRef(0)
+  const logged = useRef(false)
   const timer = useRef<number | undefined>(undefined)
   const localRef = useRef<HTMLVideoElement | null>(null)
   const remoteRef = useRef<HTMLVideoElement | null>(null)
 
   const cleanup = useCallback(() => {
-    window.clearInterval(timer.current)
+    window.clearInterval(timer.current); secRef.current = 0
     pc.current?.close(); pc.current = null; pendingIce.current = []
     localStream.current?.getTracks().forEach(t => t.stop()); localStream.current = null
     if (room.current) void supabase.removeChannel(room.current); room.current = null
@@ -84,7 +87,8 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
 
   const beginTimer = useCallback(() => {
     window.clearInterval(timer.current)
-    timer.current = window.setInterval(() => setSeconds(s => s + 1), 1000)
+    secRef.current = 0
+    timer.current = window.setInterval(() => { secRef.current += 1; setSeconds(secRef.current) }, 1000)
   }, [])
 
   const makePeer = useCallback((id: string) => {
@@ -130,7 +134,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
     ch.on('broadcast', { event: 'ring' }, ({ payload }) => {
       const p = payload as { callId: string; from: string; fromName: string; kind: CallKind }
       if (phase !== 'idle') return
-      callId.current = p.callId; peerId.current = p.from
+      callId.current = p.callId; peerId.current = p.from; isCaller.current = false
       setKind(p.kind); setPeerName(p.fromName); setPhase('incoming')
       if (document.hidden) void navigator.serviceWorker?.ready.then(r => r.active?.postMessage({ type: 'incoming-call', title: p.kind === 'video' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة', body: p.fromName })).catch(() => undefined)
     }).subscribe()
@@ -138,10 +142,17 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
     return () => { void supabase.removeChannel(ch); inbox.current = null }
   }, [userId, phase])
 
+  // One log row per call, written by the caller only (missed / completed)
+  const logCall = useCallback(() => {
+    if (!userId || !peerId.current || !isCaller.current || logged.current) return
+    logged.current = true
+    void supabase.from('call_logs').insert({ caller_id: userId, recipient_id: peerId.current, status: secRef.current > 0 ? 'completed' : 'missed' })
+  }, [userId])
+
   const start = useCallback((to: string, name: string, k: CallKind, avatar?: string) => {
     if (!userId || phase !== 'idle') return
     const id = crypto.randomUUID()
-    callId.current = id; peerId.current = to
+    callId.current = id; peerId.current = to; isCaller.current = true; logged.current = false
     setKind(k); setPeerName(name); setPeerAvatar(avatar); setPhase('outgoing')
     joinRoom(id, async m => {
       if (m.callId !== id) return
@@ -158,7 +169,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
       } else if (m.t === 'ice') {
         await addIce(m.ice)
       } else if (m.t === 'reject' || m.t === 'end') {
-        cleanup()
+        logCall(); cleanup()
       }
     })
     // ring the peer's inbox
@@ -169,8 +180,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
           .then(() => supabase.removeChannel(inboxCh))
       }
     })
-    void supabase.from('call_logs').insert({ caller_id: userId, recipient_id: to, status: 'ringing' })
-  }, [userId, phase, myName, joinRoom, makePeer, attachLocal, send, beginTimer, cleanup, addIce, flushIce])
+  }, [userId, phase, myName, joinRoom, makePeer, attachLocal, send, beginTimer, cleanup, addIce, flushIce, logCall])
 
   const accept = useCallback(() => {
     const id = callId.current
@@ -205,9 +215,9 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
 
   const hangup = useCallback(() => {
     send({ t: 'end', callId: callId.current })
-    if (userId && peerId.current) void supabase.from('call_logs').insert({ caller_id: userId, recipient_id: peerId.current, status: seconds > 0 ? 'answered' : 'missed' })
+    logCall()
     window.setTimeout(cleanup, 300)
-  }, [send, cleanup, userId, seconds])
+  }, [send, cleanup, logCall])
 
   const toggleMute = useCallback(() => {
     localStream.current?.getAudioTracks().forEach(t => { t.enabled = !t.enabled })
