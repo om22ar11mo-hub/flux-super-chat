@@ -110,6 +110,8 @@ const DICT: Record<string, Record<Lang, string>> = {
   sign_out: { ar: 'تسجيل الخروج', en: 'Sign out' },
   change_photo: { ar: 'تغيير الصورة', en: 'Change photo' },
   back: { ar: 'رجوع', en: 'Back' },
+  close: { ar: 'إغلاق', en: 'Close' },
+  hide: { ar: 'إخفاء', en: 'Hide' },
 }
 
 function read(): Lang {
