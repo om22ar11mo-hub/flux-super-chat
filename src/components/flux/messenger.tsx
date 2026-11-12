@@ -546,7 +546,8 @@ const isGoogleUserWithoutUsername = !!user && !!me && /^u_[0-9a-f]{12}$/.test(me
     <div className="desktop-rail">
       <Logo />
       <div className="rail-tabs">
-        {tabs.map(t => <IconButton key={t.id} label={tr('tab_' + t.id)} onClick={() => { setTab(t.id); setSelectedId(null) }} className={tab === t.id ? 'active' : ''}><t.icon /></IconButton>
+        {tabs.map(t => <IconButton key={t.id} label={tr('tab_' + t.id)} onClick={() => { setTab(t.id); setSelectedId(null) }} className={tab === t.id ? 'active' : ''}><t.icon /></IconButton>)}
+        
 
       </div>
       <div className="rail-bottom">
