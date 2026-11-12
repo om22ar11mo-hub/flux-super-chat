@@ -88,24 +88,29 @@ export function AuthScreen() {
   }
 
   async function handleGoogleSignIn() {
-    setError('')
-    const explain = (m: string) => /database error|saving new user/i.test(m)
-      ? 'حصل خطأ في إنشاء الحساب على السيرفر — شغّل ملف flux_v3.sql من لوحة قاعدة البيانات وجرّب تاني.'
-      : /popup|blocked/i.test(m) ? 'المتصفح منع نافذة جوجل — اسمح بالنوافذ المنبثقة وجرّب تاني.' : m
-    try {
-      const result = await lovable.auth.signInWithOAuth('google', { redirect_uri: `${window.location.origin}/` })
-      if (result.redirected) return
-      if (!result.error) { await navigate({ to: '/', replace: true }); return }
-      const direct = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${window.location.origin}/` } })
-      if (direct.error) {
-        console.error('Google sign-in failed:', result.error, direct.error)
-        setError(`تعذر تسجيل الدخول بجوجل: ${explain(result.error.message || direct.error.message)}`)
+  setError('')
+  try {
+    const result = await lovable.auth.signInWithOAuth('google', {
+      redirect_uri: `${window.location.origin}/`,
+    })
+    if (result.redirected) return
+    if (result.error) {
+      const msg = result.error.message || ''
+      if (/popup|blocked/i.test(msg)) {
+        setError('المتصفح منع نافذة جوجل — اسمح بالنوافذ المنبثقة وحاول مجدداً')
+      } else if (/cancelled/i.test(msg)) {
+        setError('تم إلغاء تسجيل الدخول بجوجل')
+      } else {
+        setError(`تعذر تسجيل الدخول بجوجل: ${msg}`)
       }
-    } catch (e) {
-      console.error('Google sign-in error:', e)
-      setError(`تعذر الاتصال بجوجل: ${explain(e instanceof Error ? e.message : '')}`)
+      return
     }
+    await navigate({ to: '/', replace: true })
+  } catch (e) {
+    setError(`تعذر الاتصال بجوجل: ${e instanceof Error ? e.message : ''}`)
   }
+  }
+  
 
   return (
     <main className="auth-page min-h-screen w-full flex items-center justify-center p-4 bg-background relative overflow-hidden" dir="rtl">
