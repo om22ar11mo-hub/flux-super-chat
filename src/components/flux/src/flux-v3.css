@@ -118,3 +118,6 @@
 .fx-compose-tools { display: flex; align-items: center; gap: 8px }
 .fx-compose-tools .fx-primary { margin-inline-start: auto }
 .fx-chip { display: inline-flex; align-items: center; gap: 6px }
+
+/* ---- loading screen: logo centered (the 3-column app grid squeezed it into the 76px rail column) ---- */
+.messenger-page.loading-page { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; width: 100%; background: var(--page-bg, var(--background)) }
