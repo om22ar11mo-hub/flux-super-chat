@@ -8,18 +8,20 @@ export type ColorMode = 'dark' | 'light' | 'system'
 export interface ThemeConfig {
   id: ThemeId
   name: string
-  bg: string
+  night: string
+  day: string
   ink: string
   description: string
 }
 
+/** Every theme has its own day AND night look (see theme-modes.css). */
 export const THEMES: ThemeConfig[] = [
-  { id: 'ios-glass', name: 'زجاج iOS 26 الفائق', bg: 'linear-gradient(135deg, #1c1f2e 0%, #0e121a 100%)', ink: '#38bdf8', description: 'تغبيش بلوري فائق وانعكاسات زجاجية سائلة' },
-  { id: 'orange', name: 'زجاج برتقالي متوهج', bg: 'linear-gradient(160deg, #1a0d05 0%, #c25a0c 100%)', ink: '#f97316', description: 'تدرج كهرماني دافئ مع لمسات زجاجية' },
-  { id: 'purple', name: 'أوبسيديان بنفسجي', bg: 'linear-gradient(160deg, #14103a 0%, #4b3fd0 100%)', ink: '#a855f7', description: 'داكن عميق مع توهج بنفسجي مستقبلي' },
-  { id: 'clay', name: 'صلصال ناعم (Clay)', bg: '#e8f1fa', ink: '#2a86e0', description: 'أبعاد ثلاثية ناعمة وظلال بارزة خفيفة' },
-  { id: 'yellow', name: 'أصفر ناعم ودافئ', bg: 'linear-gradient(160deg, #fff6d4 0%, #ffd36b 100%)', ink: '#e8a020', description: 'إضاءة دافئة ومريحة للعين' },
-  { id: 'light', name: 'ماسنجر كلاسيكي', bg: '#f5f7ff', ink: '#4f6bf0', description: 'تصميم ناصع وواضح للاستخدام النهاري' },
+  { id: 'ios-glass', name: 'زجاج iOS الفائق', night: 'linear-gradient(135deg,#0b1224,#1b3a66)', day: 'linear-gradient(135deg,#eaf2fc,#bcd9ff)', ink: '#38bdf8', description: 'تغبيش بلوري وانعكاسات زجاجية' },
+  { id: 'orange', name: 'زجاج برتقالي', night: 'linear-gradient(160deg,#1a0d05,#c25a0c)', day: 'linear-gradient(160deg,#fff3e6,#ffc999)', ink: '#f97316', description: 'تدرج كهرماني دافئ' },
+  { id: 'purple', name: 'بنفسجي ملكي', night: 'linear-gradient(160deg,#14103a,#4b3fd0)', day: 'linear-gradient(160deg,#f3f0ff,#cfc6ff)', ink: '#8b7bff', description: 'توهج بنفسجي مستقبلي' },
+  { id: 'clay', name: 'صلصال ناعم', night: '#1e2a3b', day: '#e8f1fa', ink: '#2a86e0', description: 'أبعاد ثلاثية وظلال بارزة' },
+  { id: 'yellow', name: 'أصفر دافئ', night: 'linear-gradient(160deg,#141006,#7a5a06)', day: 'linear-gradient(160deg,#fff8dc,#ffd36b)', ink: '#e8a020', description: 'إضاءة مريحة للعين' },
+  { id: 'light', name: 'ماسنجر كلاسيكي', night: '#141c2e', day: '#f5f7ff', ink: '#4f6bf0', description: 'نظيف وواضح' },
 ]
 
 const THEME_KEY = 'flux-theme'
@@ -61,6 +63,8 @@ function applyThemeAndMode(theme: ThemeId, mode: ColorMode) {
   const root = document.documentElement
   const isDark = resolveIsDark(mode)
 
+  root.classList.add('fx-switching')
+  window.setTimeout(() => root.classList.remove('fx-switching'), 420)
   root.dataset['theme'] = theme
   root.dataset['mode'] = mode
   root.classList.toggle('dark', isDark)
@@ -166,22 +170,16 @@ export function ThemePicker() {
                 key={t.id}
                 type="button"
                 onClick={() => setTheme(t.id)}
-                className={`relative p-3 rounded-2xl border text-right transition-all flex flex-col justify-between min-h-[72px] ${
-                  active ? 'border-primary ring-2 ring-primary/30 shadow-md' : 'border-border/50 hover:border-border'
-                }`}
-                style={{ background: t.bg }}
+                className={`relative rounded-2xl border text-right transition-all overflow-hidden ${active ? 'border-primary ring-2 ring-primary/30 shadow-md' : 'border-border/50 hover:border-border'}`}
               >
-                <div className="flex items-center justify-between w-full">
-                  <span className="text-xs font-bold" style={{ color: t.ink }}>{t.name}</span>
-                  {active && (
-                    <span className="w-5 h-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center">
-                      <Check size={12} strokeWidth={3} />
-                    </span>
-                  )}
+                <div className="flex h-14">
+                  <div className="flex-1 flex items-center justify-center" style={{ background: t.day }}><Sun size={15} style={{ color: t.ink }} /></div>
+                  <div className="flex-1 flex items-center justify-center" style={{ background: t.night }}><Moon size={15} style={{ color: t.ink }} /></div>
                 </div>
-                <p className="text-[10px] opacity-75 mt-1 line-clamp-1" style={{ color: t.ink }}>
-                  {t.description}
-                </p>
+                <div className="flex items-center justify-between px-3 py-2 bg-card/80">
+                  <span className="text-xs font-bold" style={{ color: 'var(--foreground)' }}>{t.name}</span>
+                  {active && <span className="w-5 h-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center"><Check size={12} strokeWidth={3} /></span>}
+                </div>
               </button>
             )
           })}
