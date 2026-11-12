@@ -13,6 +13,9 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import themesCss from "../themes.css?url";
 import messengerCss from "../components/flux/src/flux-messenger.css?url";
+import themeModesCss from "../theme-modes.css?url";
+import v3Css from "../components/flux/src/flux-v3.css?url";
+import adminCss from "../admin.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from '@/components/ui/sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -97,6 +100,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
       { rel: "stylesheet", href: themesCss },
       { rel: "stylesheet", href: messengerCss },
+      { rel: "stylesheet", href: themeModesCss },
+      { rel: "stylesheet", href: v3Css },
+      { rel: "stylesheet", href: adminCss },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
