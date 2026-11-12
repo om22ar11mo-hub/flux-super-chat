@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode, PointerEvent as RPointerEvent, MouseEvent as RMouseEvent } from 'react'
-import { X, Reply, Copy, Pencil, Trash2, Pin, BellOff, Bell, Archive, EyeOff, Star, UserPlus, Check, Users, UserMinus, Eye, LogOut } from 'lucide-react'
+import { Sparkles, X, Reply, Copy, Pencil, Trash2, Pin, BellOff, Bell, Archive, EyeOff, Star, UserPlus, Check, Users, UserMinus, Eye, LogOut } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
@@ -99,7 +99,7 @@ function Backdrop({ onClose, bottom = false, children }: { onClose: () => void; 
   return <div className={`fx-backdrop ${bottom ? 'bottom' : ''}`} onClick={onClose}><div className="fx-stop" onClick={e => e.stopPropagation()}>{children}</div></div>
 }
 
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const { tr } = useI18n()
   return <Backdrop onClose={onClose} bottom>
     <div className="fx-sheet" role="dialog" aria-label={title}>
@@ -109,7 +109,7 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
   </Backdrop>
 }
 
-function PersonRow({ p, avatar, selected, onClick, extra }: { p: OPerson | undefined; avatar?: string | undefined; selected?: boolean; onClick?: () => void; extra?: ReactNode }) {
+export function PersonRow({ p, avatar, selected, onClick, extra }: { p: OPerson | undefined; avatar?: string | undefined; selected?: boolean; onClick?: () => void; extra?: ReactNode }) {
   const body = <><Avatar name={pname(p)} src={avatar} small /><span className="grow"><span>{pname(p)}</span><small dir="ltr">@{p?.username ?? ''}</small></span>{selected !== undefined && (selected ? <span className="fx-chip ok"><Check size={13} /></span> : null)}{extra}</>
   return onClick
     ? <button type="button" className={`fx-row clickable ${selected ? 'on' : ''}`} onClick={onClick}>{body}</button>
@@ -238,18 +238,6 @@ export function CreateModal({ mode, friends, avatars, busy, onClose, onCreate }:
 }
 
 /* ------------------------------------------------------------------ */
-/* Text status                                                         */
-/* ------------------------------------------------------------------ */
-export function StatusModal({ busy, onPost, onClose }: { busy: boolean; onPost: (text: string) => void; onClose: () => void }) {
-  const { tr } = useI18n()
-  const [t, setT] = useState('')
-  return <Sheet title={tr('my_status')} onClose={onClose}>
-    <textarea className="fx-textarea" autoFocus rows={5} maxLength={700} value={t} onChange={e => setT(e.target.value)} placeholder="اكتب حالتك…" />
-    <button type="button" className="fx-primary wide" disabled={busy || !t.trim()} onClick={() => onPost(t.trim())}>{busy ? '…' : tr('send')}</button>
-  </Sheet>
-}
-
-/* ------------------------------------------------------------------ */
 /* Chat info (members management)                                      */
 /* ------------------------------------------------------------------ */
 export function ChatInfoModal({ conv, name, selfId, people, friends, avatars, onClose, onFavorite, onAdd, onRemove }: {
@@ -282,45 +270,6 @@ export function ChatInfoModal({ conv, name, selfId, people, friends, avatars, on
 }
 
 /* ------------------------------------------------------------------ */
-/* Status viewer (auto-advance, records views, owner sees view count)  */
-/* ------------------------------------------------------------------ */
-export function StatusViewer({ list, index, people, avatars, onClose }: {
-  list: OStatus[]; index: number; people: Record<string, OPerson>; avatars: Record<string, string>; onClose: () => void
-}) {
-  const [i, setI] = useState(index)
-  const [url, setUrl] = useState('')
-  const [views, setViews] = useState<number | null>(null)
-  const [me, setMe] = useState('')
-  const s = list[i]
-  useEffect(() => { void supabase.auth.getUser().then(r => setMe(r.data.user?.id ?? '')) }, [])
-  useEffect(() => {
-    if (!s) return
-    setUrl(''); setViews(null)
-    if (s.media_path) void signedUrl('statuses', s.media_path).then(setUrl)
-    if (me && s.user_id !== me) void supabase.from('status_views').upsert({ status_id: s.id, viewer_id: me }, { onConflict: 'status_id,viewer_id', ignoreDuplicates: true })
-    if (me && s.user_id === me) void supabase.from('status_views').select('viewer_id', { count: 'exact', head: true }).eq('status_id', s.id).then(r => setViews(r.count ?? 0))
-  }, [s, me])
-  useEffect(() => {
-    if (!s || s.media_kind === 'video') return
-    const t = window.setTimeout(() => { if (i < list.length - 1) setI(i + 1); else onClose() }, 5000)
-    return () => window.clearTimeout(t)
-  }, [i, s, list.length, onClose])
-  if (!s) return null
-  const p = people[s.user_id]
-  const next = () => { if (i < list.length - 1) setI(i + 1); else onClose() }
-  return <div className="fx-status" role="dialog" aria-label="حالة">
-    <div className="fx-bars">{list.map((_, k) => <i key={k} className={k < i ? 'full' : k === i ? 'run' : ''} />)}</div>
-    <div className="fx-status-head"><Avatar name={pname(p)} src={avatars[s.user_id]} small /><b>{pname(p)}</b><button type="button" aria-label="إغلاق" onClick={onClose}><X /></button></div>
-    <div className="fx-status-body" onClick={next}>
-      {s.media_kind === 'image' && url && <img src={url} alt="" />}
-      {s.media_kind === 'video' && url && <video src={url} autoPlay playsInline controls onEnded={next} onClick={e => e.stopPropagation()} />}
-      {!(s.media_path && (s.body === '📷' || s.body === '🎬')) && <p>{s.body}</p>}
-      {views !== null && <small><Eye size={14} /> {views}</small>}
-    </div>
-  </div>
-}
-
-/* ------------------------------------------------------------------ */
 /* Composer panels                                                     */
 /* ------------------------------------------------------------------ */
 export function EmojiPanel({ emojis, onPick }: { emojis: string[]; onPick: (e: string) => void }) {
@@ -334,12 +283,13 @@ export function AttachPanel({ items, onPick }: { items: { id: string; label: str
 /* ------------------------------------------------------------------ */
 /* Bottom dock (mobile)                                                */
 /* ------------------------------------------------------------------ */
-export function Dock({ items, active, badge, onChange }: {
-  items: { id: string; label: string; icon: LucideIcon }[]; active: string; badge?: Record<string, number>; onChange: (id: string) => void
+export function Dock({ items, active, badge, onChange, onAi }: {
+  items: { id: string; label: string; icon: LucideIcon }[]; active: string; badge?: Record<string, number>; onChange: (id: string) => void; onAi?: () => void
 }) {
   return <nav className="fx-dock" aria-label="التنقل">
     {items.map(it => <button type="button" key={it.id} aria-label={it.label} title={it.label} className={`fx-dock-btn ${active === it.id ? 'active' : ''}`} onClick={() => onChange(it.id)}>
       <it.icon size={22} />{!!badge?.[it.id] && <b>{badge[it.id]}</b>}
     </button>)}
+    {onAi && <button type="button" aria-label="FLUX AI" title="FLUX AI" className="fx-dock-btn ai" onClick={onAi}><Sparkles size={22} /></button>}
   </nav>
 }
