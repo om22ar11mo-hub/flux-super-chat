@@ -89,20 +89,21 @@ export function AuthScreen() {
 
   async function handleGoogleSignIn() {
     setError('')
+    const explain = (m: string) => /database error|saving new user/i.test(m)
+      ? 'حصل خطأ في إنشاء الحساب على السيرفر — شغّل ملف flux_v3.sql من لوحة قاعدة البيانات وجرّب تاني.'
+      : /popup|blocked/i.test(m) ? 'المتصفح منع نافذة جوجل — اسمح بالنوافذ المنبثقة وجرّب تاني.' : m
     try {
-      const result = await lovable.auth.signInWithOAuth('google', {
-        redirect_uri: `${window.location.origin}/`,
-      })
-      if (result.error) {
-        const direct = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${window.location.origin}/` } })
-        if (direct.error) {
-          console.error('Google sign-in failed:', result.error, direct.error)
-          setError(`تعذر تسجيل الدخول بواسطة Google: ${direct.error.message || result.error.message}`)
-        }
+      const result = await lovable.auth.signInWithOAuth('google', { redirect_uri: `${window.location.origin}/` })
+      if (result.redirected) return
+      if (!result.error) { await navigate({ to: '/', replace: true }); return }
+      const direct = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: `${window.location.origin}/` } })
+      if (direct.error) {
+        console.error('Google sign-in failed:', result.error, direct.error)
+        setError(`تعذر تسجيل الدخول بجوجل: ${explain(result.error.message || direct.error.message)}`)
       }
     } catch (e) {
       console.error('Google sign-in error:', e)
-      setError(`تعذر الاتصال بخدمة Google: ${e instanceof Error ? e.message : ''}`)
+      setError(`تعذر الاتصال بجوجل: ${explain(e instanceof Error ? e.message : '')}`)
     }
   }
 
