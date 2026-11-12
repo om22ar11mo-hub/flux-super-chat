@@ -340,7 +340,6 @@ export type Database = {
           kind: string
           reply_to: string | null
           sender_id: string
-          updated_at: string | null
         }
         Insert: {
           attachment_path?: string | null
@@ -352,7 +351,6 @@ export type Database = {
           kind?: string
           reply_to?: string | null
           sender_id?: string
-          updated_at?: string | null
         }
         Update: {
           attachment_path?: string | null
@@ -364,7 +362,6 @@ export type Database = {
           kind?: string
           reply_to?: string | null
           sender_id?: string
-          updated_at?: string | null
         }
         Relationships: [
           {
@@ -525,18 +522,6 @@ export type Database = {
       flux_admin: { Args: never; Returns: boolean }
       flux_admin_action: {
         Args: { action_name: string; body_text: string; target: string }
-        Returns: undefined
-      }
-      flux_add_group_members: {
-        Args: { cid: string; new_members: string[] }
-        Returns: undefined
-      }
-      flux_remove_group_member: {
-        Args: { cid: string; target: string }
-        Returns: undefined
-      }
-      flux_admin_add_member: {
-        Args: { comm: string; target: string }
         Returns: undefined
       }
       flux_admin_set_role: {
