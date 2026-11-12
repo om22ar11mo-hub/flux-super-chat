@@ -11,6 +11,7 @@ import { useFluxCall, CallOverlay, type CallKind } from './call'
 import { usernameSchema } from '@/lib/flux/rules'
 import { toast } from 'sonner'
 import { signedUrl, uploadMedia, mediaKind, useSignedUrl } from '@/lib/flux/media'
+import { rpcLoose } from '@/lib/flux/rpc'
 import { useI18n } from '@/lib/flux/i18n'
 import { VoiceBubble, RecorderBar } from './voice'
 import { MessageMenu, ChatRowMenu, AddFriendModal, NewChatModal, CreateModal, ChatInfoModal, EmojiPanel, AttachPanel, Dock, useChatPrefs, useLongPress } from './overlays'
@@ -142,7 +143,13 @@ export function Messenger() {
       } else {
         const hasAuthParams = window.location.hash.includes('access_token') || window.location.search.includes('code=')
         if (!hasAuthParams) {
-          void navigate({ to: '/auth', replace: true })
+          // give the OAuth callback a moment to store the session before deciding the user is signed out
+          window.setTimeout(() => {
+            void supabase.auth.getSession().then(({ data: again }) => {
+              if (again.session?.user) { setUser(again.session.user); selfId.current = again.session.user.id }
+              else void navigate({ to: '/auth', replace: true })
+            })
+          }, 1500)
         }
       }
     })
@@ -272,7 +279,6 @@ export function Messenger() {
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversation_members' }, later)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversation_members' }, payload => {
         const r = payload.new as { conversation_id: string; user_id: string }
-
         if (r.conversation_id === selectedRef.current && r.user_id !== user.id) thread()
       }).subscribe()
 
@@ -308,7 +314,7 @@ useEffect(() => {
   prevCount.current = messages.length
 }, [messages]) // eslint-disable-line react-hooks/exhaustive-deps
 useEffect(() => { prevCount.current = 0; isNearBottomRef.current = true; setShowDown(false); setNewBelow(0) }, [selectedId])
-const scrollDown = () => { bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); setNewBelow(0) }
+  const scrollDown = () => { bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); setNewBelow(0) }
 
 const friends = useMemo(() => friendships.filter(f => f.status === 'accepted').map(f => people[f.requester_id === user?.id ? f.addressee_id : f.requester_id]).filter((p): p is Person => !!p), [friendships, people, user])
 const incoming = friendships.filter(f => f.status === 'pending' && f.addressee_id === user?.id)
@@ -423,16 +429,16 @@ async function startRecording() {
       const an = ctx.createAnalyser(); an.fftSize = 256; ctx.createMediaStreamSource(stream).connect(an)
       const buf = new Uint8Array(an.fftSize); let last = 0
       const tick = (t: number) => {
-        if (t - last > 55) { last = t; an.getByteTimeDomainData(buf); let mx = 0; for (const v of buf) mx = Math.max(mx, Math.abs(v - 128)); setLevels(l => [...l.slice(-31), Math.min(1, mx / 80)]) }
-        rafId.current = requestAnimationFrame(tick)
-      }
-      rafId.current = requestAnimationFrame(tick)
-    } catch { /* analyser is optional */ }
-    setRecSec(0)
-    recTimer.current = window.setInterval(() => setRecSec(s => { if (s >= 299) { stopRecording(true); return s } return s + 1 }), 1000)
-  } catch { toast.error('اسمح بالوصول إلى الميكروفون لتسجيل رسالة صوتية') }
+  if (t - last > 55) { last = t; an.getByteTimeDomainData(buf); let mx = 0; for (const v of buf) mx = Math.max(mx, Math.abs(v - 128)); setLevels(l => [...l.slice(-31), Math.min(1, mx / 80)]) }
+  rafId.current = requestAnimationFrame(tick)
 }
-
+rafId.current = requestAnimationFrame(tick)
+} catch { /* analyser is optional */ }
+setRecSec(0)
+recTimer.current = window.setInterval(() => setRecSec(s => { if (s >= 299) { stopRecording(true); return s } return s + 1 }), 1000)
+} catch { toast.error('اسمح بالوصول إلى الميكروفون لتسجيل رسالة صوتية') }
+                                                                                                                                                 }
+  
 function stopRecording(sendIt: boolean) {
   const rec = recorder.current; window.clearInterval(recTimer.current); setRecSec(-1)
   cancelAnimationFrame(rafId.current); void audioCtx.current?.close().catch(() => undefined); audioCtx.current = null; setLevels([])
@@ -512,8 +518,8 @@ async function toggleFavorite(c: Conv) {
   const r = await supabase.from('conversation_members').update({ favorite: !c.favorite }).eq('conversation_id', c.id).eq('user_id', user?.id ?? '')
   if (r.error) toast.error(r.error.message); else void loadData()
 }
-async function addMembers(ids: string[]) { if (!selected) return; const r = await supabase.rpc('flux_add_group_members', { cid: selected.id, new_members: ids }); if (r.error) toast.error(r.error.message); else { toast.success(tr('done')); await loadData() } }
-async function removeMember(id: string) { if (!selected) return; const r = await supabase.rpc('flux_remove_group_member', { cid: selected.id, target: id }); if (r.error) toast.error(r.error.message); else await loadData() }
+async function addMembers(ids: string[]) { if (!selected) return; const r = await rpcLoose('flux_add_group_members', { cid: selected.id, new_members: ids }); if (r.error) toast.error(r.error.message); else { toast.success(tr('done')); await loadData() } }
+async function removeMember(id: string) { if (!selected) return; const r = await rpcLoose('flux_remove_group_member', { cid: selected.id, target: id }); if (r.error) toast.error(r.error.message); else await loadData() }
 function pickAttach(id: string) {
   setShowAttach(false)
   if (id === 'location') {
@@ -539,7 +545,8 @@ const sortedStatusUsers = [...otherStatusUsers].sort((a, b) => {
   return ua - ub || statusGroups[b]![statusGroups[b]!.length - 1]!.created_at.localeCompare(statusGroups[a]![statusGroups[a]!.length - 1]!.created_at)
 })
 
-const isGoogleUserWithoutUsername = !!user && !!me && /^u_[0-9a-f]{12}$/.test(me.username)
+const [skipName, setSkipName] = useState(() => { try { return sessionStorage.getItem('flux-skip-username') === '1' } catch { return false } })
+const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{12}$/.test(me.username)
   if (!user) return <main className="messenger-page loading-page" dir="rtl"><Logo large /></main>
 
   return <main className="messenger-page" dir={dir}>
@@ -547,8 +554,6 @@ const isGoogleUserWithoutUsername = !!user && !!me && /^u_[0-9a-f]{12}$/.test(me
       <Logo />
       <div className="rail-tabs">
         {tabs.map(t => <IconButton key={t.id} label={tr('tab_' + t.id)} onClick={() => { setTab(t.id); setSelectedId(null) }} className={tab === t.id ? 'active' : ''}><t.icon /></IconButton>)}
-        
-
       </div>
       <div className="rail-bottom">
         <IconButton label="مساعد FLUX AI" onClick={() => setShowAi(true)} className="ai-rail-btn"><Sparkles /></IconButton>
@@ -680,6 +685,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && /^u_[0-9a-f]{12}$/.test(me
             const newDay = mi === 0 || dayKey(messages[mi - 1]!.created_at) !== dayKey(m.created_at)
             return <Fragment key={m._k ?? m.id}>
             {newDay && <div className="fx-day">{dayLabel(m.created_at)}</div>}
+            
             <div className={`message-bubble no-select ${isMe ? 'outgoing' : 'incoming'} ${m.deleted_at ? 'deleted' : ''} ${m.id.startsWith('temp-') ? 'sending' : ''}`} {...lp(() => setActionFor(m))}>
               {m.kind === 'image' && m.attachment_path && <MediaImage path={m.attachment_path} local={m._local} onOpen={setLightbox} />}
               {m.kind === 'video' && m.attachment_path && <MediaVideo path={m.attachment_path} local={m._local} />}
@@ -770,7 +776,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && /^u_[0-9a-f]{12}$/.test(me
         if (modal === 'group') { const r = await supabase.rpc('flux_create_group', { group_title: name, members: pk }); setBusy(false); if (r.error) { toast.error(r.error.message); return } toast.success(tr('done')); await loadData(); void openConv(r.data); return }
         const r = await supabase.rpc('flux_create_community', { community_name: name, community_kind: modal, community_description: desc })
         if (r.error) { setBusy(false); toast.error(r.error.message); return }
-        if (modal === 'community' && pk.length && r.data) { const cc = await supabase.from('communities').select('conversation_id').eq('id', r.data).single(); if (cc.data?.conversation_id) await supabase.rpc('flux_add_group_members', { cid: cc.data.conversation_id, new_members: pk }) }
+        if (modal === 'community' && pk.length && r.data) { const cc = await supabase.from('communities').select('conversation_id').eq('id', r.data).single(); if (cc.data?.conversation_id) await rpcLoose('flux_add_group_members', { cid: cc.data.conversation_id, new_members: pk }) }
         setBusy(false); toast.success(tr('done')); await loadData()
         const c = await supabase.from('communities').select('conversation_id').eq('id', r.data).single(); if (c.data?.conversation_id) void openConv(c.data.conversation_id); else setModal('')
       })() }} />}
@@ -784,13 +790,14 @@ const isGoogleUserWithoutUsername = !!user && !!me && /^u_[0-9a-f]{12}$/.test(me
     <input type="file" ref={statusFileRef} hidden accept="image/*,video/*" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setComposer({ file: f }) }} />
     <CallOverlay call={callState} />
 
-    <Dialog open={isGoogleUserWithoutUsername}>
-      <DialogContent dir="rtl" onInteractOutside={e => e.preventDefault()} onEscapeKeyDown={e => e.preventDefault()}>
+    <Dialog open={isGoogleUserWithoutUsername} onOpenChange={o => { if (!o) { setSkipName(true); try { sessionStorage.setItem('flux-skip-username', '1') } catch { /* ignore */ } } }}>
+      <DialogContent dir="rtl">
         <DialogTitle>اختر اسم المستخدم</DialogTitle>
         <DialogDescription>اسم فريد من 3 إلى 24 حرفاً إنجليزياً أو أرقاماً أو _ ليجدك أصدقاؤك به.</DialogDescription>
         <input dir="ltr" className="fx-textarea" value={newUsername} maxLength={24} placeholder="username" onChange={e => setNewUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} onKeyDown={e => { if (e.key === 'Enter') void saveUsername() }} />
         {usernameErr && <p role="alert" className="form-error">{usernameErr}</p>}
         <Button disabled={usernameBusy || newUsername.length < 3} onClick={() => void saveUsername()}>حفظ</Button>
+        <Button variant="ghost" onClick={() => { setSkipName(true); try { sessionStorage.setItem('flux-skip-username', '1') } catch { /* ignore */ } }}>لاحقاً</Button>
       </DialogContent>
     </Dialog>
   </main>
@@ -822,4 +829,5 @@ function Empty({ icon: Icon, title, text, action, onAction }: { icon: LucideIcon
     <p>{text}</p>
     {action && <Button onClick={onAction}>{action} <Plus /></Button>}
   </div>
-}
+                }
+          
