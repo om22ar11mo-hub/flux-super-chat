@@ -43,6 +43,13 @@
       "when": 1794488914048,
       "tag": "0005_flux_v3_repairs",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794489040468,
+      "tag": "0006_flux_expire_status_media_access",
+      "breakpoints": true
     }
   ]
 }
