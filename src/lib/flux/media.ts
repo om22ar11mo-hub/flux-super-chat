@@ -1,17 +1,57 @@
+import { useEffect, useState } from 'react'
 import { supabase } from '@/integrations/supabase/client'
 
+/**
+ * Stable signed-URL cache.
+ * - same path => same URL for the whole session (browser keeps the image cached, no re-download)
+ * - concurrent requests for one path share one promise (no flicker from two different URLs)
+ * - URLs are valid 24h and re-used for 23h
+ */
+const TTL = 24 * 3600
+const REUSE_MS = 23 * 3600 * 1000
 const cache = new Map<string, { url: string; at: number }>()
+const inflight = new Map<string, Promise<string>>()
 
-export async function signedUrl(bucket: string, path: string | null | undefined) {
+const isDirect = (p: string) => p.startsWith('https://') || p.startsWith('http://') || p.startsWith('blob:') || p.startsWith('data:')
+
+export function peekSigned(bucket: string, path: string | null | undefined): string {
   if (!path) return ''
-    if (path.startsWith('https://') || path.startsWith('blob:') || path.startsWith('data:')) return path
+  if (isDirect(path)) return path
+  const hit = cache.get(`${bucket}/${path}`)
+  return hit && Date.now() - hit.at < REUSE_MS ? hit.url : ''
+}
 
+export async function signedUrl(bucket: string, path: string | null | undefined): Promise<string> {
+  if (!path) return ''
+  if (isDirect(path)) return path
   const key = `${bucket}/${path}`
   const hit = cache.get(key)
-  if (hit && Date.now() - hit.at < 50 * 60 * 1000) return hit.url
-  const { data } = await supabase.storage.from(bucket).createSignedUrl(path, 3600)
-  const url = data?.signedUrl ?? ''
-  if (url) cache.set(key, { url, at: Date.now() })
+  if (hit && Date.now() - hit.at < REUSE_MS) return hit.url
+  const pending = inflight.get(key)
+  if (pending) return pending
+  const p = (async () => {
+    try {
+      const { data } = await supabase.storage.from(bucket).createSignedUrl(path, TTL)
+      const url = data?.signedUrl ?? ''
+      if (url) cache.set(key, { url, at: Date.now() })
+      return url
+    } finally { inflight.delete(key) }
+  })()
+  inflight.set(key, p)
+  return p
+}
+
+/** React hook: returns the URL immediately if cached (no placeholder flash), otherwise resolves it once. */
+export function useSignedUrl(bucket: string, path: string | null | undefined, preferLocal?: string | null) {
+  const [url, setUrl] = useState(() => preferLocal || peekSigned(bucket, path))
+  useEffect(() => {
+    if (preferLocal) { setUrl(preferLocal); return }
+    const now = peekSigned(bucket, path)
+    if (now) { setUrl(now); return }
+    let alive = true
+    void signedUrl(bucket, path).then(u => { if (alive) setUrl(u) })
+    return () => { alive = false }
+  }, [bucket, path, preferLocal])
   return url
 }
 
@@ -30,22 +70,32 @@ export function timeLabel(iso: string) {
   if (d.toDateString() === y.toDateString()) return 'أمس'
   return d.toLocaleDateString('ar', { day: 'numeric', month: 'short' })
 }
+
+/** "منذ ساعتين" style label, used by stories. */
+export function agoLabel(iso: string) {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
+  if (s < 60) return 'الآن'
+  if (s < 3600) return `منذ ${Math.floor(s / 60)} د`
+  if (s < 86400) return `منذ ${Math.floor(s / 3600)} س`
+  return 'أمس'
+}
+
 export async function uploadMedia(
   file: File,
   userId: string,
   conversationId?: string,
   bucket = 'attachments'
-): Promise<string | null> {
+): Promise<{ path: string | null; error?: string }> {
   const safe = file.name.replace(/[^\w.\-]/g, '_').slice(-80) || 'file'
   const prefix = conversationId ? `${conversationId}/${userId}` : userId
   const path = `${prefix}/${crypto.randomUUID()}-${safe}`
   const { error } = await supabase.storage.from(bucket).upload(path, file, {
     contentType: file.type || 'application/octet-stream',
+    cacheControl: '31536000',
   })
   if (error) {
     console.error('Storage upload error:', error)
-    return null
+    return { path: null, error: error.message }
   }
-  return path
+  return { path }
 }
-
