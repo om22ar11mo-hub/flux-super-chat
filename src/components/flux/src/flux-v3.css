@@ -1,0 +1,120 @@
+/* ===================== FLUX v3 (loaded last) ===================== */
+@keyframes fxspin { to { transform: rotate(360deg) } }
+.spin { animation: fxspin 1s linear infinite }
+.mobile-only { display: none }
+.form-error { color: var(--destructive); font-size: 13px; padding: 2px 6px }
+
+/* ---- single floating dock: every button is its own glass circle ---- */
+.desktop-rail .rail-bottom, .desktop-rail .rail-tabs { display: flex; flex-direction: column; align-items: center; gap: 10px }
+@media (max-width: 720px) {
+  .desktop-rail { display: none !important }
+  .mobile-only { display: inline-flex }
+  .conversation-sidebar { padding-bottom: 0 !important }
+  .conversation-sidebar .sidebar-content { padding-bottom: 104px }
+  .header-actions { gap: 6px }
+  .header-actions .icon-button { width: 38px; height: 38px }
+}
+@media (min-width: 721px) { .fx-dock { display: none !important } }
+.fx-dock { gap: 10px !important; padding: 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important }
+.fx-dock-btn { width: min(56px, 15vw) !important; height: min(56px, 15vw) !important; flex: none }
+.fx-dock-btn.ai { color: #fff; background: linear-gradient(135deg, #f7a043, #e2566c 55%, #a3157d) !important; border-color: transparent; box-shadow: 0 8px 22px rgba(226, 86, 108, .45) }
+.fx-dock-btn.active { transform: translateY(-4px) scale(1.05) }
+
+/* ---- chat list extras ---- */
+.status-ring.seen { background: var(--muted-foreground) !important; opacity: .55 }
+.vault-entry { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; margin-bottom: 8px; border-radius: 20px; background: var(--glass); border: 1px solid var(--glass-brd); color: var(--foreground); text-align: start }
+.vault-entry .fx-ico { flex: none }
+.vault-entry small { display: block; color: var(--muted-foreground); font-size: 12px }
+
+/* ---- chat: date separators, scroll-to-bottom, read-only bar, media ---- */
+.fx-day { align-self: center; margin: 10px 0 4px; padding: 4px 14px; border-radius: 999px; font-size: 11.5px; font-weight: 700; color: var(--muted-foreground); background: var(--glass); border: 1px solid var(--glass-brd) }
+.messages-area { position: relative; overscroll-behavior: contain; -webkit-overflow-scrolling: touch }
+.fx-down { position: absolute; inset-inline-start: 16px; bottom: 96px; z-index: 5; min-width: 44px; height: 44px; border-radius: 22px; display: none; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; background: var(--nav-bg); color: var(--foreground); border: 1px solid var(--glass-brd); box-shadow: var(--shadow); backdrop-filter: blur(20px) }
+.fx-down.show { display: inline-flex }
+.fx-down b { background: var(--prim-bg); color: var(--prim-fg); border-radius: 10px; font-size: 11px; padding: 1px 7px }
+.fx-readonly { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 16px 16px; padding: 14px; border-radius: 20px; font-size: 13px; font-weight: 700; color: var(--muted-foreground); background: var(--glass); border: 1px solid var(--glass-brd) }
+.bubble-media-img, .bubble-media-video { background: var(--glass); min-height: 120px; cursor: zoom-in }
+.bubble-media-video { cursor: default }
+.media-placeholder { min-width: 200px; min-height: 140px; display: grid; place-items: center; background: var(--glass); border-radius: 14px }
+.message-bubble.sending { opacity: .85 }
+.fx-lightbox { position: fixed; inset: 0; z-index: 120; background: rgba(0, 0, 0, .94); display: flex; align-items: center; justify-content: center; animation: fxfade .15s ease }
+.fx-lightbox img { max-width: 100vw; max-height: 100dvh; object-fit: contain }
+.fx-lightbox button { position: absolute; top: calc(14px + env(safe-area-inset-top, 0px)); inset-inline-end: 14px; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, .16) }
+
+/* ---- vault ---- */
+.fx-vault { display: flex; flex-direction: column; gap: 10px }
+.fx-vault-ico { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; margin: 4px auto; color: var(--prim-fg); background: var(--prim-bg); box-shadow: var(--prim-shadow) }
+.fx-vault-ico svg { width: 28px; height: 28px }
+.fx-vault-text { text-align: center; color: var(--muted-foreground); font-size: 13px; line-height: 1.7 }
+.fx-pw { position: relative }
+.fx-pw input { width: 100%; padding: 13px 44px 13px 14px; border-radius: 16px; background: var(--glass); border: 1px solid var(--glass-brd); color: var(--foreground); font-size: 16px; outline: none }
+.fx-pw button { position: absolute; inset-inline-start: 10px; top: 50%; transform: translateY(-50%); color: var(--muted-foreground) }
+.fx-link { color: var(--primary); font-size: 13px; font-weight: 700; padding: 6px; align-self: center }
+.fx-primary.danger { background: var(--destructive); box-shadow: none; color: #fff }
+.fx-vault-actions { display: flex; justify-content: center; gap: 8px; margin-top: 6px }
+.fx-row .grow-btn { flex: 1; padding: 0; background: none }
+
+/* ---- AI page ---- */
+.fx-ai-page { position: fixed; inset: 0; z-index: 95; display: flex; align-items: stretch; justify-content: center; background: var(--page-bg); animation: fxfade .18s ease }
+.fx-ai-card { width: 100%; max-width: 640px; display: flex; flex-direction: column; min-height: 0; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px) }
+.fx-ai-top { display: flex; align-items: center; gap: 10px; padding: 12px 14px }
+.fx-ai-back { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--foreground); background: var(--glass); border: 1px solid var(--glass-brd) }
+.fx-ai-back.desk { display: none }
+.fx-ai-scroll { flex: 1; min-height: 0; overflow: auto; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 10px }
+.fx-ai-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 16px 6px }
+.fx-ai-hero h2 { font-size: 22px; font-weight: 800 }
+.fx-ai-hero p { color: var(--muted-foreground); font-size: 13.5px }
+.fx-ai-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px }
+.fx-ai-chips button { padding: 9px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--glass); border: 1px solid var(--glass-brd); color: var(--foreground) }
+.fx-ai-input { display: flex; gap: 8px; padding: 10px 14px 16px }
+.fx-ai-input input { flex: 1; min-width: 0; padding: 14px 18px; border-radius: 26px; background: var(--glass); border: 1px solid var(--glass-brd); color: var(--foreground); font-size: 15px; outline: none; backdrop-filter: blur(20px) }
+.fx-ai-input button { width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; color: var(--prim-fg); background: var(--prim-bg); box-shadow: var(--prim-shadow) }
+.fx-ai-input button:disabled { opacity: .45 }
+@media (min-width: 721px) {
+  .fx-ai-page { align-items: center; background: var(--overlay); backdrop-filter: blur(16px) }
+  .fx-ai-card { height: min(760px, 90vh); border-radius: 32px; background: var(--page-bg); border: 1px solid var(--glass-brd); box-shadow: var(--shadow); overflow: hidden; padding: 0 }
+  .fx-ai-back.desk { display: grid }
+}
+
+/* ---- story viewer ---- */
+.fx-story { position: fixed; inset: 0; z-index: 110; background: #000; display: flex; align-items: center; justify-content: center; color: #fff; animation: fxfade .15s ease; touch-action: none }
+.fx-story-stage { position: relative; width: 100%; max-width: 480px; height: 100dvh; background: #0a0a0a; overflow: hidden; display: flex; flex-direction: column }
+@media (min-width: 721px) { .fx-story-stage { height: min(900px, 94dvh); border-radius: 22px } }
+.fx-story-bars { position: absolute; top: calc(8px + env(safe-area-inset-top, 0px)); inset-inline: 10px; z-index: 4; display: flex; gap: 4px }
+.fx-story-bars i { flex: 1; height: 3px; border-radius: 3px; background: rgba(255, 255, 255, .32); overflow: hidden }
+.fx-story-bars b { display: block; height: 100%; background: #fff; border-radius: 3px; transition: width .12s linear }
+.fx-story-head { position: absolute; top: calc(18px + env(safe-area-inset-top, 0px)); inset-inline: 0; z-index: 4; display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: linear-gradient(to bottom, rgba(0, 0, 0, .55), transparent) }
+.fx-story-who { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.3 }
+.fx-story-who small { opacity: .8; font-size: 11.5px }
+.fx-story-head > button { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, .14) }
+.fx-story-body { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; user-select: none; -webkit-user-select: none; cursor: pointer }
+.fx-story-body img, .fx-story-body video { width: 100%; height: 100%; object-fit: contain; pointer-events: none }
+.fx-story-text { font-size: 26px; font-weight: 800; text-align: center; padding: 28px; line-height: 1.6; text-shadow: 0 2px 12px rgba(0, 0, 0, .25); word-break: break-word }
+.fx-story-caption { position: absolute; bottom: 74px; inset-inline: 14px; text-align: center; padding: 10px 14px; border-radius: 16px; background: rgba(0, 0, 0, .55); backdrop-filter: blur(10px); font-size: 15px; line-height: 1.6 }
+.fx-story-spin { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none }
+.fx-story-paused { position: absolute; bottom: 130px; padding: 4px 12px; border-radius: 999px; font-size: 12px; background: rgba(0, 0, 0, .5) }
+.fx-story-views { position: absolute; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); inset-inline: 0; margin: 0 auto; width: max-content; z-index: 4; display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 999px; color: #fff; font-weight: 700; background: rgba(255, 255, 255, .16); backdrop-filter: blur(14px); border: 1px solid rgba(255, 255, 255, .25) }
+.fx-story-panel { position: absolute; inset: 0; z-index: 6; display: flex; align-items: flex-end; background: rgba(0, 0, 0, .5) }
+.fx-story-panel > div { width: 100%; max-height: 70%; overflow: auto; padding: 8px 14px 24px; border-radius: 26px 26px 0 0; background: rgba(24, 24, 28, .96); color: #fff }
+.fx-story-panel header { display: flex; align-items: center; justify-content: space-between; padding: 10px 4px }
+.fx-story-panel header b { display: inline-flex; align-items: center; gap: 8px }
+.fx-story-panel header button { color: #fff }
+.fx-story-panel .fx-row small { color: rgba(255, 255, 255, .65) }
+
+/* ---- story composer ---- */
+.fx-compose { position: fixed; inset: 0; z-index: 105; display: flex; flex-direction: column; background: var(--background); color: var(--foreground); padding-top: env(safe-area-inset-top, 0px) }
+.fx-compose header { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px }
+.fx-compose header button { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--glass); border: 1px solid var(--glass-brd) }
+.fx-compose-ttl { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted-foreground) }
+.fx-compose-stage { flex: 1; min-height: 0; margin: 0 14px; border-radius: 26px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #000 }
+.fx-compose-stage img, .fx-compose-stage video { width: 100%; height: 100%; object-fit: contain }
+.fx-compose-stage textarea { width: 100%; height: 100%; resize: none; padding: 28px; text-align: center; font-size: 26px; font-weight: 800; line-height: 1.6; color: #fff; background: transparent; border: 0; outline: none }
+.fx-compose-stage textarea::placeholder { color: rgba(255, 255, 255, .7) }
+.fx-compose-caption { margin: 10px 14px 0; padding: 13px 16px; border-radius: 18px; background: var(--glass); border: 1px solid var(--glass-brd); color: var(--foreground); outline: none }
+.fx-compose footer { padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 10px }
+.fx-compose-bgs { display: flex; justify-content: center; gap: 10px }
+.fx-compose-bgs button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent }
+.fx-compose-bgs button.on { border-color: var(--foreground); transform: scale(1.15) }
+.fx-compose-tools { display: flex; align-items: center; gap: 8px }
+.fx-compose-tools .fx-primary { margin-inline-start: auto }
+.fx-chip { display: inline-flex; align-items: center; gap: 6px }
