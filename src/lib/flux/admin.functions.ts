@@ -51,7 +51,7 @@ export const adminAddMember=createServerFn({method:'POST'}).middleware([requireS
   const h=data.handle.replace(/^@/,'').toLowerCase().replace(/[^a-z0-9_-]/g,'')
   const u=await supabaseAdmin.from('profiles').select('id').or(`username.eq.${h},public_id.eq.${h}`).limit(1).maybeSingle()
   if(!u.data)throw new Error('المستخدم غير موجود')
-  const r=await context.supabase.rpc('flux_admin_add_member',{comm:data.community,target:u.data.id})
+  const r=await (context.supabase as unknown as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ error: { message: string } | null }> }).rpc('flux_admin_add_member',{comm:data.community,target:u.data.id})
   if(r.error)throw new Error(r.error.message)
   return {ok:true}
 })
