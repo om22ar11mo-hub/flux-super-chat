@@ -104,6 +104,33 @@ export type Database = {
         }
         Relationships: []
       }
+      chat_vault: {
+        Row: {
+          hash: string
+          hidden: string[]
+          iterations: number
+          salt: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          hash: string
+          hidden?: string[]
+          iterations?: number
+          salt: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          hash?: string
+          hidden?: string[]
+          iterations?: number
+          salt?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       communities: {
         Row: {
           conversation_id: string | null
@@ -340,6 +367,7 @@ export type Database = {
           kind: string
           reply_to: string | null
           sender_id: string
+          updated_at: string | null
         }
         Insert: {
           attachment_path?: string | null
@@ -351,6 +379,7 @@ export type Database = {
           kind?: string
           reply_to?: string | null
           sender_id?: string
+          updated_at?: string | null
         }
         Update: {
           attachment_path?: string | null
@@ -362,6 +391,7 @@ export type Database = {
           kind?: string
           reply_to?: string | null
           sender_id?: string
+          updated_at?: string | null
         }
         Relationships: [
           {
@@ -467,6 +497,7 @@ export type Database = {
       }
       statuses: {
         Row: {
+          bg: string | null
           body: string
           created_at: string
           expires_at: string
@@ -476,6 +507,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          bg?: string | null
           body: string
           created_at?: string
           expires_at?: string
@@ -485,6 +517,7 @@ export type Database = {
           user_id?: string
         }
         Update: {
+          bg?: string | null
           body?: string
           created_at?: string
           expires_at?: string
