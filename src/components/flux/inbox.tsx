@@ -1,0 +1,183 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { BadgeCheck, Headset } from 'lucide-react'
+import { toast } from 'sonner'
+import { supabase } from '@/integrations/supabase/client'
+import { Button } from '@/components/ui/button'
+import { Sheet } from './overlays'
+
+// support_* tables and broadcasts.audience are not in the generated types
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const db = supabase as any
+
+type Bc = { id: string; body: string; created_at: string }
+export type SMsg = { id: string; thread_id: string; sender_id: string; from_admin: boolean; body: string; created_at: string }
+
+const seenKey = (uid: string, k: string) => `flux-inbox-${k}:${uid}`
+const getSeen = (uid: string, k: string) => { try { return localStorage.getItem(seenKey(uid, k)) ?? '' } catch { return '' } }
+const putSeen = (uid: string, k: string, v: string) => { try { localStorage.setItem(seenKey(uid, k), v) } catch { /* storage unavailable */ } }
+const dayLabel = (iso: string) => new Date(iso).toLocaleDateString('ar')
+const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' })
+
+export const bubbleStyle = (mine: boolean): CSSProperties => ({
+  alignSelf: mine ? 'flex-start' : 'flex-end', maxWidth: '82%', padding: '8px 12px', borderRadius: 16,
+  background: mine ? 'var(--primary, #6d5dfc)' : 'var(--glass, rgba(127,127,127,.16))',
+  color: mine ? '#fff' : 'inherit', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+})
+export const listStyle: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '52vh', overflowY: 'auto', padding: '4px 0' }
+
+/** Broadcasts that reach me + my support thread. Reloads live. */
+function useInbox(uid: string) {
+  const [bcs, setBcs] = useState<Bc[]>([])
+  const [threadId, setThreadId] = useState<string | null>(null)
+  const [support, setSupport] = useState<SMsg[]>([])
+  const [tick, setTick] = useState(0)
+  const reload = useCallback(() => setTick(n => n + 1), [])
+
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      const b = await db.from('broadcasts').select('id,body,created_at').or(`audience.is.null,audience.cs.{${uid}}`).order('created_at', { ascending: false }).limit(50)
+      const t = await db.from('support_threads').select('id').eq('user_id', uid).maybeSingle()
+      let sm: SMsg[] = []
+      if (t.data?.id) {
+        const m = await db.from('support_messages').select('*').eq('thread_id', t.data.id).order('created_at', { ascending: false }).limit(50)
+        sm = ((m.data ?? []) as SMsg[]).reverse()
+      }
+      if (!alive) return
+      setBcs(b.error ? [] : ((b.data ?? []) as Bc[]).reverse())
+      setThreadId(t.data?.id ?? null); setSupport(sm)
+    })()
+    return () => { alive = false }
+  }, [uid, tick])
+
+  useEffect(() => {
+    const ch = db.channel(`flux-inbox-${uid}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'broadcasts' }, reload)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'support_messages' }, reload)
+      .subscribe()
+    return () => { void db.removeChannel(ch) }
+  }, [uid, reload])
+
+  return { bcs, threadId, support, reload }
+}
+
+/** Two rows for the top of the chat list: "FLUX ✔" (read-only) and "الدعم" (appears once support was activated). */
+export function InboxRows({ uid }: { uid: string }) {
+  const { bcs, threadId, support, reload } = useInbox(uid)
+  const [open, setOpen] = useState<'' | 'flux' | 'support'>('')
+  const lastBc = bcs[bcs.length - 1]; const lastSup = support[support.length - 1]
+  const unreadBc = bcs.filter(b => b.created_at > getSeen(uid, 'bc')).length
+  const unreadSup = support.filter(m => m.from_admin && m.created_at > getSeen(uid, 'sup')).length
+
+  function close() {
+    if (lastBc) putSeen(uid, 'bc', lastBc.created_at)
+    if (lastSup) putSeen(uid, 'sup', lastSup.created_at)
+    setOpen(''); reload()
+  }
+
+  return <>
+    {lastBc && <Button variant="ghost" className="contact-row no-select" onClick={() => { putSeen(uid, 'bc', lastBc.created_at); setOpen('flux') }}>
+      <span className="setting-icon avatar-0"><BadgeCheck /></span>
+      <div className="contact-copy">
+        <span className="contact-name">FLUX <BadgeCheck size={14} style={{ color: '#2ea0ff' }} /></span>
+        <span className="contact-excerpt">{lastBc.body}</span>
+      </div>
+      <div className="contact-meta"><time>{dayLabel(lastBc.created_at)}</time>{unreadBc > 0 && <b>{unreadBc}</b>}</div>
+    </Button>}
+    {threadId && <Button variant="ghost" className="contact-row no-select" onClick={() => { if (lastSup) putSeen(uid, 'sup', lastSup.created_at); setOpen('support') }}>
+      <span className="setting-icon avatar-1"><Headset /></span>
+      <div className="contact-copy">
+        <span className="contact-name">الدعم</span>
+        <span className="contact-excerpt">{lastSup ? lastSup.body : 'كلّم فريق الدعم'}</span>
+      </div>
+      <div className="contact-meta">{lastSup && <time>{dayLabel(lastSup.created_at)}</time>}{unreadSup > 0 && <b>{unreadSup}</b>}</div>
+    </Button>}
+    {open === 'flux' && <FluxSheet items={bcs} onClose={close} />}
+    {open === 'support' && <SupportSheet uid={uid} onClose={close} />}
+  </>
+}
+
+/** Read-only official messages from FLUX (no reply box). */
+function FluxSheet({ items, onClose }: { items: Bc[]; onClose: () => void }) {
+  const end = useRef<HTMLDivElement>(null)
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [items.length])
+  return <Sheet title="FLUX ✔" onClose={onClose}>
+    <p className="fx-vault-text" dir="rtl">رسائل رسمية من فريق FLUX. للقراءة فقط.</p>
+    <div style={listStyle} dir="rtl">
+      {items.map(b => <div key={b.id} style={bubbleStyle(false)}>
+        {b.body}
+        <div style={{ fontSize: 11, opacity: .6, marginTop: 4 }}>{dayLabel(b.created_at)} · {timeLabel(b.created_at)}</div>
+      </div>)}
+      <div ref={end} />
+    </div>
+  </Sheet>
+}
+
+/** Chat with the support team. The thread is created on the first message. */
+export function SupportSheet({ uid, onClose }: { uid: string; onClose: () => void }) {
+  const [threadId, setThreadId] = useState<string | null>(null)
+  const [msgs, setMsgs] = useState<SMsg[]>([])
+  const [text, setText] = useState(''); const [busy, setBusy] = useState(false)
+  const end = useRef<HTMLDivElement>(null)
+
+  const load = useCallback(async (tid: string) => {
+    const m = await db.from('support_messages').select('*').eq('thread_id', tid).order('created_at', { ascending: true }).limit(300)
+    setMsgs((m.data ?? []) as SMsg[])
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      const t = await db.from('support_threads').select('id').eq('user_id', uid).maybeSingle()
+      if (!alive || !t.data?.id) return
+      setThreadId(t.data.id); await load(t.data.id)
+    })()
+    return () => { alive = false }
+  }, [uid, load])
+
+  useEffect(() => {
+    if (!threadId) return
+    const ch = db.channel(`support-${threadId}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'support_messages', filter: `thread_id=eq.${threadId}` }, () => void load(threadId))
+      .subscribe()
+    return () => { void db.removeChannel(ch) }
+  }, [threadId, load])
+
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [msgs.length])
+
+  async function send() {
+    const body = text.trim()
+    if (!body || busy) return
+    setBusy(true)
+    try {
+      let tid = threadId
+      if (!tid) {
+        const t = await db.from('support_threads').insert({ user_id: uid }).select('id').single()
+        if (t.error || !t.data) { toast.error('تعذر فتح محادثة الدعم'); return }
+        tid = t.data.id as string; setThreadId(tid)
+      }
+      const r = await db.from('support_messages').insert({ thread_id: tid, sender_id: uid, from_admin: false, body })
+      if (r.error) { toast.error('تعذر الإرسال'); return }
+      setText(''); await load(tid)
+    } finally { setBusy(false) }
+  }
+
+  return <Sheet title="الدعم" onClose={onClose}>
+    <div dir="rtl">
+      {msgs.length === 0 && <p className="fx-vault-text">ابعت رسالتك وفريق الدعم هيرد عليك هنا.</p>}
+      <div style={listStyle}>
+        {msgs.map(m => <div key={m.id} style={bubbleStyle(!m.from_admin)}>
+          {m.from_admin && <b style={{ display: 'block', fontSize: 12, opacity: .7 }}>فريق الدعم</b>}
+          {m.body}
+          <div style={{ fontSize: 11, opacity: .6, marginTop: 4 }}>{timeLabel(m.created_at)}</div>
+        </div>)}
+        <div ref={end} />
+      </div>
+      <div className="fx-pw">
+        <input value={text} maxLength={2000} placeholder="اكتب رسالتك…" onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void send() }} />
+      </div>
+      <button type="button" className="fx-primary wide" disabled={busy || !text.trim()} onClick={() => void send()}>إرسال</button>
+    </div>
+  </Sheet>
+}
