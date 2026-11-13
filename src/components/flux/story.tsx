@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { signedUrl, useSignedUrl, agoLabel, uploadMedia } from '@/lib/flux/media'
 import { Avatar } from './primitives'
+import { VideoTrimmer } from './trimmer'
 
 export interface SStatus { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string; expires_at?: string | null; bg?: string | null }
 interface SPerson { id: string; username: string; display_name: string | null }
@@ -174,7 +175,8 @@ export function StatusComposer({ me, initialFile, onClose, onPosted }: { me: str
 
   function choose(f?: File) {
     if (!f) return
-    if (f.size > 50 * 1024 * 1024) { toast.error('الحد الأقصى 50 ميغابايت'); return }
+    const isVid = f.type.startsWith('video/')
+    if (f.size > (isVid ? 500 : 50) * 1024 * 1024) { toast.error(isVid ? 'الفيديو كبير جداً (الحد 500 ميغابايت)' : 'الصورة أكبر من 50 ميغابايت'); return }
     if (!f.type.startsWith('image/') && !f.type.startsWith('video/')) { toast.error('اختار صورة أو فيديو'); return }
     setFile(f)
   }
@@ -188,7 +190,8 @@ export function StatusComposer({ me, initialFile, onClose, onPosted }: { me: str
       if (file && kind) {
         if (kind === 'video') {
           const dur = await new Promise<number>(res => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => res(v.duration); v.onerror = () => res(0); v.src = preview })
-          if (dur > 61) { toast.error('الفيديو أطول من 60 ثانية — قصّه الأول'); setBusy(false); return }
+          if (dur > 121) { toast.error('الفيديو أطول من دقيقتين — قصّه الأول'); setBusy(false); return }
+          if (file.size > 50 * 1024 * 1024) { toast.error('الحجم أكبر من 50 ميغابايت — اضغط «قص / ضغط» الأول'); setBusy(false); return }
         }
         const up = await uploadMedia(file, me, undefined, 'statuses')
         if (!up.path) { toast.error(`فشل الرفع: ${up.error ?? ''}`); setBusy(false); return }
@@ -212,6 +215,7 @@ export function StatusComposer({ me, initialFile, onClose, onPosted }: { me: str
       {file && kind === 'video' && preview && <video src={preview} controls playsInline />}
       {!file && <textarea autoFocus maxLength={700} value={text} onChange={e => setText(e.target.value)} placeholder="اكتب حالتك…" />}
     </div>
+    {file && kind === 'video' && preview && <VideoTrimmer key={`${file.name}-${file.size}`} file={file} src={preview} onTrimmed={setFile} />}
     {file && <input className="fx-compose-caption" maxLength={300} value={text} onChange={e => setText(e.target.value)} placeholder="أضف تعليقاً (اختياري)…" />}
     <footer>
       {!file && <div className="fx-compose-bgs">{STORY_BGS.map((g, k) => <button type="button" key={k} aria-label={`خلفية ${k + 1}`} className={bg === k ? 'on' : ''} style={{ background: g }} onClick={() => setBg(k)} />)}</div>}
