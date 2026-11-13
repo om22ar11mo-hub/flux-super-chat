@@ -10,6 +10,7 @@ import { canAdmin } from '@/lib/flux/rules'
 import { Logo,Avatar,IconButton,useTheme } from './primitives'
 import { AdminCharts } from './admin-charts'
 import { ThemePicker } from './theme'
+import { AdminSupport, AdminBroadcast } from './admin-extra'
 import { toast } from 'sonner'
 
 const sections=[{id:'overview',label:'نظرة عامة',icon:LayoutDashboard},{id:'users',label:'إدارة المستخدمين',icon:UsersRound},{id:'reports',label:'البلاغات والمراجعة',icon:Flag},{id:'communities',label:'المجتمعات والقنوات',icon:Radio},{id:'notifications',label:'إشعارات عامة',icon:Bell},{id:'analytics',label:'التحليلات',icon:ChartNoAxesCombined},{id:'appearance',label:'المظهر والثيم',icon:Sun},{id:'team',label:'فريق الإدارة',icon:UserCog},{id:'audit',label:'سجل النشاطات',icon:ScrollText}]
