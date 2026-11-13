@@ -16,6 +16,7 @@ import { useI18n } from '@/lib/flux/i18n'
 import { VoiceBubble, RecorderBar } from './voice'
 import { MessageMenu, ChatRowMenu, AddFriendModal, NewChatModal, CreateModal, ChatInfoModal, EmojiPanel, AttachPanel, Dock, useChatPrefs, useLongPress } from './overlays'
 import { StatusViewer, StatusComposer } from './story'
+import { InboxRows } from './inbox'
 import { useVault, VaultModal } from './vault'
 import { AiPanel } from './ai-panel'
 
@@ -593,6 +594,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
             <div className="contact-copy"><span className="contact-name">طلبات الصداقة</span><span className="contact-excerpt">لديك {incoming.length} طلب جديد</span></div>
             <ChevronLeft size={17} />
           </Button>}
+          <InboxRows uid={user.id} />
           <button type="button" className="vault-entry" onClick={() => { setPendingHide(null); setVaultOpen(true) }}>
             <span className="fx-ico"><Lock size={18} /></span>
             <span><b>المحادثات المخفية</b><small>{vault.hasPassword ? `${vault.hidden.length} محادثة · محمية بباسورد` : 'اعمل باسورد لإخفاء محادثاتك'}</small></span>
@@ -784,7 +786,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
     {viewer && <StatusViewer list={viewer.list} index={viewer.index} people={people} avatars={avatars} me={user.id} onClose={() => setViewer(null)} onViewed={id => setViewedIds(v => new Set(v).add(id))} />}
     {composer && <StatusComposer me={user.id} initialFile={composer.file} onClose={() => setComposer(null)} onPosted={() => void loadData()} />}
     {vaultOpen && <VaultModal vault={vault} pendingHide={pendingHide} chats={convs.map(c => ({ id: c.id, name: convName(c), lastBody: c.lastBody, avatar: convAvatar(c) }))}
-      onWiped={() => void loadData()}onClose={() => { setVaultOpen(false); setPendingHide(null) }} onOpen={id => { setVaultOpen(false); setTab('chats'); setSelectedId(id) }} />}
+      onWiped={() => void loadData()} onClose={() => { setVaultOpen(false); setPendingHide(null) }} onOpen={id => { setVaultOpen(false); setTab('chats'); setSelectedId(id) }} />}
     {lightbox && <div className="fx-lightbox" onClick={() => setLightbox('')}><button type="button" aria-label="إغلاق" onClick={() => setLightbox('')}><X size={22} /></button><img src={lightbox} alt="" /></div>}
 
     <input type="file" ref={statusFileRef} hidden accept="image/*,video/*" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setComposer({ file: f }) }} />
@@ -830,4 +832,3 @@ function Empty({ icon: Icon, title, text, action, onAction }: { icon: LucideIcon
     {action && <Button onClick={onAction}>{action} <Plus /></Button>}
   </div>
                 }
-          
