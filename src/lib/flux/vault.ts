@@ -4,10 +4,13 @@ import { supabase as typedClient } from '@/integrations/supabase/client'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const supabase = typedClient as any
 
-/** Hidden-chats vault: PBKDF2 hash of the password (never the password itself), synced in public.chat_vault, cached locally. */
+/** Hidden-chats vault: PBKDF2 hash of the password and of the security answer (never plain text), synced in public.chat_vault, cached locally. */
 const LS = 'flux-vault-v1'
 const ITER = 150000
-export type VaultRow = { salt: string; hash: string; iterations: number; hidden: string[] }
+export type VaultRow = {
+  salt: string; hash: string; iterations: number; hidden: string[]
+  q?: string | undefined; aSalt?: string | undefined; aHash?: string | undefined
+}
 
 const b64 = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b instanceof Uint8Array ? b : b)))
 const unb64 = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0))
@@ -19,6 +22,11 @@ export async function derive(password: string, salt: string, iterations = ITER) 
 }
 export const newSalt = () => b64(crypto.getRandomValues(new Uint8Array(16)))
 
+/** Make the answer forgiving: spaces, case, Arabic diacritics and alef/yaa/taa variants don't matter. */
+export const normAnswer = (s: string) => s.trim().toLowerCase()
+  .replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ')
+export const deriveAnswer = (answer: string, salt: string, iterations = ITER) => derive(normAnswer(answer), salt, iterations)
+
 export function readLocal(uid: string): VaultRow | null {
   try { const r = JSON.parse(localStorage.getItem(`${LS}:${uid}`) ?? 'null') as VaultRow | null; return r && r.hash ? r : null } catch { return null }
 }
@@ -27,9 +35,13 @@ export function writeLocal(uid: string, row: VaultRow | null) {
 }
 
 export async function loadVault(uid: string): Promise<VaultRow | null> {
-  const r = await supabase.from('chat_vault').select('salt,hash,iterations,hidden').eq('user_id', uid).maybeSingle()
+  const r = await supabase.from('chat_vault').select('salt,hash,iterations,hidden,q,a_salt,a_hash').eq('user_id', uid).maybeSingle()
   if (!r.error) {
-    if (r.data) { const row = { ...r.data, hidden: (r.data.hidden ?? []) as string[] }; writeLocal(uid, row); return row }
+    if (r.data) {
+      const d = r.data
+      const row: VaultRow = { salt: d.salt, hash: d.hash, iterations: d.iterations, hidden: (d.hidden ?? []) as string[], q: d.q ?? undefined, aSalt: d.a_salt ?? undefined, aHash: d.a_hash ?? undefined }
+      writeLocal(uid, row); return row
+    }
     // no server row: keep local (table may not exist yet)
   }
   return readLocal(uid)
@@ -37,7 +49,10 @@ export async function loadVault(uid: string): Promise<VaultRow | null> {
 
 export async function saveVault(uid: string, row: VaultRow): Promise<boolean> {
   writeLocal(uid, row)
-  const r = await supabase.from('chat_vault').upsert({ user_id: uid, salt: row.salt, hash: row.hash, iterations: row.iterations, hidden: row.hidden, updated_at: new Date().toISOString() })
+  const r = await supabase.from('chat_vault').upsert({
+    user_id: uid, salt: row.salt, hash: row.hash, iterations: row.iterations, hidden: row.hidden,
+    q: row.q ?? null, a_salt: row.aSalt ?? null, a_hash: row.aHash ?? null, updated_at: new Date().toISOString(),
+  })
   return !r.error
 }
 
