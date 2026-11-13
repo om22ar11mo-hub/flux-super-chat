@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowRight, Camera, LogOut, UserRound, KeyRound, Palette, MessageCircle, ShieldCheck, Copy, ArchiveRestore } from 'lucide-react'
+import { ArrowRight, Camera, LogOut, UserRound, KeyRound, Palette, MessageCircle, ShieldCheck, Copy, ArchiveRestore, Headset } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -12,6 +12,7 @@ import { useChatPrefs } from '@/components/flux/overlays'
 import { usernameSchema } from '@/lib/flux/rules'
 import { signedUrl } from '@/lib/flux/media'
 import { useI18n } from '@/lib/flux/i18n'
+import { SupportSheet } from '@/components/flux/inbox'
 
 export const Route = createFileRoute('/settings')({
   validateSearch: z.object({ section: z.string().optional() }),
@@ -29,6 +30,7 @@ function SettingsPage() {
   const search = Route.useSearch()
   const [uid, setUid] = useState(''); const [email, setEmail] = useState(''); const [created, setCreated] = useState('')
   const [busy, setBusy] = useState(false)
+  const [supportOpen, setSupportOpen] = useState(false)
   const [p, setP] = useState({ display_name: '', username: '', bio: '', public_id: '', avatar: '' })
   useEffect(() => { void (async () => { const { data } = await supabase.auth.getUser(); if (!data.user) { void navigate({ to: '/auth' }); return } setUid(data.user.id); setEmail(data.user.email ?? ''); setCreated(data.user.created_at); const r = await supabase.from('profiles').select('*').eq('id', data.user.id).single(); if (r.data) setP({ display_name: r.data.display_name, username: r.data.username, bio: r.data.bio, public_id: r.data.public_id, avatar: await signedUrl('avatars', r.data.avatar_url) }) })() }, [navigate])
   useEffect(() => { if (search.section && p.username) document.getElementById(`sec-${search.section}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [search.section, p.username])
@@ -86,9 +88,15 @@ function SettingsPage() {
       <button type="button" className="acct-ghost" disabled={!prefs.hidden.length && !prefs.archived.length} onClick={() => { prefs.hidden.forEach(id => toggle('hidden', id, false)); prefs.archived.forEach(id => toggle('archived', id, false)); toast.success(tr('done')) }}><ArchiveRestore size={16} />{tr('restore_chats')}</button>
     </Section>
 
+    <Section id="support" icon={Headset} title="الدعم">
+      <div className="acct-line"><span>محتاج مساعدة؟ كلّم فريق الدعم جوه FLUX.</span></div>
+      <button type="button" className="acct-save" onClick={() => setSupportOpen(true)}>فتح محادثة الدعم</button>
+    </Section>
+
     <Section id="security" icon={ShieldCheck} title={tr('acct_security')}>
       <button type="button" className="acct-danger" onClick={async () => { await supabase.auth.signOut(); void navigate({ to: '/auth' }) }}><LogOut size={16} />{tr('sign_out')}</button>
     </Section>
+    {supportOpen && uid && <SupportSheet uid={uid} onClose={() => setSupportOpen(false)} />}
     <input hidden ref={fileRef} type="file" accept="image/*" onChange={e => void photo(e.target.files?.[0])} />
   </main>
 }
