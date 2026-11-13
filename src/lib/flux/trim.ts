@@ -1,0 +1,41 @@
+/** Trim / compress a video fully in the browser by re-recording [start, end] with MediaRecorder.
+ *  It plays the clip while recording, so it takes as long as the clip itself. Output is WebM (or MP4 on Safari). */
+const waitFor = (el: HTMLVideoElement, ev: string) => new Promise<void>((res, rej) => {
+  const ok = () => { el.removeEventListener(ev, ok); el.removeEventListener('error', bad); res() }
+  const bad = () => { el.removeEventListener(ev, ok); el.removeEventListener('error', bad); rej(new Error('تعذر قراءة الفيديو')) }
+  el.addEventListener(ev, ok); el.addEventListener('error', bad)
+})
+
+export async function trimVideo(file: File, start: number, end: number, onProgress?: (p: number) => void): Promise<File> {
+  const url = URL.createObjectURL(file)
+  const v = document.createElement('video')
+  v.src = url; v.playsInline = true; v.preload = 'auto'
+  try {
+    await waitFor(v, 'loadedmetadata')
+    const cap = v as HTMLVideoElement & { captureStream?: () => MediaStream; mozCaptureStream?: () => MediaStream }
+    const stream = cap.captureStream?.() ?? cap.mozCaptureStream?.()
+    if (!stream || typeof MediaRecorder === 'undefined') throw new Error('المتصفح ده مش بيدعم قص الفيديو')
+    const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].find(m => MediaRecorder.isTypeSupported(m))
+    const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 2_000_000 } : { videoBitsPerSecond: 2_000_000 })
+    const chunks: Blob[] = []
+    rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }
+    const stopped = new Promise<void>(res => { rec.onstop = () => res() })
+
+    const seeked = waitFor(v, 'seeked'); v.currentTime = start; await seeked
+    rec.start(500)
+    await v.play()
+    await new Promise<void>(res => {
+      const tick = () => {
+        onProgress?.(Math.min(1, Math.max(0, (v.currentTime - start) / Math.max(0.1, end - start))))
+        if (v.currentTime >= end || v.ended) { v.removeEventListener('timeupdate', tick); v.removeEventListener('ended', tick); res() }
+      }
+      v.addEventListener('timeupdate', tick); v.addEventListener('ended', tick)
+    })
+    v.pause(); rec.stop(); await stopped
+    stream.getTracks().forEach(t => t.stop())
+
+    const type = (rec.mimeType || mime || 'video/webm').split(';')[0] ?? 'video/webm'
+    const base = file.name.replace(/\.[^.]+$/, '') || 'video'
+    return new File(chunks, `${base}-trim.${type.includes('mp4') ? 'mp4' : 'webm'}`, { type })
+  } finally { URL.revokeObjectURL(url) }
+}
