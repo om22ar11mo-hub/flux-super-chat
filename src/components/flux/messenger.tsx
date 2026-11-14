@@ -314,7 +314,10 @@ const handleScroll = () => {
   setShowDown(distanceToBottom > 400)
   if (distanceToBottom < 150) setNewBelow(0)
 }
+const prevCount = useRef(0)
 useEffect(() => {
+  // scroll only when the conversation first loads or when a NEW message arrives.
+  // the 4-second refresh replaces the list with the same length and must never move the screen.
   const added = messages.length - prevCount.current
   const first = prevCount.current === 0 && messages.length > 0
   const lastMine = messages[messages.length - 1]?.sender_id === user?.id
