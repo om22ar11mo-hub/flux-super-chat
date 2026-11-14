@@ -226,7 +226,7 @@ export function Messenger() {
         favorite: !!myRow?.favorite,
         lastBody: last ? `${c.kind === 'group' && last.sender_id !== uid ? label(map[last.sender_id]) + ': ' : ''}${last.body}` : (c.kind === 'direct' && !peerId ? 'أرسل رسائل لنفسك واحفظها هنا' : 'ابدأ المحادثة'),
         lastAt: last?.created_at ?? '',
-        unread: msgs.filter(m => m.sender_id !== uid && myRow?.last_read_at && m.created_at > myRow.last_read_at).length,
+        unread: c.id === selectedRef.current ? 0 : msgs.filter(m => m.sender_id !== uid && myRow?.last_read_at && m.created_at > myRow.last_read_at).length,
         communityId: community?.id,
         channel: community?.kind === 'channel',
         ownerId: community?.owner_id ?? (c as { created_by?: string }).created_by
@@ -301,8 +301,9 @@ export function Messenger() {
     setMessages([]); setReactions({}); setReplyTo(null); void loadThread(selectedId)
     const cid = selectedId; const uid = user.id
     const markRead = () => supabase.from('conversation_members').update({ last_read_at: new Date().toISOString() }).eq('conversation_id', cid).eq('user_id', uid)
-    void markRead()
-  }, [selectedId, user, loadThread])
+    setConvs(cs => cs.map(c => c.id === cid ? { ...c, unread: 0 } : c))
+    void markRead().then(() => loadData())
+  }, [selectedId, user, loadThread, loadData])
 const messagesAreaRef = useRef<HTMLDivElement>(null)
 const isNearBottomRef = useRef(true)
 
