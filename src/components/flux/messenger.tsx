@@ -17,6 +17,7 @@ import { VoiceBubble, RecorderBar } from './voice'
 import { MessageMenu, ChatRowMenu, AddFriendModal, NewChatModal, CreateModal, ChatInfoModal, EmojiPanel, AttachPanel, Dock, useChatPrefs, useLongPress } from './overlays'
 import { StatusViewer, StatusComposer } from './story'
 import { InboxRows } from './inbox'
+import { ProfileMenu } from './profile-menu'
 import { useVault, VaultModal } from './vault'
 import { AiPanel } from './ai-panel'
 
@@ -28,6 +29,9 @@ const MSG_COLS_FULL = 'id,body,kind,attachment_path,sender_id,created_at,reply_t
 const MSG_COLS_BASE = 'id,body,kind,attachment_path,sender_id,created_at,reply_to,deleted_at,conversation_id'
 // if the DB is missing the updated_at column (older migration), silently fall back instead of breaking every chat
 let MSG_COLS = MSG_COLS_FULL
+// contact_names is created by the SQL file and is not in the generated types
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const sbx = supabase as any
 const isColErr = (e?: { message?: string } | null) => !!e && /updated_at|column|schema cache/i.test(e.message ?? '')
 const dayKey = (iso: string) => new Date(iso).toDateString()
 function dayLabel(iso: string) {
@@ -94,6 +98,8 @@ export function Messenger() {
   const [vaultOpen, setVaultOpen] = useState(false)
   const [pendingHide, setPendingHide] = useState<string | null>(null)
   const [lightbox, setLightbox] = useState('')
+  const [profileFor, setProfileFor] = useState<string | null>(null)
+  const swipe = useRef<{ x: number; y: number } | null>(null)
   const [showDown, setShowDown] = useState(false)
   const [newBelow, setNewBelow] = useState(0)
   const [newUsername, setNewUsername] = useState('')
@@ -189,7 +195,10 @@ export function Messenger() {
 
     const profs = await supabase.from('profiles').select('id,username,display_name,avatar_url,public_id').in('id', [...personIds])
     const map: Record<string, Person> = {}
-    profs.data?.forEach(p => { map[p.id] = p })
+    const nk = await sbx.from('contact_names').select('contact_id,name').eq('owner_id', uid)
+    const nick: Record<string, string> = {}
+    ;((nk.data ?? []) as { contact_id: string; name: string }[]).forEach(x => { nick[x.contact_id] = x.name })
+    profs.data?.forEach(p => { map[p.id] = nick[p.id] && p.id !== uid ? { ...p, display_name: nick[p.id]! } : p })
     setPeople(prev => JSON.stringify(prev) === JSON.stringify(map) ? prev : map)
     setMe(prev => (prev && JSON.stringify(prev) === JSON.stringify(map[uid]) ? prev : map[uid] ?? null))
 
@@ -664,7 +673,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
         <header className="chat-header">
           <IconButton label="رجوع" className="mobile-back" onClick={() => setSelectedId(null)}><ChevronLeft /></IconButton>
           <div className="chat-partner">
-            <Avatar name={convName(selected)} src={convAvatar(selected)} />
+            <button type="button" aria-label="الملف الشخصي" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }} onClick={() => { if (selected.peer) setProfileFor(selected.peer.id); else openModal('chatinfo') }}><Avatar name={convName(selected)} src={convAvatar(selected)} /></button>
             <div>
               <h2>{convName(selected)}</h2>
               <p className="chat-status">{selected.kind === 'direct' ? (selected.peer?.username ? `@${selected.peer.username}` : 'متصل') : `${selected.members.length} عضو`}</p>
@@ -688,7 +697,11 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
             return <Fragment key={m._k ?? m.id}>
             {newDay && <div className="fx-day">{dayLabel(m.created_at)}</div>}
             
-            <div className={`message-bubble no-select ${isMe ? 'outgoing' : 'incoming'} ${m.deleted_at ? 'deleted' : ''} ${m.id.startsWith('temp-') ? 'sending' : ''}`} {...lp(() => setActionFor(m))}>
+            <div className={`message-bubble no-select ${isMe ? 'outgoing' : 'incoming'} ${m.deleted_at ? 'deleted' : ''} ${m.id.startsWith('temp-') ? 'sending' : ''}`} {...lp(() => setActionFor(m))}
+              onTouchStart={e => { const t = e.touches[0]; swipe.current = t ? { x: t.clientX, y: t.clientY } : null }}
+              onTouchEnd={e => { const t = e.changedTouches[0]; const o = swipe.current; swipe.current = null; if (!t || !o || m.deleted_at || m.id.startsWith('temp-')) return; const dx = t.clientX - o.x; const dy = Math.abs(t.clientY - o.y); if (Math.abs(dx) > 70 && dy < 35) { setReplyTo(m); try { navigator.vibrate?.(15) } catch { /* unsupported */ } } }}>
+              {selected.kind === 'group' && !isMe && <button type="button" onClick={() => setProfileFor(m.sender_id)} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 0, padding: 0, marginBottom: 4, fontWeight: 700, fontSize: 12, color: 'inherit', opacity: .9, cursor: 'pointer' }}><Avatar name={label(people[m.sender_id])} src={avatars[m.sender_id]} small /><span>{label(people[m.sender_id])}</span></button>}
+              {m.reply_to && (() => { const o = messages.find(x => x.id === m.reply_to); return <div style={{ borderInlineStart: '3px solid currentColor', padding: '2px 8px', marginBottom: 4, opacity: .75, fontSize: 12, borderRadius: 4 }}><b>{o ? (o.sender_id === user.id ? 'أنت' : label(people[o.sender_id])) : ''}</b><p style={{ margin: 0 }}>{o ? (o.deleted_at ? 'رسالة محذوفة' : (o.body || 'مرفق')) : 'رسالة غير متاحة'}</p></div> })()}
               {m.kind === 'image' && m.attachment_path && <MediaImage path={m.attachment_path} local={m._local} onOpen={setLightbox} />}
               {m.kind === 'video' && m.attachment_path && <MediaVideo path={m.attachment_path} local={m._local} />}
               {m.kind === 'voice' && m.attachment_path && <VoiceBubble path={m._local ?? m.attachment_path} mine={isMe} />}
@@ -787,6 +800,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
     {composer && <StatusComposer me={user.id} initialFile={composer.file} onClose={() => setComposer(null)} onPosted={() => void loadData()} />}
     {vaultOpen && <VaultModal vault={vault} pendingHide={pendingHide} chats={convs.map(c => ({ id: c.id, name: convName(c), lastBody: c.lastBody, avatar: convAvatar(c) }))}
       onWiped={() => void loadData()} onClose={() => { setVaultOpen(false); setPendingHide(null) }} onOpen={id => { setVaultOpen(false); setTab('chats'); setSelectedId(id) }} />}
+    {profileFor && people[profileFor] && <ProfileMenu person={people[profileFor]!} avatar={avatars[profileFor]} isSelf={profileFor === user.id} onClose={() => setProfileFor(null)} onViewPhoto={setLightbox} onCall={k => startCall(profileFor, k)} onMessage={() => void startDirectWith(profileFor)} onRenamed={() => void loadData()} />}
     {lightbox && <div className="fx-lightbox" onClick={() => setLightbox('')}><button type="button" aria-label="إغلاق" onClick={() => setLightbox('')}><X size={22} /></button><img src={lightbox} alt="" /></div>}
 
     <input type="file" ref={statusFileRef} hidden accept="image/*,video/*" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setComposer({ file: f }) }} />
