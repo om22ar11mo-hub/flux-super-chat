@@ -144,3 +144,36 @@ export function AdminBroadcast() {
     </div>)}
   </div>
 }
+
+type AiRow = { id: string; user_id: string | null; mode: string; question: string | null; answer: string | null; status: string; error: string | null; created_at: string }
+const MODE_AR: Record<string, string> = { summary: 'تلخيص', reply: 'اقتراح رد', translate: 'ترجمة', ask: 'سؤال' }
+
+/** Admin panel > الذكاء الاصطناعي: who used FLUX AI, what it answered, and errors. */
+export function AdminAi({ rows, names }: { rows: AiRow[]; names: Record<string, string> }) {
+  const [errorsOnly, setErrorsOnly] = useState(false)
+  const shown = rows.filter(r => !errorsOnly || r.status !== 'ok')
+  const users = new Set(rows.map(r => r.user_id)).size
+  const errors = rows.filter(r => r.status !== 'ok').length
+  return <section dir="rtl">
+    <div className="metrics-grid">
+      <div className="metric"><p>إجمالي الاستخدام</p><strong>{rows.length}</strong></div>
+      <div className="metric"><p>مستخدمين مختلفين</p><strong>{users}</strong></div>
+      <div className="metric"><p>أخطاء</p><strong style={errors ? { color: '#e5484d' } : undefined}>{errors}</strong></div>
+    </div>
+    <div className="filter-bar">
+      <Button type="button" variant="ghost" className={!errorsOnly ? 'selected' : ''} onClick={() => setErrorsOnly(false)}>الكل</Button>
+      <Button type="button" variant="ghost" className={errorsOnly ? 'selected' : ''} onClick={() => setErrorsOnly(true)}>الأخطاء فقط</Button>
+    </div>
+    {shown.map(r => <div className="admin-content-row" key={r.id} style={{ alignItems: 'flex-start' }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <b>{r.user_id ? (names[r.user_id] ?? 'مستخدم') : 'مجهول'} · {MODE_AR[r.mode] ?? r.mode}</b>
+        <span className="subtle" style={{ marginInlineStart: 8 }}>{when(r.created_at)}</span>
+        <span style={{ marginInlineStart: 8, color: r.status === 'ok' ? '#2fa36b' : '#e5484d' }}>{r.status === 'ok' ? 'نجح' : 'خطأ'}</span>
+        {r.question && <p className="subtle" style={{ margin: '4px 0', wordBreak: 'break-word' }}>السؤال: {r.question}</p>}
+        {r.answer && <p style={{ margin: '4px 0', wordBreak: 'break-word' }}>الرد: {r.answer}</p>}
+        {r.error && <p style={{ margin: '4px 0', color: '#e5484d', wordBreak: 'break-word' }}>الخطأ: {r.error}</p>}
+      </div>
+    </div>)}
+    {!shown.length && <p className="subtle">لا توجد سجلات.</p>}
+  </section>
+}
