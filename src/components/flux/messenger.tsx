@@ -314,13 +314,16 @@ const handleScroll = () => {
   setShowDown(distanceToBottom > 400)
   if (distanceToBottom < 150) setNewBelow(0)
 }
-const prevCount = useRef(0)
 useEffect(() => {
   const added = messages.length - prevCount.current
+  const first = prevCount.current === 0 && messages.length > 0
   const lastMine = messages[messages.length - 1]?.sender_id === user?.id
-  if (isNearBottomRef.current || lastMine || prevCount.current === 0) {
-    bottom.current?.scrollIntoView({ behavior: prevCount.current === 0 ? 'auto' : 'smooth', block: 'end' })
-  } else if (added > 0) setNewBelow(n => n + added)
+  if (first) {
+    bottom.current?.scrollIntoView({ behavior: 'auto', block: 'end' })
+  } else if (added > 0) {
+    if (isNearBottomRef.current || lastMine) bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    else setNewBelow(n => n + added)
+  }
   prevCount.current = messages.length
 }, [messages]) // eslint-disable-line react-hooks/exhaustive-deps
 useEffect(() => { prevCount.current = 0; isNearBottomRef.current = true; setShowDown(false); setNewBelow(0) }, [selectedId])
