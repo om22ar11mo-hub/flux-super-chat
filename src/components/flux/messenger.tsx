@@ -18,6 +18,7 @@ import { MessageMenu, ChatRowMenu, AddFriendModal, NewChatModal, CreateModal, Ch
 import { StatusViewer, StatusComposer } from './story'
 import { InboxRows } from './inbox'
 import { ProfileMenu } from './profile-menu'
+import { ChatManage } from './chat-manage'
 import { useVault, VaultModal } from './vault'
 import { AiPanel } from './ai-panel'
 
@@ -32,6 +33,12 @@ let MSG_COLS = MSG_COLS_FULL
 // contact_names is created by the SQL file and is not in the generated types
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const sbx = supabase as any
+
+/** Mark a chat as read using the SERVER clock (falls back to the old way if the SQL function is not installed yet). */
+async function markReadSrv(cid: string, uid: string) {
+  const r = await sbx.rpc('flux_mark_read', { cid })
+  if (r.error) await supabase.from('conversation_members').update({ last_read_at: new Date().toISOString() }).eq('conversation_id', cid).eq('user_id', uid)
+}
 const isColErr = (e?: { message?: string } | null) => !!e && /updated_at|column|schema cache/i.test(e.message ?? '')
 const dayKey = (iso: string) => new Date(iso).toDateString()
 function dayLabel(iso: string) {
@@ -99,6 +106,8 @@ export function Messenger() {
   const [pendingHide, setPendingHide] = useState<string | null>(null)
   const [lightbox, setLightbox] = useState('')
   const [profileFor, setProfileFor] = useState<string | null>(null)
+  const [convPaths, setConvPaths] = useState<Record<string, string>>({})
+  const [adminConvs, setAdminConvs] = useState<Set<string>>(new Set())
   const swipe = useRef<{ x: number; y: number } | null>(null)
   const [showDown, setShowDown] = useState(false)
   const [newBelow, setNewBelow] = useState(0)
@@ -204,6 +213,13 @@ export function Messenger() {
 
     const av: Record<string, string> = {}
     await Promise.all(Object.values(map).filter(p => p.avatar_url).map(async p => { av[p.id] = await signedUrl('avatars', p.avatar_url) }))
+    // group / community photos + the chats where I am an admin (columns come from flux_sql_part3.sql; errors are ignored)
+    const gp = await sbx.from('conversations').select('id,avatar_path').not('avatar_path', 'is', null)
+    const paths: Record<string, string> = {}
+    await Promise.all(((gp.data ?? []) as { id: string; avatar_path: string }[]).map(async g => { paths[g.id] = g.avatar_path; av['c:' + g.id] = await signedUrl('avatars', g.avatar_path) }))
+    setConvPaths(prev => JSON.stringify(prev) === JSON.stringify(paths) ? prev : paths)
+    const am = await sbx.from('conversation_members').select('conversation_id').eq('user_id', uid).eq('role', 'admin')
+    setAdminConvs(new Set(((am.data ?? []) as { conversation_id: string }[]).map(x => x.conversation_id)))
     setAvatars(prev => JSON.stringify(prev) === JSON.stringify(av) ? prev : av)
 
     const commList = (comm.data ?? []).map(c => ({ ...c, members: (cm.data ?? []).filter(m => m.community_id === c.id).length, joined: (cm.data ?? []).some(m => m.community_id === c.id && m.user_id === uid) }))
@@ -274,7 +290,7 @@ export function Messenger() {
         const m = payload.new as Msg
         if (m.conversation_id === selectedRef.current) {
           setMessages(ms => ms.some(x => x.id === m.id) ? ms : [...ms, m])
-          if (m.sender_id !== user.id) void supabase.from('conversation_members').update({ last_read_at: new Date().toISOString() }).eq('conversation_id', m.conversation_id).eq('user_id', user.id)
+          if (m.sender_id !== user.id && document.visibilityState === 'visible') void markReadSrv(m.conversation_id, user.id)
         }
         later()
       })
@@ -286,13 +302,14 @@ export function Messenger() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, thread)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, later)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'statuses' }, later)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'status_views' }, later)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversation_members' }, later)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversation_members' }, payload => {
         const r = payload.new as { conversation_id: string; user_id: string }
         if (r.conversation_id === selectedRef.current && r.user_id !== user.id) thread()
       }).subscribe()
 
-    const poll = window.setInterval(() => { if (document.visibilityState === 'visible') thread() }, 4000)
+    const poll = window.setInterval(() => { if (document.visibilityState === 'visible') thread() }, 3000)
     return () => { window.clearTimeout(t); window.clearTimeout(tt); window.clearInterval(poll); void supabase.removeChannel(ch) }
   }, [user, loadData, loadThread])
 
@@ -300,10 +317,17 @@ export function Messenger() {
     if (!selectedId || !user) return
     setMessages([]); setReactions({}); setReplyTo(null); void loadThread(selectedId)
     const cid = selectedId; const uid = user.id
-    const markRead = () => supabase.from('conversation_members').update({ last_read_at: new Date().toISOString() }).eq('conversation_id', cid).eq('user_id', uid)
     setConvs(cs => cs.map(c => c.id === cid ? { ...c, unread: 0 } : c))
-    void markRead().then(() => loadData())
+    if (document.visibilityState === 'visible') void markReadSrv(cid, uid).then(() => loadData())
   }, [selectedId, user, loadThread, loadData])
+
+  // coming back to the app with a chat open = read now (never while the app is in the background)
+  useEffect(() => {
+    if (!user) return
+    const vis = () => { const cid = selectedRef.current; if (document.visibilityState === 'visible' && cid) void markReadSrv(cid, user.id).then(() => loadData()) }
+    document.addEventListener('visibilitychange', vis)
+    return () => document.removeEventListener('visibilitychange', vis)
+  }, [user, loadData])
 const messagesAreaRef = useRef<HTMLDivElement>(null)
 const isNearBottomRef = useRef(true)
 
@@ -336,7 +360,7 @@ useEffect(() => { prevCount.current = 0; isNearBottomRef.current = true; setShow
 const friends = useMemo(() => friendships.filter(f => f.status === 'accepted').map(f => people[f.requester_id === user?.id ? f.addressee_id : f.requester_id]).filter((p): p is Person => !!p), [friendships, people, user])
 const incoming = friendships.filter(f => f.status === 'pending' && f.addressee_id === user?.id)
 const convName = (c: Conv) => c.self ? 'أنت (رسائلي المحفوظة)' : c.title ?? label(c.peer)
-const convAvatar = (c: Conv) => c.self ? (user ? avatars[user.id] : '') : c.peer ? avatars[c.peer.id] : ''
+const convAvatar = (c: Conv) => c.self ? (user ? avatars[user.id] : '') : c.peer ? avatars[c.peer.id] : avatars['c:' + c.id]
 
 const selected = convs.find(c => c.id === selectedId)
 useEffect(() => { if (selectedId && vault.hidden.includes(selectedId) && !vault.unlocked) setSelectedId(null) }, [selectedId, vault.hidden, vault.unlocked])
@@ -480,7 +504,7 @@ async function createGroup() { if (!formValue.trim()) return; setBusy(true); con
 async function createCommunity(kind: string) { if (!formValue.trim()) return; setBusy(true); const r = await supabase.rpc('flux_create_community', { community_name: formValue, community_kind: kind, community_description: formExtra }); setBusy(false); if (r.error) { toast.error(r.error.message); return } toast.success(kind === 'channel' ? 'تم إنشاء القناة' : 'تم إنشاء المجتمع'); await loadData(); const c = await supabase.from('communities').select('conversation_id').eq('id', r.data).single(); if (c.data?.conversation_id) openConv(c.data.conversation_id); else setModal('') }
 
 async function joinCommunity(c: Community) {
-  if (c.joined && c.conversation_id && convs.some(x => x.id === c.conversation_id)) { openConv(c.conversation_id); return }
+  if (c.joined && c.conversation_id && convs.some(x => x.id === c.conversation_id)) { setTab('chats'); openConv(c.conversation_id); return }
   // joins (or repairs an old community that has no chat yet) and always returns the chat id
   const r = await supabase.rpc('flux_join_community', { comm: c.id })
   if (r.error) { toast.error(`تعذر فتح ${c.kind === 'channel' ? 'القناة' : 'المجتمع'}: ${r.error.message}`); return }
@@ -517,7 +541,7 @@ async function react(m: Msg, emoji: string) {
 }
 
 async function deleteForMe(m: Msg) { setActionFor(null); setMessages(ms => ms.filter(x => x.id !== m.id)); const r = await supabase.from('message_hidden').insert({ message_id: m.id }); if (r.error) toast.error('تعذر الحذف'); else toast.success('حُذفت الرسالة لديك فقط') }
-async function deleteForAll(m: Msg) { setActionFor(null); const r = await supabase.rpc('flux_delete_message', { mid: m.id }); if (r.error) toast.error(r.error.message); else { setMessages(ms => ms.map(x => x.id === m.id ? { ...x, deleted_at: new Date().toISOString(), body: 'تم حذف هذه الرسالة', attachment_path: null, kind: 'text' } : x)); toast.success('حُذفت الرسالة لدى الجميع') } }
+async function deleteForAll(m: Msg) { setActionFor(null); const r = m.sender_id !== user?.id && selected ? await sbx.rpc('flux_chat_manage', { conv: selected.id, act: 'delete_message', target: m.id, val: null }) : await supabase.rpc('flux_delete_message', { mid: m.id }); if (r.error) toast.error(r.error.message); else { setMessages(ms => ms.map(x => x.id === m.id ? { ...x, deleted_at: new Date().toISOString(), body: 'تم حذف هذه الرسالة', attachment_path: null, kind: 'text' } : x)); toast.success('حُذفت الرسالة لدى الجميع') } }
 async function signOut() { await supabase.auth.signOut(); await navigate({ to: '/auth' }) }
 function menuAction(v: string) { if (v === 'favorites') { setFilter('favorites'); setTab('chats') } else if (v === 'signout') void signOut(); else void navigate({ to: '/settings', search: { section: v === 'settings' ? undefined : v } }) }
 
@@ -783,7 +807,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
     {!selected && <Dock items={tabs.map(t => ({ id: t.id, label: tr('tab_' + t.id), icon: t.icon }))} active={tab} badge={{ chats: convs.reduce((n, c) => n + (prefs.muted.includes(c.id) || vault.hidden.includes(c.id) ? 0 : c.unread), 0) }} onChange={id => { setTab(id); setSelectedId(null) }} onAi={() => setShowAi(true)} />}
 
     {actionFor && <MessageMenu msg={actionFor} isMe={actionFor.sender_id === user.id} mineEmoji={reactions[actionFor.id]?.find(r => r.user_id === user.id)?.emoji} emojis={EMOJIS} canEdit={actionFor.sender_id === user.id && !actionFor.id.startsWith('temp-')}
-      onClose={() => setActionFor(null)} onReact={e => void react(actionFor, e)} onReply={() => { setReplyTo(actionFor); setActionFor(null) }} onCopy={() => void copyMsg(actionFor)} onEdit={() => startEdit(actionFor)} onDeleteMe={() => void deleteForMe(actionFor)} onDeleteAll={() => void deleteForAll(actionFor)} />}
+      canModerate={!!selected && selected.kind === 'group' && (selected.ownerId === user.id || adminConvs.has(selected.id))} onClose={() => setActionFor(null)} onReact={e => void react(actionFor, e)} onReply={() => { setReplyTo(actionFor); setActionFor(null) }} onCopy={() => void copyMsg(actionFor)} onEdit={() => startEdit(actionFor)} onDeleteMe={() => void deleteForMe(actionFor)} onDeleteAll={() => void deleteForAll(actionFor)} />}
 
     {rowMenu && <ChatRowMenu conv={rowMenu} name={convName(rowMenu)} selfId={user.id} people={people} pinned={prefs.pinned.includes(rowMenu.id)} muted={prefs.muted.includes(rowMenu.id)} archived={prefs.archived.includes(rowMenu.id)}
       onClose={() => setRowMenu(null)} onOpen={() => { const id = rowMenu.id; setRowMenu(null); void openConv(id) }}
@@ -802,9 +826,11 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
         setBusy(false); toast.success(tr('done')); await loadData()
         const c = await supabase.from('communities').select('conversation_id').eq('id', r.data).single(); if (c.data?.conversation_id) void openConv(c.data.conversation_id); else setModal('')
       })() }} />}
-    {modal === 'chatinfo' && selected && <ChatInfoModal conv={selected} name={convName(selected)} selfId={user.id} people={people} friends={friends} avatars={avatars} onClose={() => setModal('')} onFavorite={() => void toggleFavorite(selected)} onAdd={addMembers} onRemove={removeMember} />}
-    {viewer && <StatusViewer list={viewer.list} index={viewer.index} people={people} avatars={avatars} me={user.id} onClose={() => setViewer(null)} onViewed={id => setViewedIds(v => new Set(v).add(id))} />}
-    {composer && <StatusComposer me={user.id} initialFile={composer.file} onClose={() => setComposer(null)} onPosted={() => void loadData()} />}
+    {modal === 'chatinfo' && selected && (selected.kind === 'group'
+      ? <ChatManage conv={selected} selfId={user.id} people={people} friends={friends} avatars={avatars} photoPath={convPaths[selected.id]} onClose={() => setModal('')} onChanged={() => void loadData()} />
+      : <ChatInfoModal conv={selected} name={convName(selected)} selfId={user.id} people={people} friends={friends} avatars={avatars} onClose={() => setModal('')} onFavorite={() => void toggleFavorite(selected)} onAdd={addMembers} onRemove={removeMember} />)}
+    {viewer && <StatusViewer list={viewer.list} index={viewer.index} people={people} avatars={avatars} me={user.id} friends={friends} onChanged={() => void loadData()} onClose={() => setViewer(null)} onViewed={id => setViewedIds(v => new Set(v).add(id))} />}
+    {composer && <StatusComposer me={user.id} friends={friends} avatars={avatars} initialFile={composer.file} onClose={() => setComposer(null)} onPosted={() => void loadData()} />}
     {vaultOpen && <VaultModal vault={vault} pendingHide={pendingHide} chats={convs.map(c => ({ id: c.id, name: convName(c), lastBody: c.lastBody, avatar: convAvatar(c) }))}
       onWiped={() => void loadData()} onClose={() => { setVaultOpen(false); setPendingHide(null) }} onOpen={id => { setVaultOpen(false); setTab('chats'); setSelectedId(id) }} />}
     {profileFor && people[profileFor] && <ProfileMenu person={people[profileFor]!} avatar={avatars[profileFor]} isSelf={profileFor === user.id} onClose={() => setProfileFor(null)} onViewPhoto={setLightbox} onCall={k => startCall(profileFor, k)} onMessage={() => void startDirectWith(profileFor)} onRenamed={() => void loadData()} />}
