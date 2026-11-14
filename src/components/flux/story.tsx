@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { X, Eye, Volume2, VolumeX, Type, Image as ImageIcon, Send, Clock, Loader2 } from 'lucide-react'
+import { X, Eye, Volume2, VolumeX, Type, Image as ImageIcon, Send, Clock, Loader2, MoreVertical, Trash2, Pencil, Lock, Check, Heart } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { signedUrl, useSignedUrl, agoLabel, uploadMedia } from '@/lib/flux/media'
 import { Avatar } from './primitives'
 import { VideoTrimmer } from './trimmer'
+import { Sheet } from './overlays'
 
-export interface SStatus { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string; expires_at?: string | null; bg?: string | null }
+export interface SStatus { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string; expires_at?: string | null; bg?: string | null; audience_mode?: string | null; audience_ids?: string[] | null }
 interface SPerson { id: string; username: string; display_name: string | null }
 const pname = (p?: SPerson) => (p ? p.display_name || p.username : 'مستخدم')
 
@@ -17,12 +18,47 @@ export const STORY_BGS = [
 const IMG_MS = 5000
 const TEXT_MS = 6500
 
+export type AudMode = 'all' | 'friends' | 'except' | 'only'
+const AUD_LABEL: Record<AudMode, string> = { all: 'كل المستخدمين', friends: 'أصدقائي فقط', except: 'أصدقائي ماعدا…', only: 'ناس محددين فقط' }
+export const audLabel = (m: AudMode, n: number) => (m === 'except' || m === 'only') ? `${AUD_LABEL[m]} (${n})` : AUD_LABEL[m]
+const AUD_KEY = 'flux-story-audience'
+export function loadAudience(): { mode: AudMode; ids: string[] } {
+  try { const r = JSON.parse(localStorage.getItem(AUD_KEY) ?? 'null') as { mode: AudMode; ids: string[] } | null; if (r && r.mode in AUD_LABEL) return r } catch { /* ignore */ }
+  return { mode: 'all', ids: [] }
+}
+
+/** Who can see the story: everyone / friends / friends except some / only some. */
+export function AudienceSheet({ mode, ids, friends, avatars, onSave, onClose }: {
+  mode: AudMode; ids: string[]; friends: SPerson[]; avatars: Record<string, string>; onSave: (m: AudMode, ids: string[]) => void; onClose: () => void
+}) {
+  const [m, setM] = useState<AudMode>(mode)
+  const [sel, setSel] = useState<string[]>(ids)
+  const pick = m === 'except' || m === 'only'
+  const flip = (id: string) => setSel(x => x.includes(id) ? x.filter(y => y !== id) : [...x, id])
+  return <Sheet title="مين يشوف الحالة؟" onClose={onClose}>
+    <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {(Object.keys(AUD_LABEL) as AudMode[]).map(k => <button type="button" key={k} className="fx-chip" aria-pressed={m === k}
+        style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'flex-start', padding: '12px 14px', outline: m === k ? '2px solid currentColor' : undefined }}
+        onClick={() => setM(k)}>{m === k ? <Check size={16} /> : <span style={{ width: 16 }} />}<span>{AUD_LABEL[k]}</span></button>)}
+      {pick && <>
+        <p className="fx-vault-text">{m === 'except' ? 'اختار اللي مش عايزهم يشوفوا الحالة:' : 'اختار اللي هيشوفوا الحالة بس:'}</p>
+        {friends.length === 0 && <p className="fx-empty">لسه معندكش أصدقاء.</p>}
+        {friends.map(f => <button type="button" key={f.id} className="fx-row clickable" onClick={() => flip(f.id)} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Avatar name={pname(f)} src={avatars[f.id]} small /><span className="grow">{pname(f)}</span>{sel.includes(f.id) && <Check size={16} />}
+        </button>)}
+      </>}
+      <button type="button" className="fx-primary wide" disabled={pick && m === 'only' && sel.length === 0}
+        onClick={() => { onSave(m, pick ? sel : []); onClose() }}>حفظ</button>
+    </div>
+  </Sheet>
+}
+
 /* ------------------------------------------------------------------ */
 /* Viewer: real progress, hold-to-pause, tap prev/next, real view log  */
 /* ------------------------------------------------------------------ */
-export function StatusViewer({ list, index, people, avatars, me, onClose, onViewed }: {
+export function StatusViewer({ list, index, people, avatars, me, onClose, onViewed, onChanged, friends = [] }: {
   list: SStatus[]; index: number; people: Record<string, SPerson>; avatars: Record<string, string>; me: string
-  onClose: () => void; onViewed?: (id: string) => void
+  onClose: () => void; onViewed?: (id: string) => void; onChanged?: () => void; friends?: SPerson[]
 }) {
   const [i, setI] = useState(index)
   const [p, setP] = useState(0)
@@ -31,19 +67,24 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   const [panel, setPanel] = useState(false)
   const [muted, setMuted] = useState(false)
   const [buffering, setBuffering] = useState(false)
-  const [viewers, setViewers] = useState<{ viewer_id: string; viewed_at: string }[]>([])
+  const [viewers, setViewers] = useState<{ viewer_id: string; viewed_at: string; liked?: boolean }[]>([])
+  const [liked, setLiked] = useState(false)
   const [extra, setExtra] = useState<Record<string, SPerson>>({})
   const vid = useRef<HTMLVideoElement>(null)
   const elapsed = useRef(0)
   const iRef = useRef(i); iRef.current = i
   const seen = useRef(new Set<string>())
-  const ptr = useRef({ t: 0, x: 0, y: 0, hold: 0, fired: false })
+  const ptr = useRef({ t: 0, x: 0, y: 0, hold: 0, fired: false, menu: 0, menuFired: false })
+  const [menu, setMenu] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [editText, setEditText] = useState('')
+  const [aud, setAud] = useState(false)
 
   const s = list[i]
   const isVideo = s?.media_kind === 'video'
   const url = useSignedUrl('statuses', s?.media_path)
   const mine = !!s && s.user_id === me
-  const paused = holding || panel
+  const paused = holding || panel || menu || editing || aud
 
   const goNext = useCallback(() => { if (iRef.current < list.length - 1) setI(iRef.current + 1); else onClose() }, [list.length, onClose])
   const goPrev = useCallback(() => {
@@ -80,19 +121,35 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
     void supabase.from('status_views').insert({ status_id: s.id, viewer_id: me }).then(() => onViewed?.(s.id))
   }, [s?.id, mine, me]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // my like on someone else's story
+  useEffect(() => {
+    if (!s || mine || !me) { setLiked(false); return }
+    let alive = true
+    void supabase.from('status_views').select('liked' as never).eq('status_id', s.id).eq('viewer_id', me).maybeSingle().then(r => { if (alive) setLiked(!!(r.data as { liked?: boolean } | null)?.liked) })
+    return () => { alive = false }
+  }, [s?.id, mine, me]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function toggleLike() {
+    if (!s || mine) return
+    const next = !liked; setLiked(next)
+    const r = await supabase.from('status_views').update({ liked: next } as never).eq('status_id', s.id).eq('viewer_id', me)
+    if (r.error) { setLiked(!next); toast.error('تعذر الإعجاب') }
+  }
+
   // owner: live viewer list
   useEffect(() => {
     if (!s || !mine) { setViewers([]); return }
     let alive = true
     const load = async () => {
-      const r = await supabase.from('status_views').select('viewer_id,viewed_at').eq('status_id', s.id).order('viewed_at', { ascending: false })
+      let r = await supabase.from('status_views').select('viewer_id,viewed_at,liked' as never).eq('status_id', s.id).order('viewed_at', { ascending: false })
+      if (r.error) r = await supabase.from('status_views').select('viewer_id,viewed_at').eq('status_id', s.id).order('viewed_at', { ascending: false })
       if (!alive) return
-      const rows = (r.data ?? []) as { viewer_id: string; viewed_at: string }[]
+      const rows = (r.data ?? []) as unknown as { viewer_id: string; viewed_at: string; liked?: boolean }[]
       setViewers(rows)
       const missing = rows.map(x => x.viewer_id).filter(id => !people[id] && !extra[id])
       if (missing.length) { const pr = await supabase.from('profiles').select('id,username,display_name').in('id', missing); if (alive && pr.data) setExtra(e => ({ ...e, ...Object.fromEntries(pr.data.map(x => [x.id, x as SPerson])) })) }
     }
-    void load(); const t = window.setInterval(() => void load(), 6000)
+    void load(); const t = window.setInterval(() => void load(), 3000)
     return () => { alive = false; window.clearInterval(t) }
   }, [s?.id, mine]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -106,10 +163,16 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   const left = s.expires_at ? Math.max(0, Math.round((new Date(s.expires_at).getTime() - Date.now()) / 3600000)) : null
 
   const down = (e: React.PointerEvent) => {
-    ptr.current = { t: Date.now(), x: e.clientX, y: e.clientY, hold: window.setTimeout(() => { ptr.current.fired = true; setHolding(true) }, 220), fired: false }
+    ptr.current = {
+      t: Date.now(), x: e.clientX, y: e.clientY, fired: false, menuFired: false,
+      hold: window.setTimeout(() => { ptr.current.fired = true; setHolding(true) }, 220),
+      // long press (0.7s) on MY story opens delete / edit
+      menu: mine ? window.setTimeout(() => { ptr.current.menuFired = true; setHolding(false); setMenu(true) }, 700) : 0,
+    }
   }
   const up = (e: React.PointerEvent) => {
-    const c = ptr.current; window.clearTimeout(c.hold)
+    const c = ptr.current; window.clearTimeout(c.hold); window.clearTimeout(c.menu)
+    if (c.menuFired) return
     if (c.fired) { setHolding(false); return }
     const dy = e.clientY - c.y; const dx = Math.abs(e.clientX - c.x)
     if (dy > 110 && dx < 60) { onClose(); return }
@@ -117,7 +180,29 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
     if (e.clientX - r.left < r.width * 0.33) goPrev(); else goNext()
   }
-  const cancel = () => { window.clearTimeout(ptr.current.hold); if (ptr.current.fired) setHolding(false) }
+  const cancel = () => { window.clearTimeout(ptr.current.hold); window.clearTimeout(ptr.current.menu); if (ptr.current.fired) setHolding(false) }
+
+  async function removeStory() {
+    if (!s) return
+    const r = await supabase.from('statuses').delete().eq('id', s.id)
+    if (r.error) { toast.error('تعذر حذف الحالة'); return }
+    if (s.media_path) void supabase.storage.from('statuses').remove([s.media_path])
+    toast.success('تم حذف الحالة'); setMenu(false); onChanged?.(); onClose()
+  }
+  async function saveText() {
+    if (!s) return
+    const t = editText.trim()
+    if (!t) { toast.error('اكتب نص'); return }
+    const r = await supabase.from('statuses').update({ body: t.slice(0, s.media_path ? 300 : 700) }).eq('id', s.id)
+    if (r.error) { toast.error('تعذر التعديل'); return }
+    toast.success('تم التعديل'); setEditing(false); setMenu(false); onChanged?.(); onClose()
+  }
+  async function saveAudience(m: AudMode, ids: string[]) {
+    if (!s) return
+    const r = await supabase.from('statuses').update({ audience_mode: m, audience_ids: ids } as never).eq('id', s.id)
+    if (r.error) { toast.error('تعذر حفظ الخصوصية. اتأكد إنك شغّلت ملف SQL الجديد'); return }
+    toast.success('اتغيّرت الخصوصية'); setMenu(false); onChanged?.(); onClose()
+  }
 
   return <div className="fx-story" role="dialog" aria-label="حالة" dir="rtl">
     <div className="fx-story-stage">
@@ -125,6 +210,7 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
       <div className="fx-story-head">
         <Avatar name={pname(person)} src={avatars[s.user_id]} small />
         <div className="fx-story-who"><b>{mine ? 'حالتي' : pname(person)}</b><small>{agoLabel(s.created_at)}{left !== null && ` · تنتهي بعد ${left || 1} س`}</small></div>
+        {mine && <button type="button" aria-label="خيارات" onClick={() => setMenu(true)}><MoreVertical size={20} /></button>}
         {isVideo && <button type="button" aria-label="الصوت" onClick={() => { setMuted(m => !m) }}>{muted ? <VolumeX size={20} /> : <Volume2 size={20} />}</button>}
         <button type="button" aria-label="إغلاق" onClick={onClose}><X size={22} /></button>
       </div>
@@ -142,15 +228,32 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
         {holding && <span className="fx-story-paused">مُوقّف مؤقتاً</span>}
       </div>
 
-      {mine && <button type="button" className="fx-story-views" onClick={() => setPanel(true)}><Eye size={16} /> {viewers.length} مشاهدة</button>}
+      {mine && <button type="button" className="fx-story-views" onClick={() => setPanel(true)}><Eye size={16} /> {viewers.length} مشاهدة{viewers.some(v => v.liked) ? ` · ❤ ${viewers.filter(v => v.liked).length}` : ''}</button>}
+      {!mine && <button type="button" aria-label="إعجاب" onClick={() => void toggleLike()} style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)', insetInlineEnd: 16, zIndex: 5, width: 48, height: 48, borderRadius: '50%', border: 0, background: 'rgba(0,0,0,.45)', color: liked ? '#ff3b5c' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><Heart size={26} fill={liked ? '#ff3b5c' : 'none'} /></button>}
       {panel && <div className="fx-story-panel" onClick={() => setPanel(false)}>
         <div onClick={e => e.stopPropagation()}>
           <header><b><Eye size={15} /> المشاهدات ({viewers.length})</b><button type="button" aria-label="إغلاق" onClick={() => setPanel(false)}><X size={18} /></button></header>
           {viewers.length === 0 && <p className="fx-empty">لسه محدش شاف الحالة دي.</p>}
           {viewers.map(v => { const pp = people[v.viewer_id] ?? extra[v.viewer_id]; return <div className="fx-row" key={v.viewer_id}>
-            <Avatar name={pname(pp)} src={avatars[v.viewer_id]} small /><span className="grow"><span>{pname(pp)}</span><small>{agoLabel(v.viewed_at)}</small></span></div> })}
+            <Avatar name={pname(pp)} src={avatars[v.viewer_id]} small /><span className="grow"><span>{pname(pp)}</span><small>{agoLabel(v.viewed_at)}</small></span>{v.liked && <Heart size={18} fill="#ff3b5c" color="#ff3b5c" />}</div> })}
         </div>
       </div>}
+      {menu && !editing && !aud && <div className="fx-story-panel" onClick={() => setMenu(false)}>
+        <div onClick={e => e.stopPropagation()} dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <header><b>خيارات الحالة</b><button type="button" aria-label="إغلاق" onClick={() => setMenu(false)}><X size={18} /></button></header>
+          <button type="button" className="fx-row clickable" onClick={() => { setEditText(s.body === '📷' || s.body === '🎬' ? '' : s.body); setEditing(true) }}><Pencil size={17} /><span className="grow">تعديل النص</span></button>
+          <button type="button" className="fx-row clickable" onClick={() => setAud(true)}><Lock size={17} /><span className="grow">مين يشوفها ({audLabel((s.audience_mode ?? 'all') as AudMode, (s.audience_ids ?? []).length)})</span></button>
+          <button type="button" className="fx-row clickable" style={{ color: '#e5484d' }} onClick={() => void removeStory()}><Trash2 size={17} /><span className="grow">حذف الحالة</span></button>
+        </div>
+      </div>}
+      {editing && <div className="fx-story-panel" onClick={() => setEditing(false)}>
+        <div onClick={e => e.stopPropagation()} dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <header><b>تعديل النص</b><button type="button" aria-label="إغلاق" onClick={() => setEditing(false)}><X size={18} /></button></header>
+          <div className="fx-pw"><input autoFocus maxLength={s.media_path ? 300 : 700} value={editText} onChange={e => setEditText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void saveText() }} /></div>
+          <button type="button" className="fx-primary wide" onClick={() => void saveText()}>حفظ</button>
+        </div>
+      </div>}
+      {aud && <AudienceSheet mode={(s.audience_mode ?? 'all') as AudMode} ids={s.audience_ids ?? []} friends={friends} avatars={avatars} onSave={(m, ids) => void saveAudience(m, ids)} onClose={() => setAud(false)} />}
     </div>
   </div>
 }
@@ -158,13 +261,17 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
 /* ------------------------------------------------------------------ */
 /* Composer: text story (coloured) or photo/video with caption         */
 /* ------------------------------------------------------------------ */
-export function StatusComposer({ me, initialFile, onClose, onPosted }: { me: string; initialFile?: File | null; onClose: () => void; onPosted: () => void }) {
+export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [], avatars = {} }: { me: string; initialFile?: File | null; onClose: () => void; onPosted: () => void; friends?: SPerson[]; avatars?: Record<string, string> }) {
   const [file, setFile] = useState<File | null>(initialFile ?? null)
   const [preview, setPreview] = useState('')
   const [text, setText] = useState('')
   const [bg, setBg] = useState(0)
   const [busy, setBusy] = useState(false)
   const pick = useRef<HTMLInputElement>(null)
+  const pv = useRef<HTMLVideoElement>(null)
+  const range = useRef({ a: 0, b: 0 })
+  const [aud, setAud] = useState(loadAudience)
+  const [audOpen, setAudOpen] = useState(false)
   const kind: 'image' | 'video' | null = file ? (file.type.startsWith('video/') ? 'video' : 'image') : null
 
   useEffect(() => {
@@ -198,8 +305,10 @@ export function StatusComposer({ me, initialFile, onClose, onPosted }: { me: str
         media_path = up.path; media_kind = kind
       }
       const body = text.trim() || (media_kind === 'video' ? '🎬' : media_kind === 'image' ? '📷' : '')
-      const r = await supabase.from('statuses').insert({ user_id: me, body, media_path, media_kind, bg: file ? null : String(bg) } as never)
+      const extra = aud.mode === 'all' ? {} : { audience_mode: aud.mode, audience_ids: aud.ids }
+      const r = await supabase.from('statuses').insert({ user_id: me, body, media_path, media_kind, bg: file ? null : String(bg), ...extra } as never)
       if (r.error) { toast.error(r.error.message); setBusy(false); return }
+      try { localStorage.setItem(AUD_KEY, JSON.stringify(aud)) } catch { /* ignore */ }
       toast.success('تم نشر حالتك — هتختفي بعد 24 ساعة'); onPosted(); onClose()
     } catch (e) { toast.error(e instanceof Error ? e.message : 'حصل خطأ'); setBusy(false) }
   }
@@ -210,21 +319,24 @@ export function StatusComposer({ me, initialFile, onClose, onPosted }: { me: str
       <b>حالة جديدة</b>
       <span className="fx-compose-ttl"><Clock size={13} /> 24 ساعة</span>
     </header>
+    {file && kind === 'video' && preview && <VideoTrimmer key={`${file.name}-${file.size}`} file={file} src={preview} onTrimmed={setFile}
+      onSeek={t => { if (pv.current) pv.current.currentTime = t }} onRange={(a, b) => { range.current = { a, b } }} />}
     <div className="fx-compose-stage" style={!file ? { background: STORY_BGS[bg] ?? STORY_BGS[0]! } : undefined}>
       {file && kind === 'image' && preview && <img src={preview} alt="" />}
-      {file && kind === 'video' && preview && <video src={preview} controls playsInline />}
+      {file && kind === 'video' && preview && <video ref={pv} src={preview} controls playsInline onTimeUpdate={e => { const v = e.currentTarget; const r = range.current; if (r.b > 0 && v.currentTime >= r.b) v.currentTime = r.a }} />}
       {!file && <textarea autoFocus maxLength={700} value={text} onChange={e => setText(e.target.value)} placeholder="اكتب حالتك…" />}
     </div>
-    {file && kind === 'video' && preview && <VideoTrimmer key={`${file.name}-${file.size}`} file={file} src={preview} onTrimmed={setFile} />}
     {file && <input className="fx-compose-caption" maxLength={300} value={text} onChange={e => setText(e.target.value)} placeholder="أضف تعليقاً (اختياري)…" />}
     <footer>
       {!file && <div className="fx-compose-bgs">{STORY_BGS.map((g, k) => <button type="button" key={k} aria-label={`خلفية ${k + 1}`} className={bg === k ? 'on' : ''} style={{ background: g }} onClick={() => setBg(k)} />)}</div>}
       <div className="fx-compose-tools">
         <button type="button" className="fx-chip" onClick={() => pick.current?.click()}><ImageIcon size={15} /> {file ? 'غيّر' : 'صورة / فيديو'}</button>
         {file && <button type="button" className="fx-chip" onClick={() => setFile(null)}><Type size={15} /> نص</button>}
+        <button type="button" className="fx-chip" onClick={() => setAudOpen(true)}><Lock size={15} /> {audLabel(aud.mode, aud.ids.length)}</button>
         <button type="button" className="fx-primary" disabled={busy || (!file && !text.trim())} onClick={() => void post()}>{busy ? <Loader2 size={16} className="spin" /> : <Send size={16} />} نشر</button>
       </div>
     </footer>
+    {audOpen && <AudienceSheet mode={aud.mode} ids={aud.ids} friends={friends} avatars={avatars} onSave={(m, ids) => setAud({ mode: m, ids })} onClose={() => setAudOpen(false)} />}
     <input ref={pick} hidden type="file" accept="image/*,video/*" onChange={e => { choose(e.target.files?.[0]); e.target.value = '' }} />
   </div>
 }
