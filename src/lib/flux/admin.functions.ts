@@ -11,19 +11,24 @@ export const adminData = createServerFn({method:'GET'}).middleware([requireSupab
  if(!roles.data?.length || context.claims.aal!=='aal2') throw new Error('Not found')
  const role=topRole(roles.data); if(!role) throw new Error("Not found")
  const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
- const users=canAdmin(role,'users')?await supabaseAdmin.from('profiles').select('*'):null
+ const usersRaw=canAdmin(role,'users')?await supabaseAdmin.from('profiles').select('*'):null
+ const emailMap:Record<string,string>={}
+ if(usersRaw){const lu=await supabaseAdmin.auth.admin.listUsers({page:1,perPage:1000});(lu.data?.users??[]).forEach(u=>{emailMap[u.id]=u.email??''})}
+ const users=usersRaw?{data:(usersRaw.data??[]).map(u=>({...u,email:emailMap[u.id]??''}))}:null
+ const aiRaw=canAdmin(role,'ai')?await (supabaseAdmin as unknown as {from:(t:string)=>{select:(c:string)=>{order:(c:string,o:{ascending:boolean})=>{limit:(n:number)=>PromiseLike<{data:unknown[]|null}>}}}}).from('ai_usage').select('*').order('created_at',{ascending:false}).limit(200):null
+ const aiLogs=(aiRaw?.data??[]) as {id:string;user_id:string|null;mode:string;question:string|null;answer:string|null;status:string;error:string|null;created_at:string}[]
   const reportsRaw=canAdmin(role,'reports')?await context.supabase.from('reports').select('*').order('created_at',{ascending:false}):null
     const reports=reportsRaw?{data:await Promise.all((reportsRaw.data??[]).map(async r=>({...r,snapshot:Array.isArray(r.snapshot)?await Promise.all((r.snapshot as Record<string,string|null>[]).map(async (m):Promise<Record<string,string|null>>=>{const p=typeof m?.['attachment_path']==='string'?m['attachment_path'] as string:null;if(!p)return m;const {data:validMsg}=await supabaseAdmin.from('messages').select('id').eq('attachment_path',p).or(`sender_id.eq.${r.reported_id},sender_id.eq.${r.reporter_id}`).limit(1).maybeSingle();if(!validMsg)return {...m,url:null};const s=await supabaseAdmin.storage.from('attachments').createSignedUrl(p,3600);return {...m,url:s.data?.signedUrl??null}})):[] as Record<string,string|null>[]})))}:null
  const communities=canAdmin(role,'communities')?await supabaseAdmin.from('communities').select('*'):null
  const logs=canAdmin(role,'audit')?await context.supabase.from('audit_log').select('*').order('created_at',{ascending:false}).limit(100):null
  const team=canAdmin(role,'team')?await supabaseAdmin.from('user_roles').select('*'):null
- const counts=canAdmin(role,'overview')?await Promise.all(['profiles','messages','reports'].map(table=>supabaseAdmin.from(table as 'profiles').select('id',{count:'exact',head:true}))):[]
+ const counts=canAdmin(role,'overview')?await Promise.all([supabaseAdmin.from('profiles').select('id',{count:'exact',head:true}),supabaseAdmin.from('messages').select('id',{count:'exact',head:true}).is('deleted_at',null),supabaseAdmin.from('reports').select('id',{count:'exact',head:true})]):[]
  const since=new Date(Date.now()-14*864e5).toISOString()
  const msgs=canAdmin(role,'analytics')?await supabaseAdmin.from('messages').select('created_at,kind').gte('created_at',since).limit(20000):null
  const dayMap:Record<string,number>={};const kindMap:Record<string,number>={}
  ;(msgs?.data??[]).forEach(m=>{const d=String(m.created_at).slice(0,10);dayMap[d]=(dayMap[d]??0)+1;kindMap[m.kind]=(kindMap[m.kind]??0)+1})
  const messageDays=Object.entries(dayMap).map(([day,count])=>({day,count}));const kinds=Object.entries(kindMap).map(([kind,count])=>({kind,count}))
- return {role,messageDays,kinds,users:users?.data??[],reports:reports?.data??[],communities:communities?.data??[],logs:logs?.data??[],team:team?.data??[],counts:counts.map(c=>c.count??0)}
+ return {role,messageDays,kinds,aiLogs,users:users?.data??[],reports:reports?.data??[],communities:communities?.data??[],logs:logs?.data??[],team:team?.data??[],counts:counts.map(c=>c.count??0)}
 })
 
 export const adminAction=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({action:z.enum(['ban','freeze','unban','restrict','dismiss','suspend','remove','broadcast']),id:z.string().uuid().optional(),body:z.string().trim().max(2000).optional()}).parse(data)).handler(async({context,data})=>{
