@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Headset, Bell, X } from 'lucide-react'
+import { Headset, Bell, X, Paperclip, Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { Button } from '@/components/ui/button'
@@ -83,39 +83,51 @@ export function AdminSupport() {
   </section>
 }
 
-/** Admin panel > إشعارات عامة: send a message from the verified FLUX account to everyone or chosen users. */
+/** Admin panel > إشعارات عامة: send a message (text + image / video / file) from the verified FLUX account to everyone or chosen users. */
 export function AdminBroadcast() {
   const [text, setText] = useState(''); const [mode, setMode] = useState<'all' | 'pick'>('all')
-  const [q, setQ] = useState(''); const [found, setFound] = useState<Person[]>([]); const [picked, setPicked] = useState<Person[]>([])
-  const [busy, setBusy] = useState(false)
-  const [hist, setHist] = useState<{ id: string; body: string; audience: string[] | null; created_at: string }[]>([])
+  const [users, setUsers] = useState<Person[]>([]); const [q, setQ] = useState(''); const [picked, setPicked] = useState<string[]>([])
+  const [file, setFile] = useState<File | null>(null); const [busy, setBusy] = useState(false)
+  const pickRef = useRef<HTMLInputElement>(null)
+  const [hist, setHist] = useState<{ id: string; body: string; audience: string[] | null; created_at: string; media_kind?: string | null }[]>([])
 
   const loadHist = useCallback(async () => {
-    const r = await db.from('broadcasts').select('id,body,audience,created_at').order('created_at', { ascending: false }).limit(15)
+    let r = await db.from('broadcasts').select('id,body,audience,created_at,media_kind').order('created_at', { ascending: false }).limit(15)
+    if (r.error) r = await db.from('broadcasts').select('id,body,audience,created_at').order('created_at', { ascending: false }).limit(15)
     setHist(r.data ?? [])
   }, [])
   useEffect(() => { void loadHist() }, [loadHist])
-
   useEffect(() => {
-    const s = q.replace(/[,()%*]/g, '').trim()
-    if (mode !== 'pick' || s.length < 2) { setFound([]); return }
-    const t = window.setTimeout(() => {
-      void db.from('profiles').select('id,username,display_name').or(`username.ilike.%${s}%,display_name.ilike.%${s}%`).limit(8)
-        .then((r: { data: Person[] | null }) => setFound(r.data ?? []))
-    }, 300)
-    return () => window.clearTimeout(t)
-  }, [q, mode])
+    if (mode !== 'pick' || users.length) return
+    void db.from('profiles').select('id,username,display_name').order('display_name', { ascending: true }).limit(1000)
+      .then((r: { data: Person[] | null }) => setUsers(r.data ?? []))
+  }, [mode, users.length])
+
+  const shown = users.filter(u => { const s = q.trim().toLowerCase(); return !s || (u.display_name ?? '').toLowerCase().includes(s) || u.username.toLowerCase().includes(s) })
+  const flip = (id: string) => setPicked(x => x.includes(id) ? x.filter(y => y !== id) : [...x, id])
 
   async function send() {
     const body = text.trim()
-    if (!body || busy) return
+    if ((!body && !file) || busy) return
     if (mode === 'pick' && !picked.length) { toast.error('اختار شخص واحد على الأقل'); return }
+    if (file && file.size > 50 * 1024 * 1024) { toast.error('الملف أكبر من 50 ميغابايت'); return }
     setBusy(true)
-    const r = await db.rpc('flux_admin_broadcast', { body_text: body, audience_ids: mode === 'all' ? null : picked.map(p => p.id) })
-    setBusy(false)
-    if (r.error) { toast.error(r.error.message || 'تعذر الإرسال'); return }
-    toast.success(mode === 'all' ? 'اتبعتت لكل المستخدمين' : `اتبعتت لـ ${picked.length}`)
-    setText(''); setPicked([]); setQ(''); void loadHist()
+    try {
+      let m_path: string | null = null; let m_kind: string | null = null; let m_name: string | null = null
+      if (file) {
+        const uid = (await supabase.auth.getUser()).data.user?.id ?? 'admin'
+        const safe = file.name.replace(/[^\w.\-]+/g, '_').slice(-60)
+        const path = `${uid}/${crypto.randomUUID()}-${safe}`
+        const up = await supabase.storage.from('announcements').upload(path, file, { contentType: file.type || undefined })
+        if (up.error) { toast.error(`فشل رفع الملف: ${up.error.message}`); return }
+        m_path = path; m_name = file.name
+        m_kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'file'
+      }
+      const r = await db.rpc('flux_admin_broadcast', { body_text: body, audience_ids: mode === 'all' ? null : picked, m_path, m_kind, m_name })
+      if (r.error) { toast.error(r.error.message || 'تعذر الإرسال'); return }
+      toast.success(mode === 'all' ? 'اتبعتت لكل المستخدمين' : `اتبعتت لـ ${picked.length}`)
+      setText(''); setPicked([]); setQ(''); setFile(null); void loadHist()
+    } finally { setBusy(false) }
   }
 
   return <div dir="rtl">
@@ -124,23 +136,36 @@ export function AdminBroadcast() {
       <p className="subtle">بتوصل كشات «FLUX» للقراءة فقط، من غير ما المستلم يقدر يرد.</p>
       <label className="field">نص الرسالة<textarea value={text} maxLength={2000} onChange={e => setText(e.target.value)} placeholder="اكتب الرسالة…" /></label>
       <div className="filter-bar">
+        <Button type="button" variant="outline" onClick={() => pickRef.current?.click()}><Paperclip size={15} /> {file ? 'تغيير الملف' : 'إرفاق صورة أو فيديو أو ملف'}</Button>
+        {file && <span className="pill">{file.name} <button type="button" aria-label="إزالة" onClick={() => setFile(null)}><X size={12} /></button></span>}
+      </div>
+      <input ref={pickRef} hidden type="file" accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip" onChange={e => { setFile(e.target.files?.[0] ?? null); e.target.value = '' }} />
+      <div className="filter-bar">
         <Button type="button" variant="ghost" className={mode === 'all' ? 'selected' : ''} onClick={() => setMode('all')}>كل المستخدمين</Button>
         <Button type="button" variant="ghost" className={mode === 'pick' ? 'selected' : ''} onClick={() => setMode('pick')}>أشخاص محددين</Button>
       </div>
       {mode === 'pick' && <>
-        <div className="search-field"><input placeholder="ابحث بالاسم أو @username" value={q} onChange={e => setQ(e.target.value)} /></div>
-        {found.filter(f => !picked.some(p => p.id === f.id)).map(f => <Button type="button" key={f.id} variant="outline" size="sm" onClick={() => { setPicked(p => [...p, f]); setQ('') }}>+ {label(f)}</Button>)}
-        {picked.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {picked.map(p => <span className="pill" key={p.id}>{label(p)} <button type="button" aria-label="إزالة" onClick={() => setPicked(x => x.filter(y => y.id !== p.id))}><X size={12} /></button></span>)}
-        </div>}
+        <div className="search-field"><input placeholder="ابحث في المستخدمين" value={q} onChange={e => setQ(e.target.value)} /></div>
+        <div className="filter-bar">
+          <Button type="button" variant="outline" size="sm" onClick={() => setPicked(p => [...new Set([...p, ...shown.map(u => u.id)])])}>تحديد الكل ({shown.length})</Button>
+          <Button type="button" variant="outline" size="sm" onClick={() => setPicked([])}>إلغاء التحديد</Button>
+          <span className="subtle">المحدد: {picked.length}</span>
+        </div>
+        <div style={{ maxHeight: 280, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {shown.map(u => <button type="button" key={u.id} className="admin-content-row" onClick={() => flip(u.id)} style={{ textAlign: 'start', cursor: 'pointer' }}>
+            <span style={{ width: 22 }}>{picked.includes(u.id) ? <Check size={18} /> : null}</span>
+            <div><b>{label(u)}</b></div>
+          </button>)}
+          {!shown.length && <p className="subtle">لا يوجد مستخدمين.</p>}
+        </div>
       </>}
-      <Button disabled={busy || !text.trim() || (mode === 'pick' && !picked.length)} onClick={() => void send()}>
-        {mode === 'all' ? 'إرسال لكل المستخدمين' : `إرسال لـ ${picked.length} شخص`}
+      <Button disabled={busy || (!text.trim() && !file) || (mode === 'pick' && !picked.length)} onClick={() => void send()}>
+        {busy ? 'جاري الإرسال…' : mode === 'all' ? 'إرسال لكل المستخدمين' : `إرسال لـ ${picked.length} شخص`}
       </Button>
     </div>
     <h3>آخر الرسائل المرسلة</h3>
     {hist.map(h => <div className="admin-content-row" key={h.id}>
-      <Bell /><div><b>{h.body.slice(0, 80)}</b><p className="subtle">{h.audience && h.audience.length ? `${h.audience.length} شخص` : 'الكل'} · {when(h.created_at)}</p></div>
+      <Bell /><div><b>{h.body ? h.body.slice(0, 80) : (h.media_kind === 'image' ? '📷 صورة' : h.media_kind === 'video' ? '🎬 فيديو' : '📎 ملف')}</b><p className="subtle">{h.audience && h.audience.length ? `${h.audience.length} شخص` : 'الكل'} · {when(h.created_at)}</p></div>
     </div>)}
   </div>
 }
