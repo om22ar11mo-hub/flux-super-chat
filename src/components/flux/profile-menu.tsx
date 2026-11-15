@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Phone, Video, MessageCircle, Image as ImageIcon, Pencil, Info } from 'lucide-react'
+import { Phone, Video, MessageCircle, Image as ImageIcon, Pencil, Info, Flag } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { Avatar } from './primitives'
 import { Sheet } from './overlays'
+import { ReportSheet } from './report-sheet'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any
@@ -20,6 +21,7 @@ export function ProfileMenu({ person, avatar, isSelf, onClose, onViewPhoto, onCa
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(person.display_name || person.username)
   const [busy, setBusy] = useState(false)
+  const [reporting, setReporting] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -59,6 +61,8 @@ export function ProfileMenu({ person, avatar, isSelf, onClose, onViewPhoto, onCa
         <p>{bio ? bio : 'مفيش نبذة.'}</p>
       </div>}
       {!isSelf && btn(<Pencil size={18} />, 'تغيير الاسم عندي', () => setEditing(e => !e))}
+      {!isSelf && btn(<Flag size={18} />, 'إبلاغ عن المستخدم', () => setReporting(true))}
+      {reporting && <ReportSheet type="user" id={person.id} label={person.display_name || person.username} onClose={() => setReporting(false)} />}
       {editing && <>
         <div className="fx-pw"><input value={name} maxLength={60} onChange={e => setName(e.target.value)} placeholder="الاسم اللي عايزه" onKeyDown={e => { if (e.key === 'Enter') void saveName() }} /></div>
         <button type="button" className="fx-primary wide" disabled={busy || !name.trim()} onClick={() => void saveName()}>حفظ الاسم</button>
