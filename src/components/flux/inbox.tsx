@@ -5,12 +5,13 @@ import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Sheet } from './overlays'
+import { useSignedUrl } from '@/lib/flux/media'
 
 // support_* tables and broadcasts.audience are not in the generated types
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any
 
-type Bc = { id: string; body: string; created_at: string }
+type Bc = { id: string; body: string; created_at: string; media_path?: string | null; media_kind?: string | null; media_name?: string | null }
 export type SMsg = { id: string; thread_id: string; sender_id: string; from_admin: boolean; body: string; created_at: string }
 
 const seenKey = (uid: string, k: string) => `flux-inbox-${k}:${uid}`
@@ -37,7 +38,8 @@ function useInbox(uid: string) {
   useEffect(() => {
     let alive = true
     void (async () => {
-      const b = await db.from('broadcasts').select('id,body,created_at').or(`audience.is.null,audience.cs.{${uid}}`).order('created_at', { ascending: false }).limit(50)
+      let b = await db.from('broadcasts').select('id,body,created_at,media_path,media_kind,media_name').or(`audience.is.null,audience.cs.{${uid}}`).order('created_at', { ascending: false }).limit(50)
+      if (b.error) b = await db.from('broadcasts').select('id,body,created_at').or(`audience.is.null,audience.cs.{${uid}}`).order('created_at', { ascending: false }).limit(50)
       const t = await db.from('support_threads').select('id').eq('user_id', uid).maybeSingle()
       let sm: SMsg[] = []
       if (t.data?.id) {
@@ -98,6 +100,15 @@ export function InboxRows({ uid }: { uid: string }) {
   </>
 }
 
+/** Image / video / file attached to an announcement. */
+function BcMedia({ path, kind, name }: { path: string; kind: string; name: string }) {
+  const url = useSignedUrl('announcements', path)
+  if (!url) return <small style={{ display: 'block', opacity: .6 }}>جاري التحميل…</small>
+  if (kind === 'image') return <img src={url} alt={name} style={{ maxWidth: '100%', borderRadius: 10, display: 'block', marginBottom: 6 }} />
+  if (kind === 'video') return <video src={url} controls playsInline style={{ maxWidth: '100%', borderRadius: 10, display: 'block', marginBottom: 6 }} />
+  return <a href={url} target="_blank" rel="noopener noreferrer" style={{ display: 'block', marginBottom: 6, color: 'inherit', textDecoration: 'underline' }}>📎 {name}</a>
+}
+
 /** Read-only official messages from FLUX (no reply box). */
 function FluxSheet({ items, onClose }: { items: Bc[]; onClose: () => void }) {
   const end = useRef<HTMLDivElement>(null)
@@ -106,6 +117,7 @@ function FluxSheet({ items, onClose }: { items: Bc[]; onClose: () => void }) {
     <p className="fx-vault-text" dir="rtl">رسائل رسمية من فريق FLUX. للقراءة فقط.</p>
     <div style={listStyle} dir="rtl">
       {items.map(b => <div key={b.id} style={bubbleStyle(false)}>
+        {b.media_path && <BcMedia path={b.media_path} kind={b.media_kind ?? 'file'} name={b.media_name ?? 'ملف'} />}
         {b.body}
         <div style={{ fontSize: 11, opacity: .6, marginTop: 4 }}>{dayLabel(b.created_at)} · {timeLabel(b.created_at)}</div>
       </div>)}
