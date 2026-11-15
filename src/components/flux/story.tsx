@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { X, Eye, Volume2, VolumeX, Type, Image as ImageIcon, Send, Clock, Loader2, MoreVertical, Trash2, Pencil, Lock, Check, Heart } from 'lucide-react'
+import { X, Eye, Volume2, VolumeX, Type, Image as ImageIcon, Send, Clock, Loader2, MoreVertical, Trash2, Pencil, Lock, Check, Heart, Flag } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { signedUrl, useSignedUrl, agoLabel, uploadMedia } from '@/lib/flux/media'
@@ -56,9 +56,10 @@ export function AudienceSheet({ mode, ids, friends, avatars, onSave, onClose }: 
 /* ------------------------------------------------------------------ */
 /* Viewer: real progress, hold-to-pause, tap prev/next, real view log  */
 /* ------------------------------------------------------------------ */
-export function StatusViewer({ list, index, people, avatars, me, onClose, onViewed, onChanged, friends = [] }: {
+export function StatusViewer({ list, index, people, avatars, me, onClose, onViewed, onChanged, friends = [], onReply, onReport }: {
   list: SStatus[]; index: number; people: Record<string, SPerson>; avatars: Record<string, string>; me: string
   onClose: () => void; onViewed?: (id: string) => void; onChanged?: () => void; friends?: SPerson[]
+  onReply?: (s: SStatus, text: string) => Promise<boolean>; onReport?: (s: SStatus) => void
 }) {
   const [i, setI] = useState(index)
   const [p, setP] = useState(0)
@@ -79,12 +80,15 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState('')
   const [aud, setAud] = useState(false)
+  const [replyText, setReplyText] = useState('')
+  const [replyFocus, setReplyFocus] = useState(false)
+  const [sending, setSending] = useState(false)
 
   const s = list[i]
   const isVideo = s?.media_kind === 'video'
   const url = useSignedUrl('statuses', s?.media_path)
   const mine = !!s && s.user_id === me
-  const paused = holding || panel || menu || editing || aud
+  const paused = holding || panel || menu || editing || aud || replyFocus
 
   const goNext = useCallback(() => { if (iRef.current < list.length - 1) setI(iRef.current + 1); else onClose() }, [list.length, onClose])
   const goPrev = useCallback(() => {
@@ -128,6 +132,16 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
     void supabase.from('status_views').select('liked' as never).eq('status_id', s.id).eq('viewer_id', me).maybeSingle().then(r => { if (alive) setLiked(!!(r.data as { liked?: boolean } | null)?.liked) })
     return () => { alive = false }
   }, [s?.id, mine, me]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function sendReply() {
+    if (!s || mine || !onReply) return
+    const t = replyText.trim()
+    if (!t || sending) return
+    setSending(true)
+    const ok = await onReply(s, t)
+    setSending(false)
+    if (ok) { setReplyText(''); setReplyFocus(false); toast.success('اتبعت ردك') } else toast.error('تعذر إرسال الرد')
+  }
 
   async function toggleLike() {
     if (!s || mine) return
@@ -210,6 +224,7 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
       <div className="fx-story-head">
         <Avatar name={pname(person)} src={avatars[s.user_id]} small />
         <div className="fx-story-who"><b>{mine ? 'حالتي' : pname(person)}</b><small>{agoLabel(s.created_at)}{left !== null && ` · تنتهي بعد ${left || 1} س`}</small></div>
+        {!mine && onReport && <button type="button" aria-label="إبلاغ" onClick={() => { onReport(s); onClose() }}><Flag size={19} /></button>}
         {mine && <button type="button" aria-label="خيارات" onClick={() => setMenu(true)}><MoreVertical size={20} /></button>}
         {isVideo && <button type="button" aria-label="الصوت" onClick={() => { setMuted(m => !m) }}>{muted ? <VolumeX size={20} /> : <Volume2 size={20} />}</button>}
         <button type="button" aria-label="إغلاق" onClick={onClose}><X size={22} /></button>
@@ -229,6 +244,12 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
       </div>
 
       {mine && <button type="button" className="fx-story-views" onClick={() => setPanel(true)}><Eye size={16} /> {viewers.length} مشاهدة{viewers.some(v => v.liked) ? ` · ❤ ${viewers.filter(v => v.liked).length}` : ''}</button>}
+      {!mine && onReply && <div dir="rtl" style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)', insetInlineStart: 16, insetInlineEnd: 76, zIndex: 5, height: 48, borderRadius: 24, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'center', padding: '0 6px 0 14px', gap: 6 }}>
+        <input value={replyText} maxLength={500} placeholder="اكتب رد…" onFocus={() => setReplyFocus(true)} onBlur={() => { if (!replyText.trim()) setReplyFocus(false) }}
+          onChange={e => setReplyText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void sendReply() }}
+          style={{ flex: 1, minWidth: 0, background: 'transparent', border: 0, outline: 'none', color: '#fff', fontSize: 15 }} />
+        {replyText.trim() && <button type="button" aria-label="إرسال" disabled={sending} onClick={() => void sendReply()} style={{ background: 'none', border: 0, color: '#fff', cursor: 'pointer', display: 'flex' }}><Send size={20} /></button>}
+      </div>}
       {!mine && <button type="button" aria-label="إعجاب" onClick={() => void toggleLike()} style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)', insetInlineEnd: 16, zIndex: 5, width: 48, height: 48, borderRadius: '50%', border: 0, background: 'rgba(0,0,0,.45)', color: liked ? '#ff3b5c' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><Heart size={26} fill={liked ? '#ff3b5c' : 'none'} /></button>}
       {panel && <div className="fx-story-panel" onClick={() => setPanel(false)}>
         <div onClick={e => e.stopPropagation()}>
@@ -292,25 +313,31 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
     if (busy) return
     if (!file && !text.trim()) return
     setBusy(true)
-    try {
-      let media_path: string | null = null; let media_kind: 'image' | 'video' | null = null
-      if (file && kind) {
-        if (kind === 'video') {
-          const dur = await new Promise<number>(res => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => res(v.duration); v.onerror = () => res(0); v.src = preview })
-          if (dur > 121) { toast.error('الفيديو أطول من دقيقتين — قصّه الأول'); setBusy(false); return }
-          if (file.size > 50 * 1024 * 1024) { toast.error('الحجم أكبر من 50 ميغابايت — اضغط «قص / ضغط» الأول'); setBusy(false); return }
+    // quick checks first, while the composer is still open
+    if (file && kind === 'video') {
+      const dur = await new Promise<number>(res => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => res(v.duration); v.onerror = () => res(0); v.src = preview })
+      if (dur > 121) { toast.error('الفيديو أطول من دقيقتين — قصّه الأول'); setBusy(false); return }
+      if (file.size > 50 * 1024 * 1024) { toast.error('الحجم أكبر من 50 ميغابايت — اضغط «قص / ضغط» الأول'); setBusy(false); return }
+    }
+    const job = { file, kind, body: text.trim(), bgv: String(bg), aud }
+    try { localStorage.setItem(AUD_KEY, JSON.stringify(aud)) } catch { /* ignore */ }
+    const tid = toast.loading('جاري رفع حالتك… تقدر تكمل استخدام التطبيق عادي')
+    onClose() // the composer closes now; the upload keeps running in the background
+    void (async () => {
+      try {
+        let media_path: string | null = null; let media_kind: 'image' | 'video' | null = null
+        if (job.file && job.kind) {
+          const up = await uploadMedia(job.file, me, undefined, 'statuses')
+          if (!up.path) throw new Error(`فشل الرفع: ${up.error ?? ''}`)
+          media_path = up.path; media_kind = job.kind
         }
-        const up = await uploadMedia(file, me, undefined, 'statuses')
-        if (!up.path) { toast.error(`فشل الرفع: ${up.error ?? ''}`); setBusy(false); return }
-        media_path = up.path; media_kind = kind
-      }
-      const body = text.trim() || (media_kind === 'video' ? '🎬' : media_kind === 'image' ? '📷' : '')
-      const extra = aud.mode === 'all' ? {} : { audience_mode: aud.mode, audience_ids: aud.ids }
-      const r = await supabase.from('statuses').insert({ user_id: me, body, media_path, media_kind, bg: file ? null : String(bg), ...extra } as never)
-      if (r.error) { toast.error(r.error.message); setBusy(false); return }
-      try { localStorage.setItem(AUD_KEY, JSON.stringify(aud)) } catch { /* ignore */ }
-      toast.success('تم نشر حالتك — هتختفي بعد 24 ساعة'); onPosted(); onClose()
-    } catch (e) { toast.error(e instanceof Error ? e.message : 'حصل خطأ'); setBusy(false) }
+        const body = job.body || (media_kind === 'video' ? '🎬' : media_kind === 'image' ? '📷' : '')
+        const extra = job.aud.mode === 'all' ? {} : { audience_mode: job.aud.mode, audience_ids: job.aud.ids }
+        const r = await supabase.from('statuses').insert({ user_id: me, body, media_path, media_kind, bg: job.file ? null : job.bgv, ...extra } as never)
+        if (r.error) throw new Error(r.error.message)
+        toast.success('تم نشر حالتك — هتختفي بعد 24 ساعة', { id: tid }); onPosted()
+      } catch (e) { toast.error(e instanceof Error ? e.message : 'حصل خطأ', { id: tid }) }
+    })()
   }
 
   return <div className="fx-compose" dir="rtl" role="dialog" aria-label="حالة جديدة">
