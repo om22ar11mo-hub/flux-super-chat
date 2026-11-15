@@ -3,6 +3,7 @@ import { Mic, MicOff, Moon, Phone, PhoneOff, Video, VideoOff, Volume1, Volume2 }
 import { supabase } from '@/integrations/supabase/client'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { Avatar } from './primitives'
+import { getIceServers } from '@/lib/flux/turn.functions'
 
 export type CallKind = 'audio' | 'video'
 type Phase = 'idle' | 'outgoing' | 'incoming' | 'active'
@@ -15,10 +16,21 @@ type Signal =
   | { t: 'ice'; callId: string; ice: RTCIceCandidateInit }
 
 const env = import.meta.env as unknown as Record<string, string | undefined>
-const iceServers: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }]
+const BASE_ICE: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }]
 const turnUrl = env['VITE_TURN_URL']
-if (turnUrl) iceServers.push({ urls: turnUrl.split(',').map(u => u.trim()), username: env['VITE_TURN_USERNAME'] ?? '', credential: env['VITE_TURN_CREDENTIAL'] ?? '' })
-const RTC_CONFIG: RTCConfiguration = { iceServers }
+if (turnUrl) BASE_ICE.push({ urls: turnUrl.split(',').map(u => u.trim()), username: env['VITE_TURN_USERNAME'] ?? '', credential: env['VITE_TURN_CREDENTIAL'] ?? '' })
+
+// TURN servers fetched at run time from the server (Metered). If it fails, calls keep working with STUN as before.
+let extraIce: RTCIceServer[] = []
+let iceAt = 0
+async function refreshIce(force = false) {
+  if (!force && extraIce.length && Date.now() - iceAt < 15 * 60 * 1000) return
+  try {
+    const r = await getIceServers()
+    if (r.iceServers.length) { extraIce = r.iceServers as RTCIceServer[]; iceAt = Date.now() }
+  } catch { /* keep the previous servers */ }
+}
+const rtcConfig = (): RTCConfiguration => ({ iceServers: [...BASE_ICE, ...extraIce] })
 
 export type CallState = {
   phase: Phase
@@ -92,7 +104,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
   }, [])
 
   const makePeer = useCallback((id: string) => {
-    const conn = new RTCPeerConnection(RTC_CONFIG)
+    const conn = new RTCPeerConnection(rtcConfig())
     conn.onicecandidate = e => { if (e.candidate) send({ t: 'ice', callId: id, ice: e.candidate.toJSON() }) }
     conn.ontrack = e => { if (remoteRef.current && e.streams[0]) remoteRef.current.srcObject = e.streams[0] }
     pc.current = conn
@@ -127,6 +139,9 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
     room.current = ch
   }, [])
 
+  // load TURN servers once the user is known (cached for 15 minutes)
+  useEffect(() => { if (userId) void refreshIce() }, [userId])
+
   // Incoming ring inbox
   useEffect(() => {
     if (!userId) return
@@ -134,6 +149,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
     ch.on('broadcast', { event: 'ring' }, ({ payload }) => {
       const p = payload as { callId: string; from: string; fromName: string; kind: CallKind }
       if (phase !== 'idle') return
+      void refreshIce()
       callId.current = p.callId; peerId.current = p.from; isCaller.current = false
       setKind(p.kind); setPeerName(p.fromName); setPhase('incoming')
       if (document.hidden) void navigator.serviceWorker?.ready.then(r => r.active?.postMessage({ type: 'incoming-call', title: p.kind === 'video' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة', body: p.fromName })).catch(() => undefined)
@@ -157,6 +173,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
     joinRoom(id, async m => {
       if (m.callId !== id) return
       if (m.t === 'accept') {
+        await refreshIce()
         const conn = makePeer(id)
         await attachLocal(k)
         const offer = await conn.createOffer()
@@ -200,7 +217,8 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
       }
     })
     // wait for channel subscribe, then notify caller
-    window.setTimeout(() => {
+    window.setTimeout(async () => {
+      await refreshIce()
       makePeer(id)
       attachLocal(kind)
         .then(() => send({ t: 'accept', callId: id }))
