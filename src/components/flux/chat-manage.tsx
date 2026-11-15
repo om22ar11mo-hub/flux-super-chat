@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Camera, Crown, LogOut, ShieldCheck, ShieldOff, UserMinus, UserPlus, Check, Pencil } from 'lucide-react'
+import { Camera, Crown, LogOut, ShieldCheck, ShieldOff, UserMinus, UserPlus, Check, Pencil, Flag } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { uploadMedia, useSignedUrl } from '@/lib/flux/media'
 import { Avatar } from './primitives'
 import { Sheet } from './overlays'
+import { ReportSheet } from './report-sheet'
 
 // flux_chat_manage and the new columns are not in the generated types
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -26,6 +27,7 @@ export function ChatManage({ conv, selfId, people, friends, avatars, photoPath, 
   const [editName, setEditName] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  const [reporting, setReporting] = useState(false)
   const [path, setPath] = useState(photoPath ?? '')
   const photo = useSignedUrl('avatars', path)
   const file = useRef<HTMLInputElement>(null)
@@ -114,6 +116,8 @@ export function ChatManage({ conv, selfId, people, friends, avatars, photoPath, 
           onClick={async () => { for (const id of picked) await act('add', id); toast.success('تمت الإضافة'); setPicked([]) }}><UserPlus size={16} /> إضافة</button>
       </>}
 
+      {isComm && !isOwner && <button type="button" className="fx-chip" style={{ justifyContent: 'center' }} onClick={() => setReporting(true)}><Flag size={14} /> إبلاغ عن {label}</button>}
+      {reporting && conv.communityId && <ReportSheet type="community" id={conv.communityId} label={conv.title ?? label} onClose={() => setReporting(false)} />}
       <button type="button" className="fx-chip" disabled={busy} style={{ color: '#e5484d', justifyContent: 'center' }}
         onClick={async () => { if (window.confirm(`تغادر ${label}؟`) && await act('leave', undefined, undefined, 'غادرت')) onClose() }}><LogOut size={14} /> مغادرة {label}</button>
       {isOwner && conv.members.length > 1 && <small>لو عايز تغادر، انقل الملكية لعضو الأول (زر التاج جنب العضو).</small>}
