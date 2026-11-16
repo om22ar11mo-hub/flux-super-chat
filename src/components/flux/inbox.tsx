@@ -79,7 +79,7 @@ export function InboxRows({ uid }: { uid: string }) {
   }
 
   return <>
-    {lastBc && <Button variant="ghost" className="contact-row no-select" onClick={() => { putSeen(uid, 'bc', lastBc.created_at); setOpen('flux') }}>
+    {lastBc && <Button variant="ghost" className="contact-row no-select" onClick={() => { putSeen(uid, 'bc', lastBc.created_at); void db.from('broadcast_reads').upsert(bcs.map(b => ({ broadcast_id: b.id, user_id: uid })), { onConflict: 'broadcast_id,user_id', ignoreDuplicates: true }); setOpen('flux') }}>
       <span className="setting-icon avatar-0"><BadgeCheck /></span>
       <div className="contact-copy">
         <span className="contact-name">FLUX <BadgeCheck size={14} style={{ color: '#2ea0ff' }} /></span>
