@@ -142,3 +142,250 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
     setSending(false)
     if (ok) { setReplyText(''); setReplyFocus(false); toast.success('اتبعت ردك') } else toast.error('تعذر إرسال الرد')
   }
+
+  async function repost() {
+    if (!s || mine) return
+    const tid = toast.loading('جاري إعادة النشر…')
+    try {
+      let media_path: string | null = null
+      if (s.media_path) {
+        const u = await signedUrl('statuses', s.media_path)
+        const blob = await (await fetch(u)).blob()
+        const f = new File([blob], s.media_kind === 'video' ? 'repost.mp4' : 'repost.jpg', { type: blob.type || (s.media_kind === 'video' ? 'video/mp4' : 'image/jpeg') })
+        const up = await uploadMedia(f, me, undefined, 'statuses')
+        if (!up.path) throw new Error('فشل نسخ الملف')
+        media_path = up.path
+      }
+      const r = await supabase.from('statuses').insert({ user_id: me, body: s.body, media_path, media_kind: s.media_kind, bg: s.bg ?? null, reposted_from: s.reposted_from ?? s.user_id } as never)
+      if (r.error) throw new Error(r.error.message)
+      toast.success('اتعمل ريبوست لحالتك', { id: tid }); onChanged?.()
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'تعذر إعادة النشر', { id: tid }) }
+  }
+
+  async function toggleLike() {
+    if (!s || mine) return
+    const next = !liked; setLiked(next)
+    const r = await supabase.from('status_views').update({ liked: next } as never).eq('status_id', s.id).eq('viewer_id', me)
+    if (r.error) { setLiked(!next); toast.error('تعذر الإعجاب') }
+  }
+
+  // owner: live viewer list
+  useEffect(() => {
+    if (!s || !mine) { setViewers([]); return }
+    let alive = true
+    const load = async () => {
+      let r = await supabase.from('status_views').select('viewer_id,viewed_at,liked' as never).eq('status_id', s.id).order('viewed_at', { ascending: false })
+      if (r.error) r = await supabase.from('status_views').select('viewer_id,viewed_at').eq('status_id', s.id).order('viewed_at', { ascending: false })
+      if (!alive) return
+      const rows = (r.data ?? []) as unknown as { viewer_id: string; viewed_at: string; liked?: boolean }[]
+      setViewers(rows)
+      const missing = rows.map(x => x.viewer_id).filter(id => !people[id] && !extra[id])
+      if (missing.length) { const pr = await supabase.from('profiles').select('id,username,display_name').in('id', missing); if (alive && pr.data) setExtra(e => ({ ...e, ...Object.fromEntries(pr.data.map(x => [x.id, x as SPerson])) })) }
+    }
+    void load(); const t = window.setInterval(() => void load(), 3000)
+    return () => { alive = false; window.clearInterval(t) }
+  }, [s?.id, mine]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); else if (e.key === 'ArrowLeft') goNext(); else if (e.key === 'ArrowRight') goPrev() }
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
+  }, [goNext, goPrev, onClose])
+
+  if (!s) return null
+  const person = people[s.user_id]
+  const left = s.expires_at ? Math.max(0, Math.round((new Date(s.expires_at).getTime() - Date.now()) / 3600000)) : null
+
+  const down = (e: React.PointerEvent) => {
+    ptr.current = {
+      t: Date.now(), x: e.clientX, y: e.clientY, fired: false, menuFired: false,
+      hold: window.setTimeout(() => { ptr.current.fired = true; setHolding(true) }, 220),
+      // long press (0.7s) on MY story opens delete / edit
+      menu: mine ? window.setTimeout(() => { ptr.current.menuFired = true; setHolding(false); setMenu(true) }, 700) : 0,
+    }
+  }
+  const up = (e: React.PointerEvent) => {
+    const c = ptr.current; window.clearTimeout(c.hold); window.clearTimeout(c.menu)
+    if (c.menuFired) return
+    if (c.fired) { setHolding(false); return }
+    const dy = e.clientY - c.y; const dx = Math.abs(e.clientX - c.x)
+    if (dy > 110 && dx < 60) { onClose(); return }
+    if (dx > 30 || Math.abs(dy) > 30) return
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    if (e.clientX - r.left < r.width * 0.33) goPrev(); else goNext()
+  }
+  const cancel = () => { window.clearTimeout(ptr.current.hold); window.clearTimeout(ptr.current.menu); if (ptr.current.fired) setHolding(false) }
+
+  async function removeStory() {
+    if (!s) return
+    const r = await supabase.from('statuses').delete().eq('id', s.id)
+    if (r.error) { toast.error('تعذر حذف الحالة'); return }
+    if (s.media_path) void supabase.storage.from('statuses').remove([s.media_path])
+    toast.success('تم حذف الحالة'); setMenu(false); onChanged?.(); onClose()
+  }
+  async function saveText() {
+    if (!s) return
+    const t = editText.trim()
+    if (!t) { toast.error('اكتب نص'); return }
+    const r = await supabase.from('statuses').update({ body: t.slice(0, s.media_path ? 300 : 700) }).eq('id', s.id)
+    if (r.error) { toast.error('تعذر التعديل'); return }
+    toast.success('تم التعديل'); setEditing(false); setMenu(false); onChanged?.(); onClose()
+  }
+  async function saveAudience(m: AudMode, ids: string[]) {
+    if (!s) return
+    const r = await supabase.from('statuses').update({ audience_mode: m, audience_ids: ids } as never).eq('id', s.id)
+    if (r.error) { toast.error('تعذر حفظ الخصوصية. اتأكد إنك شغّلت ملف SQL الجديد'); return }
+    toast.success('اتغيّرت الخصوصية'); setMenu(false); onChanged?.(); onClose()
+  }
+
+  return <div className="fx-story" role="dialog" aria-label="حالة" dir="rtl">
+    <div className="fx-story-stage">
+      <div className="fx-story-bars">{list.map((_, k) => <i key={k}><b style={{ width: k < i ? '100%' : k === i ? `${p * 100}%` : '0%' }} /></i>)}</div>
+      <div className="fx-story-head">
+        <Avatar name={pname(person)} src={avatars[s.user_id]} small />
+        <div className="fx-story-who"><b>{mine ? 'حالتي' : pname(person)}</b><small>{s.reposted_from ? '↻ ريبوست · ' : ''}{agoLabel(s.created_at)}{left !== null && ` · تنتهي بعد ${left || 1} س`}</small></div>
+        {!mine && s.allow_repost !== false && <button type="button" aria-label="إعادة نشر" onClick={() => void repost()}><Repeat2 size={20} /></button>}
+        {!mine && onReport && <button type="button" aria-label="إبلاغ" onClick={() => { onReport(s); onClose() }}><Flag size={19} /></button>}
+        {mine && <button type="button" aria-label="خيارات" onClick={() => setMenu(true)}><MoreVertical size={20} /></button>}
+        {isVideo && <button type="button" aria-label="الصوت" onClick={() => { setMuted(m => !m) }}>{muted ? <VolumeX size={20} /> : <Volume2 size={20} />}</button>}
+        <button type="button" aria-label="إغلاق" onClick={onClose}><X size={22} /></button>
+      </div>
+
+      <div className="fx-story-body" onPointerDown={down} onPointerUp={up} onPointerCancel={cancel} onPointerLeave={cancel}
+        style={!s.media_path ? { background: STORY_BGS[Number(s.bg ?? 0) % STORY_BGS.length] ?? STORY_BGS[0]! } : undefined}>
+        {s.media_kind === 'image' && url && <img src={url} alt="" draggable={false} onLoad={() => { setReady(true); setBuffering(false) }} />}
+        {isVideo && url && <video ref={vid} src={url} playsInline autoPlay muted={muted} preload="auto" disablePictureInPicture controlsList="nodownload noremoteplayback"
+          onLoadedData={() => { setReady(true) }} onPlaying={() => setBuffering(false)} onWaiting={() => setBuffering(true)}
+          onTimeUpdate={e => { const v = e.currentTarget; if (v.duration) { elapsed.current = v.currentTime * 1000; setP(v.currentTime / v.duration) } }}
+          onEnded={goNext} />}
+        {(buffering && s.media_path) && <div className="fx-story-spin"><Loader2 className="spin" size={34} /></div>}
+        {!s.media_path && <p className="fx-story-text">{s.body}</p>}
+        {s.media_path && s.body !== '📷' && s.body !== '🎬' && <p className="fx-story-caption">{s.body}</p>}
+        {holding && <span className="fx-story-paused">مُوقّف مؤقتاً</span>}
+      </div>
+
+      {mine && <button type="button" className="fx-story-views" onClick={() => setPanel(true)}><Eye size={16} /> {viewers.length} مشاهدة{viewers.some(v => v.liked) ? ` · ❤ ${viewers.filter(v => v.liked).length}` : ''}</button>}
+      {!mine && onReply && <div dir="rtl" style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)', insetInlineStart: 16, insetInlineEnd: 76, zIndex: 5, height: 48, borderRadius: 24, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'center', padding: '0 6px 0 14px', gap: 6 }}>
+        <input value={replyText} maxLength={500} placeholder="اكتب رد…" onFocus={() => setReplyFocus(true)} onBlur={() => { if (!replyText.trim()) setReplyFocus(false) }}
+          onChange={e => setReplyText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void sendReply() }}
+          style={{ flex: 1, minWidth: 0, background: 'transparent', border: 0, outline: 'none', color: '#fff', fontSize: 15 }} />
+        {replyText.trim() && <button type="button" aria-label="إرسال" disabled={sending} onClick={() => void sendReply()} style={{ background: 'none', border: 0, color: '#fff', cursor: 'pointer', display: 'flex' }}><Send size={20} /></button>}
+      </div>}
+      {!mine && <button type="button" aria-label="إعجاب" onClick={() => void toggleLike()} style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)', insetInlineEnd: 16, zIndex: 5, width: 48, height: 48, borderRadius: '50%', border: 0, background: 'rgba(0,0,0,.45)', color: liked ? '#ff3b5c' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><Heart size={26} fill={liked ? '#ff3b5c' : 'none'} /></button>}
+      {panel && <div className="fx-story-panel" onClick={() => setPanel(false)}>
+        <div onClick={e => e.stopPropagation()}>
+          <header><b><Eye size={15} /> المشاهدات ({viewers.length})</b><button type="button" aria-label="إغلاق" onClick={() => setPanel(false)}><X size={18} /></button></header>
+          {viewers.length === 0 && <p className="fx-empty">لسه محدش شاف الحالة دي.</p>}
+          {viewers.map(v => { const pp = people[v.viewer_id] ?? extra[v.viewer_id]; return <div className="fx-row" key={v.viewer_id}>
+            <Avatar name={pname(pp)} src={avatars[v.viewer_id]} small /><span className="grow"><span>{pname(pp)}</span><small>{agoLabel(v.viewed_at)}</small></span>{v.liked && <Heart size={18} fill="#ff3b5c" color="#ff3b5c" />}</div> })}
+        </div>
+      </div>}
+      {menu && !editing && !aud && <div className="fx-story-panel" onClick={() => setMenu(false)}>
+        <div onClick={e => e.stopPropagation()} dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <header><b>خيارات الحالة</b><button type="button" aria-label="إغلاق" onClick={() => setMenu(false)}><X size={18} /></button></header>
+          <button type="button" className="fx-row clickable" onClick={() => { setEditText(s.body === '📷' || s.body === '🎬' ? '' : s.body); setEditing(true) }}><Pencil size={17} /><span className="grow">تعديل النص</span></button>
+          <button type="button" className="fx-row clickable" onClick={() => setAud(true)}><Lock size={17} /><span className="grow">مين يشوفها ({audLabel((s.audience_mode ?? 'all') as AudMode, (s.audience_ids ?? []).length)})</span></button>
+          <button type="button" className="fx-row clickable" style={{ color: '#e5484d' }} onClick={() => void removeStory()}><Trash2 size={17} /><span className="grow">حذف الحالة</span></button>
+        </div>
+      </div>}
+      {editing && <div className="fx-story-panel" onClick={() => setEditing(false)}>
+        <div onClick={e => e.stopPropagation()} dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <header><b>تعديل النص</b><button type="button" aria-label="إغلاق" onClick={() => setEditing(false)}><X size={18} /></button></header>
+          <div className="fx-pw"><input autoFocus maxLength={s.media_path ? 300 : 700} value={editText} onChange={e => setEditText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void saveText() }} /></div>
+          <button type="button" className="fx-primary wide" onClick={() => void saveText()}>حفظ</button>
+        </div>
+      </div>}
+      {aud && <AudienceSheet mode={(s.audience_mode ?? 'all') as AudMode} ids={s.audience_ids ?? []} friends={friends} avatars={avatars} onSave={(m, ids) => void saveAudience(m, ids)} onClose={() => setAud(false)} />}
+    </div>
+  </div>
+}
+
+/* ------------------------------------------------------------------ */
+/* Composer: text story (coloured) or photo/video with caption         */
+/* ------------------------------------------------------------------ */
+export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [], avatars = {} }: { me: string; initialFile?: File | null; onClose: () => void; onPosted: () => void; friends?: SPerson[]; avatars?: Record<string, string> }) {
+  const [file, setFile] = useState<File | null>(initialFile ?? null)
+  const [preview, setPreview] = useState('')
+  const [text, setText] = useState('')
+  const [bg, setBg] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const pick = useRef<HTMLInputElement>(null)
+  const pv = useRef<HTMLVideoElement>(null)
+  const range = useRef({ a: 0, b: 0 })
+  const [aud, setAud] = useState(loadAudience)
+  const [audOpen, setAudOpen] = useState(false)
+  const [allowRepost, setAllowRepost] = useState(true)
+  const kind: 'image' | 'video' | null = file ? (file.type.startsWith('video/') ? 'video' : 'image') : null
+
+  useEffect(() => {
+    if (!file) { setPreview(''); return }
+    const u = URL.createObjectURL(file); setPreview(u)
+    return () => URL.revokeObjectURL(u)
+  }, [file])
+
+  function choose(f?: File) {
+    if (!f) return
+    const isVid = f.type.startsWith('video/')
+    if (f.size > (isVid ? 500 : 50) * 1024 * 1024) { toast.error(isVid ? 'الفيديو كبير جداً (الحد 500 ميغابايت)' : 'الصورة أكبر من 50 ميغابايت'); return }
+    if (!f.type.startsWith('image/') && !f.type.startsWith('video/')) { toast.error('اختار صورة أو فيديو'); return }
+    setFile(f)
+  }
+
+  async function post() {
+    if (busy) return
+    if (!file && !text.trim()) return
+    setBusy(true)
+    // quick checks first, while the composer is still open
+    if (file && kind === 'video') {
+      const dur = await new Promise<number>(res => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => res(v.duration); v.onerror = () => res(0); v.src = preview })
+      if (dur > 121) { toast.error('الفيديو أطول من دقيقتين — قصّه الأول'); setBusy(false); return }
+      if (file.size > 50 * 1024 * 1024) { toast.error('الحجم أكبر من 50 ميغابايت — اضغط «قص / ضغط» الأول'); setBusy(false); return }
+    }
+    const job = { file, kind, body: text.trim(), bgv: String(bg), aud, allowRepost }
+    try { localStorage.setItem(AUD_KEY, JSON.stringify(aud)) } catch { /* ignore */ }
+    const tid = toast.loading('جاري رفع حالتك… تقدر تكمل استخدام التطبيق عادي')
+    onClose() // the composer closes now; the upload keeps running in the background
+    void (async () => {
+      try {
+        let media_path: string | null = null; let media_kind: 'image' | 'video' | null = null
+        if (job.file && job.kind) {
+          const up = await uploadMedia(job.file, me, undefined, 'statuses')
+          if (!up.path) throw new Error(`فشل الرفع: ${up.error ?? ''}`)
+          media_path = up.path; media_kind = job.kind
+        }
+        const body = job.body || (media_kind === 'video' ? '🎬' : media_kind === 'image' ? '📷' : '')
+        const extra = { ...(job.aud.mode === 'all' ? {} : { audience_mode: job.aud.mode, audience_ids: job.aud.ids }), ...(job.allowRepost ? {} : { allow_repost: false }) }
+        const r = await supabase.from('statuses').insert({ user_id: me, body, media_path, media_kind, bg: job.file ? null : job.bgv, ...extra } as never)
+        if (r.error) throw new Error(r.error.message)
+        toast.success('تم نشر حالتك — هتختفي بعد 24 ساعة', { id: tid }); onPosted()
+      } catch (e) { toast.error(e instanceof Error ? e.message : 'حصل خطأ', { id: tid }) }
+    })()
+  }
+
+  return <div className="fx-compose" dir="rtl" role="dialog" aria-label="حالة جديدة">
+    <header>
+      <button type="button" aria-label="إغلاق" onClick={onClose}><X size={22} /></button>
+      <b>حالة جديدة</b>
+      <span className="fx-compose-ttl"><Clock size={13} /> 24 ساعة</span>
+    </header>
+    {file && kind === 'video' && preview && <VideoTrimmer key={`${file.name}-${file.size}`} file={file} src={preview} onTrimmed={setFile}
+      onSeek={t => { if (pv.current) pv.current.currentTime = t }} onRange={(a, b) => { range.current = { a, b } }} />}
+    <div className="fx-compose-stage" style={!file ? { background: STORY_BGS[bg] ?? STORY_BGS[0]! } : undefined}>
+      {file && kind === 'image' && preview && <img src={preview} alt="" />}
+      {file && kind === 'video' && preview && <video ref={pv} src={preview} controls playsInline onTimeUpdate={e => { const v = e.currentTarget; const r = range.current; if (r.b > 0 && v.currentTime >= r.b) v.currentTime = r.a }} />}
+      {!file && <textarea autoFocus maxLength={700} value={text} onChange={e => setText(e.target.value)} placeholder="اكتب حالتك…" />}
+    </div>
+    {file && <input className="fx-compose-caption" maxLength={300} value={text} onChange={e => setText(e.target.value)} placeholder="أضف تعليقاً (اختياري)…" />}
+    <footer>
+      {!file && <div className="fx-compose-bgs">{STORY_BGS.map((g, k) => <button type="button" key={k} aria-label={`خلفية ${k + 1}`} className={bg === k ? 'on' : ''} style={{ background: g }} onClick={() => setBg(k)} />)}</div>}
+      <div className="fx-compose-tools">
+        <button type="button" className="fx-chip" onClick={() => pick.current?.click()}><ImageIcon size={15} /> {file ? 'غيّر' : 'صورة / فيديو'}</button>
+        {file && <button type="button" className="fx-chip" onClick={() => setFile(null)}><Type size={15} /> نص</button>}
+        <button type="button" className="fx-chip" onClick={() => setAudOpen(true)}><Lock size={15} /> {audLabel(aud.mode, aud.ids.length)}</button>
+        <button type="button" className="fx-chip" aria-pressed={allowRepost} onClick={() => setAllowRepost(v => !v)}><Repeat2 size={15} /> {allowRepost ? 'الريبوست مسموح' : 'الريبوست ممنوع'}</button>
+        <button type="button" className="fx-primary" disabled={busy || (!file && !text.trim())} onClick={() => void post()}>{busy ? <Loader2 size={16} className="spin" /> : <Send size={16} />} نشر</button>
+      </div>
+    </footer>
+    {audOpen && <AudienceSheet mode={aud.mode} ids={aud.ids} friends={friends} avatars={avatars} onSave={(m, ids) => setAud({ mode: m, ids })} onClose={() => setAudOpen(false)} />}
+    <input ref={pick} hidden type="file" accept="image/*,video/*" onChange={e => { choose(e.target.files?.[0]); e.target.value = '' }} />
+  </div>
+}
