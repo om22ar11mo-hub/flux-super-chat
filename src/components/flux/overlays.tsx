@@ -128,7 +128,7 @@ export function MessageMenu({ msg, isMe, canModerate, onReport, onInfo, mineEmoj
   return <Backdrop onClose={onClose}>
     <div className={`fx-msg-menu ${isMe ? 'mine' : ''}`}>
       {!deleted && <div className="fx-emoji-bar">{emojis.map(e => <button type="button" key={e} className={mineEmoji === e ? 'on' : ''} onClick={() => onReact(e)}>{e}</button>)}</div>}
-      <div className={`fx-preview ${isMe ? 'out' : 'in'}`}>{msg.kind === 'text' ? msg.body : `📎 ${msg.body}`}</div>
+      <div className={`fx-preview ${isMe ? 'out' : 'in'}`}>{msg.kind === 'text' ? msg.body : msg.body.startsWith('⟦sticker⟧') ? '🏷️ ملصق' : `📎 ${msg.body}`}</div>
       <div className="fx-actions">
         {!deleted && <button type="button" className="fx-action" onClick={onReply}>{tr('reply')}<Reply size={17} /></button>}
         {!deleted && msg.kind === 'text' && <button type="button" className="fx-action" onClick={onCopy}>{tr('copy')}<Copy size={17} /></button>}
