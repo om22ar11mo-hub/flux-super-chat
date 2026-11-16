@@ -12,7 +12,7 @@ const TITLE: Record<ReportType, string> = { user: 'الإبلاغ عن مستخ�
 const REASONS = ['محتوى مسيء أو تحرش', 'سبام أو إعلانات', 'انتحال شخصية', 'محتوى غير لائق', 'سبب آخر']
 
 /** One report form for users, messages, communities and stories. The admin sees it in the reports section. */
-export function ReportSheet({ type, id, label, onClose }: { type: ReportType; id: string; label?: string; onClose: () => void }) {
+export function ReportSheet({ type, id, label, onClose }: { type: ReportType; id: string; label?: string | undefined; onClose: () => void }) {
   const [reason, setReason] = useState(REASONS[0]!)
   const [extra, setExtra] = useState('')
   const [busy, setBusy] = useState(false)
