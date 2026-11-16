@@ -299,7 +299,7 @@ export function Messenger() {
     if (!vault.hasPassword || vault.unlocked || q.length < 4) return
     const t = window.setTimeout(() => { void vault.unlock(q).then(ok => { if (ok) { setSearch(''); setVaultOpen(true) } }) }, 600)
     return () => window.clearTimeout(t)
-  }, [search, vault.hasPassword, vault.unlocked]) // eslint-disable-line react-hooks/exhaustive-deps
+   }, [search, vault.hasPassword, vault.unlocked]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Android back button closes the open chat instead of leaving the app
   useEffect(() => {
@@ -312,7 +312,6 @@ export function Messenger() {
     window.addEventListener('popstate', pop)
     return () => window.removeEventListener('popstate', pop)
   }, [])
-
   const loadThread = useCallback(async (cid: string) => {
     let r = await supabase.from('messages').select(MSG_COLS).eq('conversation_id', cid).order('created_at', { ascending: false }).limit(200)
     if (r.error && isColErr(r.error) && MSG_COLS !== MSG_COLS_BASE) { MSG_COLS = MSG_COLS_BASE; r = await supabase.from('messages').select(MSG_COLS).eq('conversation_id', cid).order('created_at', { ascending: false }).limit(200) }
@@ -478,6 +477,144 @@ async function sendText() {
   setShowAttach(false)
   const kind = forceKind ?? mediaKind(file)
 
+  // إنشاء رابط معاينة محلي فوري للملف
+  const localUrl = URL.createObjectURL(file)
+  const tempId = `temp-${crypto.randomUUID()}`
+  const convId = selected.id
+
+  // 1. إضافة فقاعة الرسالة فوراً داخل الشات كمعاينة مباشرة
+  const optimisticMsg: Msg = {
+    id: tempId,
+    _k: tempId,
+    _local: localUrl,
+    conversation_id: convId,
+    sender_id: user.id,
+    body: bodyOverride ?? file.name,
+    kind,
+    attachment_path: localUrl,
+    created_at: new Date().toISOString(),
+    reply_to: replyTo?.id ?? null,
+    deleted_at: null
+  }
+  setMessages(prev => [...prev, optimisticMsg])
+  setReplyTo(null)
+
+  // 2. الرفع في السيرفر في الخلفية مع تمرير convId لسياسة الأمان RLS
+  try {
+    const up = await uploadMedia(file, user.id, convId)
+    if (!up.path) {
+      toast.error(`تعذر رفع الملف: ${up.error ?? 'حاول مرة أخرى'}`)
+      setMessages(prev => prev.filter(m => m.id !== tempId))
+      return
+    }
+    const row = { conversation_id: convId, sender_id: user.id, body: bodyOverride ?? (file.name.slice(0, 200) || 'ملف'), kind, attachment_path: up.path, reply_to: optimisticMsg.reply_to }
+    let r = await supabase.from('messages').insert(row).select(MSG_COLS).single()
+    if (r.error && isColErr(r.error) && MSG_COLS !== MSG_COLS_BASE) { MSG_COLS = MSG_COLS_BASE; r = await supabase.from('messages').insert(row).select(MSG_COLS).single() }
+
+    if (r.error) {
+      toast.error(isChannelReadOnly ? 'النشر في القناة لمالكها فقط' : `تعذر الإرسال: ${r.error.message}`)
+      setMessages(prev => prev.filter(m => m.id !== tempId))
+    } else {
+      // keep the same React key + local preview so the image/video never reloads when the real row arrives
+      const real = { ...(r.data as unknown as Msg), _k: tempId, _local: localUrl }
+      setMessages(prev => {
+        const withoutDup = prev.filter(m => m.id !== real.id)
+        return withoutDup.map(m => m.id === tempId ? real : m)
+      })
+    }
+  } catch {
+    toast.error('حدث خطأ أثناء الرفع')
+    setMessages(prev => prev.filter(m => m.id !== tempId))
+  }
+}
+
+
+async function startRecording() {
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') { toast.error('التسجيل الصوتي غير مدعوم في هذا المتصفح'); return }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    recChunks.current = []
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(t => typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(t))
+    recorder.current = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream)
+    recorder.current.ondataavailable = e => { if (e.data.size > 0) recChunks.current.push(e.data) }
+    recorder.current.start(100)
+    try {
+      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+      const ctx = new AC(); audioCtx.current = ctx
+      const an = ctx.createAnalyser(); an.fftSize = 256; ctx.createMediaStreamSource(stream).connect(an)
+      const buf = new Uint8Array(an.fftSize); let last = 0
+      const tick = (t: number) => {
+  if (t - last > 55) { last = t; an.getByteTimeDomainData(buf); let mx = 0; for (const v of buf) mx = Math.max(mx, Math.abs(v - 128)); setLevels(l => [...l.slice(-31), Math.min(1, mx / 80)]) }
+  rafId.current = requestAnimationFrame(tick)
+}
+rafId.current = requestAnimationFrame(tick)
+} catch { /* analyser is optional */ }
+setRecSec(0)
+recTimer.current = window.setInterval(() => setRecSec(s => { if (s >= 299) { stopRecording(true); return s } return s + 1 }), 1000)
+} catch { toast.error('اسمح بالوصول إلى الميكروفون لتسجيل رسالة صوتية') }
+                                                                                                                                                 }
+  
+function stopRecording(sendIt: boolean) {
+  const rec = recorder.current; window.clearInterval(recTimer.current); setRecSec(-1)
+  cancelAnimationFrame(rafId.current); void audioCtx.current?.close().catch(() => undefined); audioCtx.current = null; setLevels([])
+  if (!rec) return
+  rec.onstop = async () => {
+    rec.stream.getTracks().forEach(t => t.stop())
+    if (!sendIt || !recChunks.current.length || !selected || !user) return
+    const type = (rec.mimeType || 'audio/webm').split(';')[0] ?? 'audio/webm'
+    const ext = type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm'
+    const blob = new Blob(recChunks.current, { type })
+    const file = new File([blob], `voice-${Date.now()}.${ext}`, { type })
+    await sendFile(file, 'voice')
+  }
+  rec.stop()
+}
+
+async function openConv(cid: string) { setSelectedId(cid); setModal('') }
+async function replyToStory(st: { id: string; user_id: string; body: string; media_kind: string | null }, text: string): Promise<boolean> {
+    if (!user || st.user_id === user.id) return false
+    const c = await supabase.rpc('start_flux_conversation', { peer: st.user_id })
+    if (c.error || !c.data) return false
+    const snippet = st.body && st.body !== '📷' && st.body !== '🎬' ? `: «${st.body.slice(0, 60)}»` : st.media_kind === 'video' ? ' (فيديو)' : st.media_kind === 'image' ? ' (صورة)' : ''
+    const r = await supabase.from('messages').insert({ conversation_id: c.data, sender_id: user.id, body: `⟦story:${st.id}⟧\n${text}`, kind: 'text' } as never)
+    if (r.error) return false
+    void loadData(); return true
+  }
+  async function startDirectWith(personId: string) { const r = await supabase.rpc('start_flux_conversation', { peer: personId }); if (r.error) { toast.error(r.error.message); return } await loadData(); openConv(r.data) }
+async function respondFriendship(f: Friendship, accept: boolean) { const r = accept ? await supabase.from('friendships').update({ status: 'accepted' }).eq('id', f.id) : await supabase.from('friendships').delete().eq('id', f.id); if (r.error) toast.error(r.error.message); else { toast.success(accept ? 'تم قبول الطلب' : 'تم رفض الطلب'); void loadData() } }
+async function removeFriendship(f: Friendship) { await supabase.from('friendships').delete().eq('id', f.id); void loadData() }
+async function createGroup() { if (!formValue.trim()) return; setBusy(true); const r = await supabase.rpc('flux_create_group', { group_title: formValue, members: picked }); setBusy(false); if (r.error) { toast.error(r.error.message); return } toast.success('تم إنشاء المجموعة'); await loadData(); openConv(r.data) }
+async function createCommunity(kind: string) { if (!formValue.trim()) return; setBusy(true); const r = await supabase.rpc('flux_create_community', { community_name: formValue, community_kind: kind, community_description: formExtra }); setBusy(false); if (r.error) { toast.error(r.error.message); return } toast.success(kind === 'channel' ? 'تم إنشاء القناة' : 'تم إنشاء المجتمع'); await loadData(); const c = await supabase.from('communities').select('conversation_id').eq('id', r.data).single(); if (c.data?.conversation_id) openConv(c.data.conversation_id); else setModal('') }
+
+async function joinCommunity(c: Community) {
+  if (c.joined && c.conversation_id && convs.some(x => x.id === c.conversation_id)) { setTab('chats'); openConv(c.conversation_id); return }
+  // joins (or repairs an old community that has no chat yet) and always returns the chat id
+  const r = await supabase.rpc('flux_join_community', { comm: c.id })
+  if (r.error) { toast.error(`تعذر فتح ${c.kind === 'channel' ? 'القناة' : 'المجتمع'}: ${r.error.message}`); return }
+  if (!c.joined) toast.success(c.kind === 'channel' ? 'تمت متابعة القناة' : 'انضممت إلى المجتمع')
+  await loadData()
+  if (r.data) { setTab('chats'); openConv(r.data as string) } else toast.error('الشات ده لسه مش جاهز — شغّل ملف flux_v3.sql')
+}
+
+function startCall(personId: string | undefined, kind: CallKind) {
+  if (!user || !personId || personId === user.id) return
+  const p = people[personId]
+  callState.start(personId, label(p), kind, avatars[personId])
+}
+
+async function saveUsername() {
+  if (!user) return
+  setUsernameBusy(true); setUsernameErr('')
+  try {
+    usernameSchema.parse(newUsername.trim())
+    const taken = await supabase.rpc('flux_username_taken', { name: newUsername.trim() })
+    if (taken.data) { setUsernameErr('اسم المستخدم محجوز، اختر اسماً آخر'); setUsernameBusy(false); return }
+    const up = await supabase.from('profiles').update({ username: newUsername.trim() }).eq('id', user.id)
+    if (up.error) throw up.error
+    toast.success('تم تعيين اسم المستخدم بنجاح!')
+    setNewUsername(''); await loadData()
+  } catch (e) { setUsernameErr(e instanceof Error ? e.message : 'حدث خطأ، حاول مرة أخرى') } finally { setUsernameBusy(false) }
+}
 async function copyMsg(m: Msg) { setActionFor(null); try { await navigator.clipboard.writeText(m.body); toast.success(tr('copied')) } catch { toast.error('—') } }
 function startEdit(m: Msg) { setActionFor(null); setEditing(m); setInput(m.body) }
 async function deleteChatForMe(c: Conv) {
@@ -505,7 +642,7 @@ function pickAttach(id: string) {
     }, () => toast.error('—'))
     return
   }
-  const a = attachments.find(x => x.id === id); const el = fileRef.current; if (!a || !el) return
+ const a = attachments.find(x => x.id === id); const el = fileRef.current; if (!a || !el) return
   el.accept = a.accept; if (a.capture) el.setAttribute('capture', 'environment'); else el.removeAttribute('capture'); el.click()
 }
 function openModal(kind: string) { setModal(kind); setFormValue(''); setFormExtra(''); setPicked([]) }
@@ -665,7 +802,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
             <div className={`message-bubble no-select ${isMe ? 'outgoing' : 'incoming'} ${m.deleted_at ? 'deleted' : ''} ${m.id.startsWith('temp-') ? 'sending' : ''}`} id={`msg-${m.id}`} style={m.body === STICKER_BODY && m.kind === 'image' ? { background: 'transparent', boxShadow: 'none' } : undefined} {...lp(() => setActionFor(m))}
               onTouchStart={e => { const t = e.touches[0]; swipe.current = t ? { x: t.clientX, y: t.clientY } : null }}
               onTouchEnd={e => { const t = e.changedTouches[0]; const o = swipe.current; swipe.current = null; if (!t || !o || m.deleted_at || m.id.startsWith('temp-')) return; const dx = t.clientX - o.x; const dy = Math.abs(t.clientY - o.y); if (Math.abs(dx) > 70 && dy < 35) { setReplyTo(m); try { navigator.vibrate?.(15) } catch { /* unsupported */ } } }}>
-              {selected.kind === 'group' && !isMe && <button type="button" onClick={() => setProfileFor(m.sender_id)} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 0, padding: 0, marginBottom: 4, fontWeight: 700, fontSize: 12, color: 'inherit', opacity: .9, cursor: 'pointer' }}><Avatar name={label(people[m.sender_id])} src={avatars[m.sender_id]} small /><span>{label(people[m.sender_id])}</span></button>}
+              {selected.kind !== 'direct' && !isMe && <button type="button" onClick={() => setProfileFor(m.sender_id)} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 0, padding: 0, marginBottom: 4, fontWeight: 700, fontSize: 12, color: 'inherit', opacity: .9, cursor: 'pointer' }}><Avatar name={label(people[m.sender_id])} src={avatars[m.sender_id]} small /><span>{label(people[m.sender_id])}</span></button>}
               {m.reply_to && (() => { const o = messages.find(x => x.id === m.reply_to); return <div style={{ borderInlineStart: '3px solid currentColor', padding: '2px 8px', marginBottom: 4, opacity: .75, fontSize: 12, borderRadius: 4 }}><b>{o ? (o.sender_id === user.id ? 'أنت' : label(people[o.sender_id])) : ''}</b><p style={{ margin: 0 }}>{o ? (o.deleted_at ? 'رسالة محذوفة' : (o.body || 'مرفق')) : 'رسالة غير متاحة'}</p></div> })()}
               {m.kind === 'image' && m.attachment_path && (m.body === STICKER_BODY ? <div style={{ width: 150 }}><MediaImage path={m.attachment_path} local={m._local} onOpen={setLightbox} /></div> : <MediaImage path={m.attachment_path} local={m._local} onOpen={setLightbox} />)}
               {m.kind === 'video' && m.attachment_path && <MediaVideo path={m.attachment_path} local={m._local} />}
@@ -701,7 +838,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
         </div>}
 
         {editing && <div className="reply-preview"><div><span>{tr('editing')}</span><p>{editing.body}</p></div><IconButton label={tr('cancel')} onClick={() => { setEditing(null); setInput('') }}><X size={14} /></IconButton></div>}
-        {mentionQ !== null && selected && selected.kind === 'group' && <MentionPicker query={mentionQ} members={selected.members.filter(id => id !== user.id)} people={people} avatars={avatars} onPick={h => { setInput(v => v.replace(/(^|\s)@([\w\u0600-\u06FF._-]*)$/, `$1@${h} `)); setMentionQ(null); taRef.current?.focus() }} />}
+        {mentionQ !== null && selected && selected.kind !== 'direct' && <MentionPicker query={mentionQ} members={selected.members.filter(id => id !== user.id)} people={people} avatars={avatars} onPick={h => { setInput(v => v.replace(/(^|\s)@([\w\u0600-\u06FF._-]*)$/, `$1@${h} `)); setMentionQ(null); taRef.current?.focus() }} />}
         {showEmoji && <EmojiStickerPanel userId={user.id} onEmoji={e => setInput(v => v + e)} onSticker={p => void sendSticker(p)} />}
         {showAttach && <AttachPanel items={attachments.map(a => ({ id: a.id, label: tr(a.id), icon: a.icon, color: a.color }))} onPick={pickAttach} />}
         {recSec >= 0 && <RecorderBar seconds={recSec} levels={levels} onCancel={() => stopRecording(false)} onSend={() => stopRecording(true)} cancelLabel={tr('cancel')} sendLabel={tr('send')} />}
@@ -714,7 +851,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
           <textarea
             ref={taRef}
             value={input}
-            onChange={e => { const v = e.target.value; setInput(v); const pos = e.target.selectionStart ?? v.length; const mm = /(^|\s)@([\w\u0600-\u06FF._-]*)$/.exec(v.slice(0, pos)); setMentionQ(selected && selected.kind === 'group' && mm ? mm[2]! : null) }}
+            onChange={e => { const v = e.target.value; setInput(v); const pos = e.target.selectionStart ?? v.length; const mm = /(^|\s)@([\w\u0600-\u06FF._-]*)$/.exec(v.slice(0, pos)); setMentionQ(selected && selected.kind !== 'direct' && mm ? mm[2]! : null) }}
             placeholder={editing ? tr('editing') : tr('type_message')}
             rows={1}
             style={{ maxHeight: 140, overflowY: 'auto' }}
@@ -744,7 +881,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
     {!selected && <Dock items={tabs.map(t => ({ id: t.id, label: tr('tab_' + t.id), icon: t.icon }))} active={tab} badge={{ chats: convs.reduce((n, c) => n + (prefs.muted.includes(c.id) || vault.hidden.includes(c.id) ? 0 : c.unread), 0) }} onChange={id => { setTab(id); setSelectedId(null) }} onAi={() => setShowAi(true)} />}
 
     {actionFor && <MessageMenu msg={actionFor} isMe={actionFor.sender_id === user.id} mineEmoji={reactions[actionFor.id]?.find(r => r.user_id === user.id)?.emoji} emojis={EMOJIS} canEdit={actionFor.sender_id === user.id && !actionFor.id.startsWith('temp-')}
-      canModerate={!!selected && selected.kind === 'group' && (selected.ownerId === user.id || adminConvs.has(selected.id))} onInfo={() => { setInfoFor(actionFor); setActionFor(null) }} onReport={() => { setReportFor({ type: 'message', id: actionFor.id, label: actionFor.body }); setActionFor(null) }} onClose={() => setActionFor(null)} onReact={e => void react(actionFor, e)} onReply={() => { setReplyTo(actionFor); setActionFor(null) }} onCopy={() => void copyMsg(actionFor)} onEdit={() => startEdit(actionFor)} onDeleteMe={() => void deleteForMe(actionFor)} onDeleteAll={() => void deleteForAll(actionFor)} />}
+      canModerate={!!selected && selected.kind !== 'direct' && (selected.ownerId === user.id || adminConvs.has(selected.id))} onInfo={() => { setInfoFor(actionFor); setActionFor(null) }} onReport={() => { setReportFor({ type: 'message', id: actionFor.id, label: actionFor.body }); setActionFor(null) }} onClose={() => setActionFor(null)} onReact={e => void react(actionFor, e)} onReply={() => { setReplyTo(actionFor); setActionFor(null) }} onCopy={() => void copyMsg(actionFor)} onEdit={() => startEdit(actionFor)} onDeleteMe={() => void deleteForMe(actionFor)} onDeleteAll={() => void deleteForAll(actionFor)} />}
 
     {rowMenu && <ChatRowMenu conv={rowMenu} name={convName(rowMenu)} selfId={user.id} people={people} pinned={prefs.pinned.includes(rowMenu.id)} muted={prefs.muted.includes(rowMenu.id)} archived={prefs.archived.includes(rowMenu.id)}
       onClose={() => setRowMenu(null)} onOpen={() => { const id = rowMenu.id; setRowMenu(null); void openConv(id) }}
@@ -763,7 +900,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
         setBusy(false); toast.success(tr('done')); await loadData()
         const c = await supabase.from('communities').select('conversation_id').eq('id', r.data).single(); if (c.data?.conversation_id) void openConv(c.data.conversation_id); else setModal('')
       })() }} />}
-    {modal === 'chatinfo' && selected && (selected.kind === 'group'
+ {modal === 'chatinfo' && selected && (selected.kind === 'group'
       ? <ChatManage conv={selected} selfId={user.id} people={people} friends={friends} avatars={avatars} photoPath={convPaths[selected.id]} onClose={() => setModal('')} onChanged={() => void loadData()} />
       : <ChatInfoModal conv={selected} name={convName(selected)} selfId={user.id} people={people} friends={friends} avatars={avatars} onClose={() => setModal('')} onFavorite={() => void toggleFavorite(selected)} onAdd={addMembers} onRemove={removeMember} />)}
     {viewer && <StatusViewer list={viewer.list} index={viewer.index} people={people} avatars={avatars} me={user.id} friends={friends} onChanged={() => void loadData()} onReply={replyToStory} onReport={st => setReportFor({ type: 'story', id: st.id, label: st.body })} onClose={() => setViewer(null)} onViewed={id => setViewedIds(v => new Set(v).add(id))} />}
@@ -789,7 +926,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
         <Button variant="ghost" onClick={() => { setSkipName(true); try { sessionStorage.setItem('flux-skip-username', '1') } catch { /* ignore */ } }}>لاحقاً</Button>
       </DialogContent>
     </Dialog>
-  </main>
+      </main>
 }
 function MediaImage({ path, local, onOpen }: { path: string; local?: string | undefined; onOpen: (u: string) => void }) {
   const url = useSignedUrl('attachments', path, local ?? null)
