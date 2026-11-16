@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Camera, Crown, LogOut, ShieldCheck, ShieldOff, UserMinus, UserPlus, Check, Pencil, Flag } from 'lucide-react'
+import { Camera, Crown, LogOut, ShieldCheck, ShieldOff, UserMinus, UserPlus, Check, Pencil, Flag, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { uploadMedia, useSignedUrl } from '@/lib/flux/media'
@@ -64,7 +64,18 @@ export function ChatManage({ conv, selfId, people, friends, avatars, photoPath, 
     const up = await uploadMedia(f, selfId, undefined, 'avatars')
     setBusy(false)
     if (!up.path) { toast.error('فشل رفع الصورة'); return }
-    if (await act('avatar', undefined, up.path, 'اتغيّرت الصورة')) setPath(up.path)
+    const old = path
+    if (await act('avatar', undefined, up.path, 'اتغيّرت الصورة')) { setPath(up.path); if (old) void supabase.storage.from('avatars').remove([old]) }
+  }
+
+  async function removePhoto() {
+    if (!path || busy) return
+    if (!window.confirm('تحذف الصورة نهائياً؟')) return
+    setBusy(true)
+    const rm = await supabase.storage.from('avatars').remove([path])
+    setBusy(false)
+    if (rm.error) { toast.error('تعذر حذف الصورة. اتأكد إنك شغّلت ملف SQL الجديد'); return }
+    if (await act('avatar', undefined, '', 'اتحذفت الصورة')) setPath('')
   }
 
   const candidates = friends.filter(f => !conv.members.includes(f.id))
@@ -77,7 +88,7 @@ export function ChatManage({ conv, selfId, people, friends, avatars, photoPath, 
     <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
         <Avatar name={conv.title ?? label} src={photo || undefined} />
-        {isAdmin && <button type="button" className="fx-chip" disabled={busy} onClick={() => file.current?.click()}><Camera size={14} /> تغيير الصورة</button>}
+        {isAdmin && <div style={{ display: 'flex', gap: 6 }}><button type="button" className="fx-chip" disabled={busy} onClick={() => file.current?.click()}><Camera size={14} /> تغيير الصورة</button>{path && <button type="button" className="fx-chip" disabled={busy} style={{ color: '#e5484d' }} onClick={() => void removePhoto()}><Trash2 size={14} /> حذف الصورة</button>}</div>}
         {!editName
           ? <b>{conv.title ?? label}{isAdmin && <button type="button" aria-label="تعديل الاسم" style={{ background: 'none', border: 0, marginInlineStart: 6, cursor: 'pointer', color: 'inherit' }} onClick={() => setEditName(true)}><Pencil size={14} /></button>}</b>
           : <div className="fx-pw" style={{ width: '100%' }}><input value={title} maxLength={100} onChange={e => setTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && title.trim()) void act('rename', undefined, title.trim(), 'اتغيّر الاسم').then(() => setEditName(false)) }} /></div>}
