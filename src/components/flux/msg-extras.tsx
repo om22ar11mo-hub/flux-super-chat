@@ -12,6 +12,11 @@ const fmt = (iso: string) => new Date(iso).toLocaleString('ar', { hour: '2-digit
 /** @mention helpers */
 export const STORY_TOKEN = /⟦story:([0-9a-f-]{36})⟧\n?/
 export const STICKER_BODY = '⟦sticker⟧'
+export const isStickerBody = (b: string | null | undefined): boolean => !!b && b.startsWith(STICKER_BODY)
+/** Sticker message body = token, optionally followed by |creator-name. */
+export const stickerBody = (author?: string | null): string => STICKER_BODY + (author?.trim() ? '|' + author.trim().slice(0, 30) : '')
+export const stickerAuthorRaw = (b: string): string => (b.startsWith(STICKER_BODY + '|') ? b.slice(STICKER_BODY.length + 1).trim() : '')
+export const stickerAuthor = (b: string): string => stickerAuthorRaw(b) || 'FLUX'
 export function isMentionOf(body: string, username: string | undefined): boolean {
   if (!body.includes('@')) return false
   if (/(^|\s)@(الكل|everyone|all)(\s|$|[.,!؟?])/i.test(body)) return true
@@ -46,15 +51,26 @@ export function MentionPicker({ query, members, people, avatars, onPick }: {
 }
 
 /** Who read the message (real data: each member's last_read_at). */
-export function MessageInfoSheet({ msg, convId, selfId, people, avatars, onClose }: {
-  msg: { id: string; created_at: string; sender_id: string }; convId: string; selfId: string; people: Record<string, P>; avatars: Record<string, string>; onClose: () => void
+export function MessageInfoSheet({ msg, convId, memberIds, communityId, selfId, people, avatars, onClose }: {
+  msg: { id: string; created_at: string; sender_id: string }; convId: string; memberIds?: string[] | undefined; communityId?: string | undefined; selfId: string; people: Record<string, P>; avatars: Record<string, string>; onClose: () => void
 }) {
   const [rows, setRows] = useState<{ user_id: string; last_read_at: string | null }[] | null>(null)
   useEffect(() => {
     let alive = true
-    void supabase.from('conversation_members').select('user_id,last_read_at').eq('conversation_id', convId).then(r => { if (alive) setRows((r.data ?? []) as { user_id: string; last_read_at: string | null }[]) })
+    void (async () => {
+      const r = await supabase.from('conversation_members').select('user_id,last_read_at').eq('conversation_id', convId)
+      const byId = new Map<string, string | null>()
+      for (const x of (r.data ?? []) as { user_id: string; last_read_at: string | null }[]) byId.set(x.user_id, x.last_read_at)
+      // everyone the chat knows as a member (rooms / communities too) who has no read-row yet counts as "not seen"
+      for (const id of memberIds ?? []) if (!byId.has(id)) byId.set(id, null)
+      if (communityId) {
+        const c = await supabase.from('community_members').select('user_id').eq('community_id', communityId)
+        for (const x of (c.data ?? []) as { user_id: string }[]) if (!byId.has(x.user_id)) byId.set(x.user_id, null)
+      }
+      if (alive) setRows([...byId].map(([user_id, last_read_at]) => ({ user_id, last_read_at })))
+    })()
     return () => { alive = false }
-  }, [convId])
+  }, [convId, communityId, memberIds])
   const others = (rows ?? []).filter(r => r.user_id !== msg.sender_id)
   const read = others.filter(r => r.last_read_at && r.last_read_at >= msg.created_at)
   const unread = others.filter(r => !(r.last_read_at && r.last_read_at >= msg.created_at))
