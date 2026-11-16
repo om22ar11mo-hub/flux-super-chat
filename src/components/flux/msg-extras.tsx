@@ -5,7 +5,7 @@ import { useSignedUrl } from '@/lib/flux/media'
 import { Avatar } from './primitives'
 import { Sheet } from './overlays'
 
-type P = { id: string; username: string; display_name: string }
+type P = { id: string; username: string;  display_name?: string | null }
 const nm = (p?: P) => (p ? p.display_name || p.username : 'مستخدم')
 const fmt = (iso: string) => new Date(iso).toLocaleString('ar', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })
 
