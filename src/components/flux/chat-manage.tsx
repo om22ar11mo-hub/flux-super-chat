@@ -11,7 +11,7 @@ import { ReportSheet } from './report-sheet'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any
 
-type P = { id: string; username: string; display_name: string }
+type P = { id: string; username: string; display_name?: string | null}
 type Role = 'member' | 'admin'
 const nm = (p?: P) => (p ? p.display_name || p.username : 'مستخدم')
 
