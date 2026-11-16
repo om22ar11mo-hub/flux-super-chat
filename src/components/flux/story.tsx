@@ -174,7 +174,7 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
     if (!s || !mine) { setViewers([]); return }
     let alive = true
     const load = async () => {
-      let r = await supabase.from('status_views').select('viewer_id,viewed_at,liked' as never).eq('status_id', s.id).order('viewed_at', { ascending: false })
+      let r: any = await supabase.from('status_views').select('viewer_id,viewed_at,liked' as never).eq('status_id', s.id).order('viewed_at', { ascending: false })
       if (r.error) r = await supabase.from('status_views').select('viewer_id,viewed_at').eq('status_id', s.id).order('viewed_at', { ascending: false })
       if (!alive) return
       const rows = (r.data ?? []) as unknown as { viewer_id: string; viewed_at: string; liked?: boolean }[]
