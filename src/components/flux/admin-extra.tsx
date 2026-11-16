@@ -118,7 +118,8 @@ export function AdminBroadcast() {
         const uid = (await supabase.auth.getUser()).data.user?.id ?? 'admin'
         const safe = file.name.replace(/[^\w.\-]+/g, '_').slice(-60)
         const path = `${uid}/${crypto.randomUUID()}-${safe}`
-        const up = await supabase.storage.from('announcements').upload(path, file, { contentType: file.type || undefined })
+        const up = await supabase.storage.from('announcements').upload(path, file, { ...(file.type ? { contentType: file.type } : {}) }
+                                                                       
         if (up.error) { toast.error(`فشل رفع الملف: ${up.error.message}`); return }
         m_path = path; m_name = file.name
         m_kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : 'file'
