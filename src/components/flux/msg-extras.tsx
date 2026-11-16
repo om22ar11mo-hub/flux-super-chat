@@ -34,7 +34,7 @@ export function MentionPicker({ query, members, people, avatars, onPick }: {
 }) {
   const q = query.toLowerCase()
   const list = members.map(id => people[id]).filter((p): p is P => !!p)
-    .filter(p => !q || p.username.toLowerCase().includes(q) || (p.display_name ?? '').toLowerCase().includes(q)).slice(0, 8)
+    .filter(p => !q || p.username.toLowerCase().includes(q) || (p.display_name ?? '').toLowerCase().includes(q))
   const showAll = !q || 'الكل'.startsWith(q) || 'everyone'.startsWith(q)
   if (!list.length && !showAll) return null
   return <div dir="rtl" style={{ maxHeight: 220, overflowY: 'auto', background: 'var(--glass, rgba(127,127,127,.18))', backdropFilter: 'blur(10px)', borderRadius: 14, margin: '0 10px 6px', padding: 4 }}>
