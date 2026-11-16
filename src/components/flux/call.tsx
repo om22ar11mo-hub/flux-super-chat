@@ -3,6 +3,7 @@ import { Mic, MicOff, Moon, Phone, PhoneOff, Video, VideoOff, Volume1, Volume2 }
 import { supabase } from '@/integrations/supabase/client'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { Avatar } from './primitives'
+import { toast } from 'sonner'
 import { getIceServers } from '@/lib/flux/turn.functions'
 
 export type CallKind = 'audio' | 'video'
@@ -83,8 +84,11 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
   const localRef = useRef<HTMLVideoElement | null>(null)
   const remoteRef = useRef<HTMLVideoElement | null>(null)
 
+  const ringLoop = useRef<number | undefined>(undefined)
+  const ringCh = useRef<RealtimeChannel | null>(null)
   const cleanup = useCallback(() => {
     window.clearInterval(timer.current); secRef.current = 0
+    window.clearInterval(ringLoop.current); if (ringCh.current) { void supabase.removeChannel(ringCh.current); ringCh.current = null }
     pc.current?.close(); pc.current = null; pendingIce.current = []
     localStream.current?.getTracks().forEach(t => t.stop()); localStream.current = null
     if (room.current) void supabase.removeChannel(room.current); room.current = null
@@ -173,6 +177,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
     joinRoom(id, async m => {
       if (m.callId !== id) return
       if (m.t === 'accept') {
+        window.clearInterval(ringLoop.current)
         await refreshIce()
         const conn = makePeer(id)
         await attachLocal(k)
@@ -190,12 +195,20 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
       }
     })
     // ring the peer's inbox
+    // (repeats every 4 s for ~45 s, so someone who opens the app a few seconds late still gets the call)
     const inboxCh = supabase.channel(`flux-call-inbox-${to}`)
+    ringCh.current = inboxCh
+    const ring = () => void inboxCh.send({ type: 'broadcast', event: 'ring', payload: { callId: id, from: userId, fromName: myName, kind: k } })
+    let tries = 0
     inboxCh.subscribe(status => {
-      if (status === 'SUBSCRIBED') {
-        void inboxCh.send({ type: 'broadcast', event: 'ring', payload: { callId: id, from: userId, fromName: myName, kind: k } })
-          .then(() => supabase.removeChannel(inboxCh))
-      }
+      if (status !== 'SUBSCRIBED') return
+      ring()
+      window.clearInterval(ringLoop.current)
+      ringLoop.current = window.setInterval(() => {
+        tries += 1
+        if (tries > 11 || callId.current !== id) { window.clearInterval(ringLoop.current); void supabase.removeChannel(inboxCh); if (ringCh.current === inboxCh) ringCh.current = null; return }
+        ring()
+      }, 4000)
     })
   }, [userId, phase, myName, joinRoom, makePeer, attachLocal, send, beginTimer, cleanup, addIce, flushIce, logCall])
 
@@ -251,7 +264,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
 
   const toggleSpeaker = useCallback(async () => {
     const el = remoteRef.current as (HTMLVideoElement & { setSinkId?: (id: string) => Promise<void> }) | null
-    if (!el?.setSinkId) return
+    if (!el?.setSinkId) { toast.info('تبديل السماعة بيتحكم فيه نظام الأندرويد في المتصفح. هيشتغل كامل في تطبيق الأندرويد'); return }
     try {
       const outs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput')
       const ear = outs.find(d => /ear|handset|receiver|communications|سماعة الأذن/i.test(d.label))
@@ -353,7 +366,7 @@ export function CallOverlay({ call }: { call: CallState }) {
           <>
             <button className={`call-btn ${call.muted ? 'call-btn-off' : ''}`} onClick={call.toggleMute} aria-label="كتم الصوت">{call.muted ? <MicOff /> : <Mic />}</button>
             {call.kind === 'video' && <button className={`call-btn ${call.cameraOff ? 'call-btn-off' : ''}`} onClick={call.toggleCamera} aria-label="إيقاف الكاميرا">{call.cameraOff ? <VideoOff /> : <Video />}</button>}
-            {call.phase === 'active' && call.canSpeaker && <button className={`call-btn ${call.speaker ? 'call-btn-on' : ''}`} onClick={call.toggleSpeaker} aria-label="مكبر الصوت">{call.speaker ? <Volume2 /> : <Volume1 />}</button>}
+            {call.phase === 'active' && <button className={`call-btn ${call.speaker ? 'call-btn-on' : ''}`} onClick={call.toggleSpeaker} aria-label="مكبر الصوت">{call.speaker ? <Volume2 /> : <Volume1 />}</button>}
             {call.phase === 'active' && call.kind === 'audio' && <button className="call-btn" onClick={call.toggleDim} aria-label="شاشة سوداء"><Moon /></button>}
             <button className="call-btn call-decline" onClick={call.hangup} aria-label="إنهاء المكالمة"><PhoneOff /></button>
           </>
