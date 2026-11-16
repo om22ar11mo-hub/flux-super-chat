@@ -9,7 +9,7 @@ import { ReportSheet } from './report-sheet'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any
 
-type P = { id: string; username: string; display_name: string; public_id?: string | null }
+type P = { id: string; username: string; display_name?: string | null; public_id?: string | null }
 
 /** Tap on someone's photo: view photo, call, message, info, and give them your own private name. */
 export function ProfileMenu({ person, avatar, isSelf, onClose, onViewPhoto, onCall, onMessage, onRenamed }: {
