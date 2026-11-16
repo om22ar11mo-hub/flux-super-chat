@@ -20,8 +20,8 @@ import { InboxRows } from './inbox'
 import { ProfileMenu } from './profile-menu'
 import { ChatManage } from './chat-manage'
 import { ReportSheet, type ReportType } from './report-sheet'
-import { EmojiStickerPanel } from './stickers'
-import { MentionText, MentionPicker, MessageInfoSheet, ReactionsSheet, StoryRef, STORY_TOKEN, STICKER_BODY, isMentionOf } from './msg-extras'
+import { EmojiStickerPanel, StickerActionSheet, StickerMaker } from './stickers'
+import { MentionText, MentionPicker, MessageInfoSheet, ReactionsSheet, StoryRef, STORY_TOKEN, isStickerBody, stickerBody, isMentionOf } from './msg-extras'
 import { startAccountSync } from '@/lib/flux/accounts'
 import { useVault, VaultModal } from './vault'
 import { AiPanel } from './ai-panel'
@@ -45,7 +45,7 @@ async function markReadSrv(cid: string, uid: string) {
 }
 const isColErr = (e?: { message?: string } | null) => !!e && /updated_at|column|schema cache/i.test(e.message ?? '')
 const dayKey = (iso: string) => new Date(iso).toDateString()
-const friendlyBody = (b: string | null | undefined) => { const t = b ?? ''; if (t === STICKER_BODY) return '🏷️ ملصق'; if (STORY_TOKEN.test(t)) return '↩️ رد على حالة: ' + t.replace(STORY_TOKEN, '').slice(0, 60); return t }
+const friendlyBody = (b: string | null | undefined) => { const t = b ?? ''; if (isStickerBody(t)) return '🏷️ ملصق'; if (STORY_TOKEN.test(t)) return '↩️ رد على حالة: ' + t.replace(STORY_TOKEN, '').slice(0, 60); return t }
 function dayLabel(iso: string) {
   const d = new Date(iso); const n = new Date(); const y = new Date(); y.setDate(n.getDate() - 1)
   if (d.toDateString() === n.toDateString()) return 'اليوم'
@@ -110,6 +110,8 @@ export function Messenger() {
   const [vaultOpen, setVaultOpen] = useState(false)
   const [pendingHide, setPendingHide] = useState<string | null>(null)
   const [lightbox, setLightbox] = useState('')
+  const [stickerFor, setStickerFor] = useState<Msg | null>(null)
+  const [stickerEdit, setStickerEdit] = useState<{ file: File; author: string } | null>(null)
   const [profileFor, setProfileFor] = useState<string | null>(null)
   const [reportFor, setReportFor] = useState<{ type: ReportType; id: string; label?: string } | null>(null)
   const [infoFor, setInfoFor] = useState<Msg | null>(null)
@@ -462,12 +464,12 @@ async function sendText() {
     const el = document.getElementById('msg-' + id)
     if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.style.outline = '2px solid #ff9f1c'; window.setTimeout(() => { el.style.outline = '' }, 1600) }
   }
-  async function sendSticker(path: string) {
+  async function sendSticker(path: string, author: string | null) {
     setShowEmoji(false)
     const dl = await supabase.storage.from('stickers').download(path)
     if (dl.error || !dl.data) { toast.error('تعذر تحميل الملصق'); return }
     const ext = path.split('.').pop() ?? 'webp'
-    await sendFile(new File([dl.data], `sticker.${ext}`, { type: dl.data.type || 'image/webp' }), 'image', STICKER_BODY)
+    await sendFile(new File([dl.data], `sticker.${ext}`, { type: dl.data.type || 'image/webp' }), 'image', stickerBody(author))
   }
   async function sendFile(file: File | undefined, forceKind?: string, bodyOverride?: string) {
   if (!file || !selected || !user) return
@@ -810,12 +812,12 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
             return <Fragment key={m._k ?? m.id}>
             {newDay && <div className="fx-day">{dayLabel(m.created_at)}</div>}
             
-            <div className={`message-bubble no-select ${isMe ? 'outgoing' : 'incoming'} ${m.deleted_at ? 'deleted' : ''} ${m.id.startsWith('temp-') ? 'sending' : ''}`} id={`msg-${m.id}`} style={m.body === STICKER_BODY && m.kind === 'image' ? { background: 'transparent', boxShadow: 'none' } : undefined} {...lp(() => setActionFor(m))}
+            <div className={`message-bubble no-select ${isMe ? 'outgoing' : 'incoming'} ${m.deleted_at ? 'deleted' : ''} ${m.id.startsWith('temp-') ? 'sending' : ''}`} id={`msg-${m.id}`} style={isStickerBody(m.body) && m.kind === 'image' ? { background: 'transparent', boxShadow: 'none' } : undefined} {...lp(() => setActionFor(m))}
               onTouchStart={e => { const t = e.touches[0]; swipe.current = t ? { x: t.clientX, y: t.clientY } : null }}
               onTouchEnd={e => { const t = e.changedTouches[0]; const o = swipe.current; swipe.current = null; if (!t || !o || m.deleted_at || m.id.startsWith('temp-')) return; const dx = t.clientX - o.x; const dy = Math.abs(t.clientY - o.y); if (Math.abs(dx) > 70 && dy < 35) { setReplyTo(m); try { navigator.vibrate?.(15) } catch { /* unsupported */ } } }}>
               {selected.kind !== 'direct' && !isMe && <button type="button" onClick={() => setProfileFor(m.sender_id)} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 0, padding: 0, marginBottom: 4, fontWeight: 700, fontSize: 12, color: 'inherit', opacity: .9, cursor: 'pointer' }}><Avatar name={label(people[m.sender_id])} src={avatars[m.sender_id]} small /><span>{label(people[m.sender_id])}</span></button>}
-              {m.reply_to && (() => { const o = messages.find(x => x.id === m.reply_to); return <div style={{ borderInlineStart: '3px solid currentColor', padding: '2px 8px', marginBottom: 4, opacity: .75, fontSize: 12, borderRadius: 4 }}><b>{o ? (o.sender_id === user.id ? 'أنت' : label(people[o.sender_id])) : ''}</b><p style={{ margin: 0 }}>{o ? (o.deleted_at ? 'رسالة محذوفة' : (o.body || 'مرفق')) : 'رسالة غير متاحة'}</p></div> })()}
-              {m.kind === 'image' && m.attachment_path && (m.body === STICKER_BODY ? <div style={{ width: 150 }}><MediaImage path={m.attachment_path} local={m._local} onOpen={setLightbox} /></div> : <MediaImage path={m.attachment_path} local={m._local} onOpen={setLightbox} />)}
+              {m.reply_to && (() => { const o = messages.find(x => x.id === m.reply_to); return <div style={{ borderInlineStart: '3px solid currentColor', padding: '2px 8px', marginBottom: 4, opacity: .75, fontSize: 12, borderRadius: 4 }}><b>{o ? (o.sender_id === user.id ? 'أنت' : label(people[o.sender_id])) : ''}</b><p style={{ margin: 0 }}>{o ? (o.deleted_at ? 'رسالة محذوفة' : (friendlyBody(o.body) || 'مرفق')) : 'رسالة غير متاحة'}</p></div> })()}
+              {m.kind === 'image' && m.attachment_path && (isStickerBody(m.body) ? <div style={{ width: 150 }}><MediaImage path={m.attachment_path} local={m._local} onOpen={() => { if (!m.id.startsWith('temp-')) setStickerFor(m) }} /></div> : <MediaImage path={m.attachment_path} local={m._local} onOpen={setLightbox} />)}
               {m.kind === 'video' && m.attachment_path && <MediaVideo path={m.attachment_path} local={m._local} />}
               {m.kind === 'voice' && m.attachment_path && <VoiceBubble path={m._local ?? m.attachment_path} mine={isMe} />}
               {m.kind === 'file' && m.attachment_path && <FileAttachment path={m.attachment_path} name={m.body} />}
@@ -850,7 +852,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
 
         {editing && <div className="reply-preview"><div><span>{tr('editing')}</span><p>{editing.body}</p></div><IconButton label={tr('cancel')} onClick={() => { setEditing(null); setInput('') }}><X size={14} /></IconButton></div>}
         {mentionQ !== null && selected && selected.kind !== 'direct' && <MentionPicker query={mentionQ} members={selected.members.filter(id => id !== user.id)} people={people} avatars={avatars} onPick={h => { setInput(v => v.replace(/(^|\s)@([\w\u0600-\u06FF._-]*)$/, `$1@${h} `)); setMentionQ(null); taRef.current?.focus() }} />}
-        {showEmoji && <EmojiStickerPanel userId={user.id} onEmoji={e => setInput(v => v + e)} onSticker={p => void sendSticker(p)} />}
+        {showEmoji && <EmojiStickerPanel userId={user.id} onEmoji={e => setInput(v => v + e)} onSticker={(p, a) => void sendSticker(p, a)} />}
         {showAttach && <AttachPanel items={attachments.map(a => ({ id: a.id, label: tr(a.id), icon: a.icon, color: a.color }))} onPick={pickAttach} />}
         {recSec >= 0 && <RecorderBar seconds={recSec} levels={levels} onCancel={() => stopRecording(false)} onSend={() => stopRecording(true)} cancelLabel={tr('cancel')} sendLabel={tr('send')} />}
         {isChannelReadOnly ? <div className="fx-readonly"><Radio size={16} /> القناة دي للقراءة فقط — صاحب القناة بس هو اللي بينشر</div> : <footer className={`chat-composer ${recSec >= 0 ? 'is-recording' : ''}`}>
@@ -891,6 +893,8 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
 
     {!selected && <Dock items={tabs.map(t => ({ id: t.id, label: tr('tab_' + t.id), icon: t.icon }))} active={tab} badge={{ chats: convs.reduce((n, c) => n + (prefs.muted.includes(c.id) || vault.hidden.includes(c.id) ? 0 : c.unread), 0) }} onChange={id => { setTab(id); setSelectedId(null) }} onAi={() => setShowAi(true)} />}
 
+    {stickerFor?.attachment_path && <StickerActionSheet path={stickerFor.attachment_path} body={stickerFor.body} mine={stickerFor.sender_id === user.id} userId={user.id} onClose={() => setStickerFor(null)} onEdit={(file, author) => { setStickerFor(null); setStickerEdit({ file, author }) }} />}
+    {stickerEdit && <StickerMaker userId={user.id} initialFile={stickerEdit.file} initialAuthor={stickerEdit.author} onClose={() => setStickerEdit(null)} onSaved={() => setStickerEdit(null)} />}
     {actionFor && <MessageMenu msg={actionFor} isMe={actionFor.sender_id === user.id} mineEmoji={reactions[actionFor.id]?.find(r => r.user_id === user.id)?.emoji} emojis={EMOJIS} canEdit={actionFor.sender_id === user.id && !actionFor.id.startsWith('temp-')}
       canModerate={!!selected && selected.kind !== 'direct' && (selected.ownerId === user.id || adminConvs.has(selected.id))} onInfo={() => { setInfoFor(actionFor); setActionFor(null) }} onReport={() => { setReportFor({ type: 'message', id: actionFor.id, label: actionFor.body }); setActionFor(null) }} onClose={() => setActionFor(null)} onReact={e => void react(actionFor, e)} onReply={() => { setReplyTo(actionFor); setActionFor(null) }} onCopy={() => void copyMsg(actionFor)} onEdit={() => startEdit(actionFor)} onDeleteMe={() => void deleteForMe(actionFor)} onDeleteAll={() => void deleteForAll(actionFor)} />}
 
@@ -918,7 +922,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
     {composer && <StatusComposer me={user.id} friends={friends} avatars={avatars} initialFile={composer.file} onClose={() => setComposer(null)} onPosted={() => void loadData()} />}
     {vaultOpen && <VaultModal vault={vault} pendingHide={pendingHide} chats={convs.map(c => ({ id: c.id, name: convName(c), lastBody: c.lastBody, avatar: convAvatar(c) }))}
       onWiped={() => void loadData()} onClose={() => { setVaultOpen(false); setPendingHide(null) }} onOpen={id => { setVaultOpen(false); setTab('chats'); setSelectedId(id) }} />}
-    {infoFor && selected && <MessageInfoSheet msg={infoFor} convId={selected.id} selfId={user.id} people={people} avatars={avatars} onClose={() => setInfoFor(null)} />}
+    {infoFor && selected && <MessageInfoSheet msg={infoFor} convId={selected.id} memberIds={selected.members} communityId={selected.communityId} selfId={user.id} people={people} avatars={avatars} onClose={() => setInfoFor(null)} />}
     {reactionsFor && <ReactionsSheet items={reactions[reactionsFor] ?? []} people={people} avatars={avatars} onClose={() => setReactionsFor(null)} />}
     {reportFor && <ReportSheet type={reportFor.type} id={reportFor.id} label={reportFor.label} onClose={() => setReportFor(null)} />}
     {profileFor && people[profileFor] && <ProfileMenu person={people[profileFor]!} avatar={avatars[profileFor]} isSelf={profileFor === user.id} onClose={() => setProfileFor(null)} onViewPhoto={setLightbox} onCall={k => startCall(profileFor, k)} onMessage={() => void startDirectWith(profileFor)} onRenamed={() => void loadData()} />}
