@@ -136,7 +136,7 @@ function StickerMaker({ userId, onClose, onSaved }: { userId: string; onClose: (
       const up = await supabase.storage.from('stickers').upload(path, out, { contentType: out.type })
       if (up.error) { toast.error(`فشل الرفع: ${up.error.message}`); return }
       const r = await db.from('user_stickers').insert({ path })
-      if (r.error) { toast.error('تعذر حفظ الملصق. اتأكد إنك شغّلت ملف SQL الجديد'); return }
+      if (r.error) { toast.error(`تعذر حفظ الملصق: ${r.error.message}`); return }
       toast.success('اتعمل الملصق'); onSaved()
     } finally { setBusy(false) }
   }
