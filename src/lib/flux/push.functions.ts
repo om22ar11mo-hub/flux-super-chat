@@ -120,3 +120,30 @@ export const notifyCall = createServerFn({ method: 'POST' })
     const sent = await pushTo(sb, cfg, (sr.data ?? []) as SubRow[], { title: data.kind === 'video' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة', body: name, tag: 'flux-call', url: '/', call: true }, { ttl: 45, urgency: 'high' })
     return { sent }
   })
+
+/** Diagnostics: checks the server side and sends a test push to every device of the caller. */
+export const pushDiagnose = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ endpoint: z.string().max(1000).optional() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const out: { vapid: boolean; devices: number; thisDevice: boolean; results: { host: string; status: number }[]; error?: string } = { vapid: false, devices: 0, thisDevice: false, results: [] }
+    try {
+      const sb = await adminDb()
+      const cfg = await readVapid(sb)
+      out.vapid = !!cfg
+      const sr = await sb.from('push_subscriptions').select('endpoint,p256dh,auth').eq('user_id', context.userId).limit(20)
+      if (sr.error) { out.error = sr.error.message; return out }
+      const subs = (sr.data ?? []) as SubRow[]
+      out.devices = subs.length
+      out.thisDevice = !!data.endpoint && subs.some(s => s.endpoint === data.endpoint)
+      if (cfg) {
+        const { sendWebPush } = await import('./webpush.server')
+        for (const sub of subs) {
+          const r = await sendWebPush(sub, { title: 'FLUX', body: 'اختبار الإشعارات ✅', tag: 'flux-test', url: '/', call: true }, cfg, { ttl: 60, urgency: 'high' })
+          out.results.push({ host: new URL(sub.endpoint).hostname, status: r.status })
+          if (r.gone) await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint)
+        }
+      }
+    } catch (e) { out.error = e instanceof Error ? e.message : String(e) }
+    return out
+  })
