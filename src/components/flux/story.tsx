@@ -378,12 +378,14 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
     <footer>
       {!file && <div className="fx-compose-bgs">{STORY_BGS.map((g, k) => <button type="button" key={k} aria-label={`خلفية ${k + 1}`} className={bg === k ? 'on' : ''} style={{ background: g }} onClick={() => setBg(k)} />)}</div>}
       <div className="fx-compose-tools">
-        <button type="button" className="fx-chip" onClick={() => pick.current?.click()}><ImageIcon size={15} /> {file ? 'غيّر' : 'صورة / فيديو'}</button>
-        {file && <button type="button" className="fx-chip" onClick={() => setFile(null)}><Type size={15} /> نص</button>}
-        <button type="button" className="fx-chip" onClick={() => setAudOpen(true)}><Lock size={15} /> {audLabel(aud.mode, aud.ids.length)}</button>
-        <button type="button" className="fx-chip" aria-pressed={allowRepost} onClick={() => setAllowRepost(v => !v)}><Repeat2 size={15} /> {allowRepost ? 'الريبوست مسموح' : 'الريبوست ممنوع'}</button>
-        <button type="button" className="fx-primary" disabled={busy || (!file && !text.trim())} onClick={() => void post()}>{busy ? <Loader2 size={16} className="spin" /> : <Send size={16} />} نشر</button>
-      </div>
+<div style={{ display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto', flex: 1, minWidth: 0, paddingBottom: 2, WebkitOverflowScrolling: 'touch' }}>
+        <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => pick.current?.click()}><ImageIcon size={15} /> {file ? 'غيّر' : 'صورة / فيديو'}</button>
+        {file && <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setFile(null)}><Type size={15} /> نص</button>}
+        <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setAudOpen(true)}><Lock size={15} /> {audLabel(aud.mode, aud.ids.length)}</button>
+        <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-pressed={allowRepost} onClick={() => setAllowRepost(v => !v)}><Repeat2 size={15} /> {allowRepost ? 'الريبوست مسموح' : 'الريبوست ممنوع'}</button>
+</div>
+        <button type="button" className="fx-primary" style={{ flexShrink: 0 }} disabled={busy || (!file && !text.trim())} onClick={() => void post()}>{busy ? <Loader2 size={16} className="spin" /> : <Send size={16} />} نشر</button>
+</div>
     </footer>
     {audOpen && <AudienceSheet mode={aud.mode} ids={aud.ids} friends={friends} avatars={avatars} onSave={(m, ids) => setAud({ mode: m, ids })} onClose={() => setAudOpen(false)} />}
     <input ref={pick} hidden type="file" accept="image/*,video/*" onChange={e => { choose(e.target.files?.[0]); e.target.value = '' }} />
