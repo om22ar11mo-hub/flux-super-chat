@@ -5,6 +5,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
 import { Avatar } from './primitives'
 import { toast } from 'sonner'
 import { getIceServers } from '@/lib/flux/turn.functions'
+import { notifyCall } from '@/lib/flux/push.functions'
 
 export type CallKind = 'audio' | 'video'
 type Phase = 'idle' | 'outgoing' | 'incoming' | 'active'
@@ -174,6 +175,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
     const id = crypto.randomUUID()
     callId.current = id; peerId.current = to; isCaller.current = true; logged.current = false
     setKind(k); setPeerName(name); setPeerAvatar(avatar); setPhase('outgoing')
+void notifyCall({ data: { to, kind: k } }).catch(() => undefined)
     joinRoom(id, async m => {
       if (m.callId !== id) return
       if (m.t === 'accept') {
