@@ -819,3 +819,4 @@ html[data-theme='light'] .ai-glowing-orb {
     border: none;
   }
 }
+html, body { overscroll-behavior: none; }
