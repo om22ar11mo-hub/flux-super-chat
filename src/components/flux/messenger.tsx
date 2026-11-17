@@ -21,6 +21,8 @@ import { ProfileMenu } from './profile-menu'
 import { ChatManage } from './chat-manage'
 import { ReportSheet, type ReportType } from './report-sheet'
 import { EmojiStickerPanel, StickerActionSheet, StickerMaker } from './stickers'
+import { PushManager } from './push'
+import { notifyMessage } from '@/lib/flux/push.functions'
 import { MentionText, MentionPicker, MessageInfoSheet, ReactionsSheet, StoryRef, STORY_TOKEN, isStickerBody, stickerBody, isMentionOf } from './msg-extras'
 import { startAccountSync } from '@/lib/flux/accounts'
 import { useVault, VaultModal } from './vault'
@@ -456,6 +458,7 @@ async function sendText() {
   if (r.error) { toast.error(isChannelReadOnly ? 'النشر في القناة لمالكها فقط' : `تعذر الإرسال: ${r.error.message}`); setInput(body); return }
   const saved = r.data as unknown as Msg
   setMessages(ms => ms.some(x => x.id === saved.id) ? ms : [...ms, saved])
+  void notifyMessage({ data: { conversation_id: selected.id, body: body.slice(0, 300), kind: 'text' } }).catch(() => undefined)
 }
 
   function jumpMention() {
@@ -518,6 +521,7 @@ async function sendText() {
       setMessages(prev => prev.filter(m => m.id !== tempId))
     } else {
       // keep the same React key + local preview so the image/video never reloads when the real row arrives
+      void notifyMessage({ data: { conversation_id: convId, body: (bodyOverride ?? file.name).slice(0, 300), kind } }).catch(() => undefined)
       const real = { ...(r.data as unknown as Msg), _k: tempId, _local: localUrl }
       setMessages(prev => {
         const withoutDup = prev.filter(m => m.id !== real.id)
@@ -717,6 +721,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
             <div className="contact-copy"><span className="contact-name">طلبات الصداقة</span><span className="contact-excerpt">لديك {incoming.length} طلب جديد</span></div>
             <ChevronLeft size={17} />
           </Button>}
+          <PushManager userId={user.id} muted={prefs.muted} />
           <InboxRows uid={user.id} />
           <button type="button" className="vault-entry" onClick={() => { setPendingHide(null); setVaultOpen(true) }}>
             <span className="fx-ico"><Lock size={18} /></span>
