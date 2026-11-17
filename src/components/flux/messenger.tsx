@@ -378,13 +378,23 @@ export function Messenger() {
     if (document.visibilityState === 'visible') void markReadSrv(cid, uid).then(() => loadData())
   }, [selectedId, user, loadThread, loadData])
 
-  // coming back to the app with a chat open = read now (never while the app is in the background)
+  // coming back to the app (or the network returning) = refresh the list and the open chat by itself,
+  // and mark the open chat read now (never while the app is in the background)
   useEffect(() => {
     if (!user) return
-    const vis = () => { const cid = selectedRef.current; if (document.visibilityState === 'visible' && cid) void markReadSrv(cid, user.id).then(() => loadData()) }
+    let last = 0
+    const vis = () => {
+      if (document.visibilityState !== 'visible') return
+      const now = Date.now(); if (now - last < 1500) return; last = now
+      void loadData()
+      const cid = selectedRef.current
+      if (cid) { void loadThread(cid); void markReadSrv(cid, user.id).then(() => loadData()) }
+    }
     document.addEventListener('visibilitychange', vis)
-    return () => document.removeEventListener('visibilitychange', vis)
-  }, [user, loadData])
+    window.addEventListener('online', vis)
+    window.addEventListener('pageshow', vis)
+    return () => { document.removeEventListener('visibilitychange', vis); window.removeEventListener('online', vis); window.removeEventListener('pageshow', vis) }
+  }, [user, loadData, loadThread])
 const messagesAreaRef = useRef<HTMLDivElement>(null)
 const isNearBottomRef = useRef(true)
 
