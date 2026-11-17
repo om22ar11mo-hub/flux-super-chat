@@ -28,16 +28,24 @@ self.addEventListener('message', e => {
 self.addEventListener('push', e => {
   let data = {}
   try { data = e.data ? e.data.json() : {} } catch { data = {} }
-  e.waitUntil(self.registration.showNotification(data.title || 'FLUX', {
-    body: data.body || '',
-    tag: data.tag || 'flux-call',
-    renotify: true,
-    requireInteraction: data.call !== false,
-    vibrate: [400, 200, 400, 200, 400, 200, 400],
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
-    data: { url: data.url || '/', call: !!data.call },
-  }))
+  const isCall = !!data.call
+  e.waitUntil((async () => {
+    // a message for the chat the person is looking at right now: the app already shows it
+    if (!isCall) {
+      const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      if (all.some(c => c.visibilityState === 'visible' && c.focused)) return
+    }
+    await self.registration.showNotification(data.title || 'FLUX', {
+      body: data.body || '',
+      tag: data.tag || (isCall ? 'flux-call' : 'flux-msg'),
+      renotify: true,
+      requireInteraction: isCall,
+      vibrate: isCall ? [400, 200, 400, 200, 400, 200, 400] : [120, 60, 120],
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      data: { url: data.url || '/', call: isCall },
+    })
+  })())
 })
 
 self.addEventListener('notificationclick', e => {
