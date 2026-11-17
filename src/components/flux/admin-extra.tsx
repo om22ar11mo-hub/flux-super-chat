@@ -14,6 +14,41 @@ type Person = { id: string; username: string; display_name: string }
 const label = (p?: Person) => (p ? `${p.display_name || p.username} (@${p.username})` : 'مستخدم')
 const when = (iso: string) => new Date(iso).toLocaleString('ar')
 
+/** Admin: who opened a broadcast and who has not yet. */
+function BroadcastReaders({ b }: { b: { id: string; audience: string[] | null } }) {
+  const [open, setOpen] = useState(false)
+  const [data, setData] = useState<{ seen: { id: string; p?: Person; at: string }[]; unseen: { id: string; p?: Person }[] } | null>(null)
+  useEffect(() => {
+    if (!open || data) return
+    void (async () => {
+      const rr = await db.from('broadcast_reads').select('user_id,read_at').eq('broadcast_id', b.id).limit(2000)
+      if (rr.error) { toast.error(`تعذر التحميل: ${rr.error.message}`); setOpen(false); return }
+      const reads = (rr.data ?? []) as { user_id: string; read_at: string }[]
+      let pq = db.from('profiles').select('id,username,display_name').limit(2000)
+      if (b.audience && b.audience.length) pq = pq.in('id', b.audience)
+      const pr = await pq
+      const ppl = new Map<string, Person>(((pr.data ?? []) as Person[]).map(x => [x.id, x]))
+      const seenIds = new Set(reads.map(r => r.user_id))
+      setData({
+        seen: reads.map(r => { const it: { id: string; p?: Person; at: string } = { id: r.user_id, at: r.read_at }; const pp = ppl.get(r.user_id); if (pp) it.p = pp; return it }),
+        unseen: [...ppl.values()].filter(x => !seenIds.has(x.id)).map(x => ({ id: x.id, p: x })),
+      })
+    })()
+  }, [open, data, b.id, b.audience])
+  return <div style={{ margin: '0 0 10px' }}>
+    <Button type="button" variant="outline" size="sm" onClick={() => setOpen(v => !v)}>{open ? 'إخفاء' : '👁 مين شافها؟'}</Button>
+    {open && !data && <p className="subtle">جاري التحميل…</p>}
+    {open && data && <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 8, maxHeight: 320, overflowY: 'auto' }}>
+      <b>شافوها ({data.seen.length})</b>
+      {data.seen.length === 0 && <p className="subtle">لسه محدش فتحها.</p>}
+      {data.seen.map(r => <div key={r.id} className="admin-content-row"><Check size={16} /><div><b>{label(r.p)}</b><p className="subtle">{when(r.at)}</p></div></div>)}
+      <b>لسه ما شافوهاش ({data.unseen.length})</b>
+      {data.unseen.map(r => <div key={r.id} className="admin-content-row"><X size={16} /><div><b>{label(r.p)}</b></div></div>)}
+      <p className="subtle">«شافها» معناها فتح شات FLUX بعد وصول الرسالة. الرسائل اللي اتبعتت قبل التحديث ده مش متسجّلة.</p>
+    </div>}
+  </div>
+}
+
 /** Admin panel > الدعم: list of users who wrote to support + reply box. */
 export function AdminSupport() {
   const [threads, setThreads] = useState<Thread[]>([])
@@ -165,8 +200,11 @@ export function AdminBroadcast() {
       </Button>
     </div>
     <h3>آخر الرسائل المرسلة</h3>
-    {hist.map(h => <div className="admin-content-row" key={h.id}>
+    {hist.map(h => <div key={h.id}>
+      <div className="admin-content-row">
       <Bell /><div><b>{h.body ? h.body.slice(0, 80) : (h.media_kind === 'image' ? '📷 صورة' : h.media_kind === 'video' ? '🎬 فيديو' : '📎 ملف')}</b><p className="subtle">{h.audience && h.audience.length ? `${h.audience.length} شخص` : 'الكل'} · {when(h.created_at)}</p></div>
+    </div>
+      <BroadcastReaders b={h} />
     </div>)}
   </div>
 }
