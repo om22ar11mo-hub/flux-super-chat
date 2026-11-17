@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Bell } from 'lucide-react'
 import { toast } from 'sonner'
-import { getPushKey, savePush } from '@/lib/flux/push.functions'
+import { getPushKey, savePush, pushDiagnose } from '@/lib/flux/push.functions'
 
 const DISMISS_KEY = 'flux-push-dismissed'
 const supported = (): boolean => typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
@@ -35,11 +35,47 @@ async function ensureSubscription(muted: string[]): Promise<'ok' | 'nokey' | 'fa
   return 'ok'
 }
 
+/** Step-by-step self test: tells exactly which step of the notification chain is broken. */
+async function runDiagnosis(muted: string[]): Promise<string[]> {
+  const L: string[] = []
+  const mark = (b: boolean) => (b ? '✅' : '❌')
+  const inFrame = window.self !== window.top
+  L.push(`${mark(!inFrame)} ${inFrame ? 'الصفحة جوه إطار (معاينة). افتح الرابط المنشور مباشرة' : 'الصفحة مفتوحة مباشرة'}`)
+  const sup = supported()
+  L.push(`${mark(sup)} المتصفح يدعم الإشعارات`)
+  if (!sup) { L.push('على الأيفون لازم تضيف الموقع للشاشة الرئيسية الأول'); return L }
+  L.push(`${mark(Notification.permission === 'granted')} إذن الإشعارات: ${Notification.permission}`)
+  let endpoint: string | undefined
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations()
+    L.push(`${mark(regs.length > 0)} Service Worker: ${regs.length ? 'مسجّل' : 'غير مسجّل'}`)
+    const reg = await Promise.race([navigator.serviceWorker.ready, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000))])
+    if (Notification.permission === 'granted') {
+      try { const r = await ensureSubscription(muted); L.push(`${mark(r === 'ok')} تسجيل الجهاز: ${r === 'ok' ? 'تمام' : r === 'nokey' ? 'مفاتيح السيرفر ناقصة' : 'فشل'}`) }
+      catch (e) { L.push(`❌ تسجيل الجهاز فشل: ${e instanceof Error ? e.message : String(e)}`) }
+    }
+    const sub = await reg.pushManager.getSubscription()
+    endpoint = sub?.endpoint
+    L.push(`${mark(!!sub)} اشتراك الجهاز عند المتصفح`)
+  } catch { L.push('❌ Service Worker مش جاهز') }
+  try {
+    const d = await pushDiagnose({ data: endpoint ? { endpoint } : {} })
+    L.push(`${mark(d.vapid)} مفاتيح السيرفر (VAPID)`)
+    L.push(`${mark(d.devices > 0)} أجهزة مسجلة على حسابك: ${d.devices}`)
+    L.push(`${mark(d.thisDevice)} الجهاز ده مسجّل في السيرفر`)
+    for (const r of d.results) L.push(`${r.status >= 200 && r.status < 300 ? '✅' : '❌'} إرسال تجريبي (${r.host}): ${r.status}`)
+    if (d.error) L.push(`❌ خطأ: ${d.error}`)
+  } catch (e) { L.push(`❌ السيرفر مش بيرد: ${e instanceof Error ? e.message : ''}`) }
+  return L
+}
+
 /** Mount once in the chat list: asks for permission (banner) and keeps the subscription in sync. */
 export function PushManager({ userId, muted }: { userId: string; muted: string[] }) {
   const [perm, setPerm] = useState<NotificationPermission>(() => (supported() ? Notification.permission : 'denied'))
   const [hidden, setHidden] = useState(() => { try { return Date.now() - Number(localStorage.getItem(DISMISS_KEY) ?? 0) < 3 * 86400000 } catch { return false } })
   const [busy, setBusy] = useState(false)
+  const [report, setReport] = useState<string[] | null>(null)
+  const [testing, setTesting] = useState(false)
   const mutedKey = muted.join(',')
 
   useEffect(() => {
@@ -64,11 +100,21 @@ export function PushManager({ userId, muted }: { userId: string; muted: string[]
   }
   function later() { try { localStorage.setItem(DISMISS_KEY, String(Date.now())) } catch { /* ignore */ } setHidden(true) }
 
-  if (!supported() || perm !== 'default' || hidden) return null
-  return <div dir="rtl" style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '8px 12px', padding: '10px 12px', borderRadius: 14, background: 'rgba(255,159,28,.14)', border: '1px solid rgba(255,159,28,.4)' }}>
+  async function test() {
+    if (testing) return
+    setTesting(true); setReport(['جاري الفحص…'])
+    try { setReport(await runDiagnosis(muted)) } finally { setTesting(false) }
+  }
+  const showBanner = supported() && perm === 'default' && !hidden
+  const tester = <div dir="rtl" style={{ margin: '4px 12px' }}>
+    <button type="button" className="fx-chip" disabled={testing} onClick={() => void test()}>🔔 اختبار الإشعارات</button>
+    {report && <div style={{ marginTop: 6, padding: '8px 10px', borderRadius: 12, background: 'rgba(127,127,127,.14)', fontSize: 12.5, lineHeight: 1.8, whiteSpace: 'pre-wrap' }}>{report.join('\n')}</div>}
+  </div>
+  if (!showBanner) return tester
+  return <><div dir="rtl" style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '8px 12px', padding: '10px 12px', borderRadius: 14, background: 'rgba(255,159,28,.14)', border: '1px solid rgba(255,159,28,.4)' }}>
     <Bell size={20} style={{ flexShrink: 0, color: '#ff9f1c' }} />
     <span style={{ flex: 1, fontSize: 13, lineHeight: 1.5 }}>فعّل الإشعارات عشان توصلك الرسائل والمكالمات حتى والتطبيق مقفول.</span>
     <button type="button" className="fx-primary" disabled={busy} onClick={() => void enable()}>تفعيل</button>
     <button type="button" className="fx-chip" onClick={later}>لاحقاً</button>
-  </div>
+  </div>{tester}</>
 }
