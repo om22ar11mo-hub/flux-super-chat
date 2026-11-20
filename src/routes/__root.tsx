@@ -19,6 +19,7 @@ import adminCss from "../admin.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from '@/components/ui/sonner';
 import { supabase } from '@/integrations/supabase/client';
+import { OfflineBar } from '@/components/flux/offline-bar';
 
 function NotFoundComponent() {
   return (
@@ -134,7 +135,17 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
   useEffect(() => {
-    if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => undefined)
+    if (!('serviceWorker' in navigator)) return;
+    let t: number | undefined;
+    void navigator.serviceWorker.register('/sw.js').then(reg => { void reg.update().catch(() => undefined) }).catch(() => undefined);
+    // after the page has loaded, tell the worker which files it used so it can keep them for offline
+    void navigator.serviceWorker.ready.then(reg => {
+      t = window.setTimeout(() => {
+        const urls = performance.getEntriesByType('resource').map(r => r.name).filter(u => u.includes('/assets/'));
+        reg.active?.postMessage({ type: 'cache-urls', urls });
+      }, 2500);
+    }).catch(() => undefined);
+    return () => window.clearTimeout(t);
   }, []);
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((event) => {
@@ -150,6 +161,7 @@ function RootComponent() {
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
       <Toaster position="bottom-center" dir="rtl" />
+      <OfflineBar />
     </QueryClientProvider>
   );
 }
