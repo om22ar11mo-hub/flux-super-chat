@@ -1,72 +1,78 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from '@tanstack/react-router'
-import { MessageCircle, UsersRound, Phone, Square, Search, Plus, ArrowRight, CheckCheck, Mic, Send, Smile, Image, Video, FileText, Music, Camera, MapPin, ShieldCheck, ChevronLeft, Star, X, Settings, Moon, Sun, Radio, UserPlus, Bookmark, Trash2, Pin, Check, Pause, Type, MoreVertical, Reply, Eye, Pencil, Play, RefreshCw, Forward, Heart, Sparkles, Crown, Lock, ArrowDown } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { supabase } from '@/integrations/supabase/client'
+import { isStickerBody, STORY_TOKEN } from './msg-extras'
+import type { LucideIcon } from 'lucide-react'
+import { MessageCircle, Square, UsersRound, Phone, Image, Video, FileText, Music, Camera, MapPin, Plus } from 'lucide-react'
+import { useSignedUrl } from '@/lib/flux/media'
+import { Button } from '@/components/ui/button'
+import { useState, useRef, useEffect } from 'react'
 import type { User } from '@supabase/supabase-js'
-import { Logo, Avatar, IconButton, useTheme, AppMenu } from './primitives'
-import { useFluxCall, CallOverlay, type CallKind } from './call'
-import { usernameSchema } from '@/lib/flux/rules'
-import { toast } from 'sonner'
-import { signedUrl, uploadMedia, mediaKind, useSignedUrl } from '@/lib/flux/media'
-import { rpcLoose } from '@/lib/flux/rpc'
+import { type ReportType } from './report-sheet'
+import { useTheme } from './primitives'
 import { useI18n } from '@/lib/flux/i18n'
-import { VoiceBubble, RecorderBar } from './voice'
-import { MessageMenu, ChatRowMenu, AddFriendModal, NewChatModal, CreateModal, ChatInfoModal, EmojiPanel, AttachPanel, Dock, useChatPrefs, useLongPress } from './overlays'
-import { StatusViewer, StatusComposer } from './story'
-import { InboxRows } from './inbox'
-import { ProfileMenu } from './profile-menu'
-import { ChatManage } from './chat-manage'
-import { ReportSheet, type ReportType } from './report-sheet'
-import { EmojiStickerPanel, StickerActionSheet, StickerMaker } from './stickers'
-import { PushManager } from './push'
-import { notifyMessage } from '@/lib/flux/push.functions'
-import { MentionText, MentionPicker, MessageInfoSheet, ReactionsSheet, StoryRef, STORY_TOKEN, isStickerBody, stickerBody, isMentionOf } from './msg-extras'
-import { startAccountSync } from '@/lib/flux/accounts'
-import { useVault, VaultModal } from './vault'
-import { AiPanel } from './ai-panel'
+import { useChatPrefs, useLongPress } from './overlays'
+import { useNavigate } from '@tanstack/react-router'
+import { useFluxCall } from './call'
+import { useVault } from './vault'
+import { toast } from 'sonner'
 
-type Person = { id: string; username: string; display_name: string | null; avatar_url: string | null; public_id: string }
-type Conv = { id: string; kind: string; title: string | null; members: string[]; self?: boolean; peer?: Person | undefined; favorite: boolean; lastBody: string; lastAt: string; unread: number; mentions?: number; lastRead?: string | undefined; communityId?: string | undefined; channel?: boolean; ownerId?: string | undefined }
-type Msg = { id: string; body: string; kind: string; attachment_path: string | null; sender_id: string; created_at: string; reply_to: string | null; deleted_at: string | null; updated_at?: string | null; conversation_id?: string; _k?: string; _local?: string }
-type Reaction = { message_id: string; user_id: string; emoji: string }
-const MSG_COLS_FULL = 'id,body,kind,attachment_path,sender_id,created_at,reply_to,deleted_at,updated_at,conversation_id'
-const MSG_COLS_BASE = 'id,body,kind,attachment_path,sender_id,created_at,reply_to,deleted_at,conversation_id'
-// if the DB is missing the updated_at column (older migration), silently fall back instead of breaking every chat
-let MSG_COLS = MSG_COLS_FULL
+export type Person = { id: string; username: string; display_name: string | null; avatar_url: string | null; public_id: string }
+
+export type Conv = { id: string; kind: string; title: string | null; members: string[]; self?: boolean; peer?: Person | undefined; favorite: boolean; lastBody: string; lastAt: string; unread: number; mentions?: number; lastRead?: string | undefined; communityId?: string | undefined; channel?: boolean; ownerId?: string | undefined }
+
+export type Msg = { id: string; body: string; kind: string; attachment_path: string | null; sender_id: string; created_at: string; reply_to: string | null; deleted_at: string | null; updated_at?: string | null; conversation_id?: string; _k?: string; _local?: string }
+
+export type Reaction = { message_id: string; user_id: string; emoji: string }
+
+export const MSG_COLS_FULL = 'id,body,kind,attachment_path,sender_id,created_at,reply_to,deleted_at,updated_at,conversation_id'
+
+export const MSG_COLS_BASE = 'id,body,kind,attachment_path,sender_id,created_at,reply_to,deleted_at,conversation_id'
+
+// shared by every part: falls back to the base list if the database has no updated_at column
+export const msgCols = { value: MSG_COLS_FULL }
+
 // contact_names is created by the SQL file and is not in the generated types
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const sbx = supabase as any
+export const sbx = supabase as any
+
 
 /** Mark a chat as read using the SERVER clock (falls back to the old way if the SQL function is not installed yet). */
-async function markReadSrv(cid: string, uid: string) {
+export async function markReadSrv(cid: string, uid: string) {
   const r = await sbx.rpc('flux_mark_read', { cid })
   if (r.error) await supabase.from('conversation_members').update({ last_read_at: new Date().toISOString() }).eq('conversation_id', cid).eq('user_id', uid)
 }
-const isColErr = (e?: { message?: string } | null) => !!e && /updated_at|column|schema cache/i.test(e.message ?? '')
-const dayKey = (iso: string) => new Date(iso).toDateString()
-const friendlyBody = (b: string | null | undefined) => { const t = b ?? ''; if (isStickerBody(t)) return '🏷️ ملصق'; if (STORY_TOKEN.test(t)) return '↩️ رد على حالة: ' + t.replace(STORY_TOKEN, '').slice(0, 60); return t }
-function dayLabel(iso: string) {
+
+export const isColErr = (e?: { message?: string } | null) => !!e && /updated_at|column|schema cache/i.test(e.message ?? '')
+
+export const dayKey = (iso: string) => new Date(iso).toDateString()
+
+export const friendlyBody = (b: string | null | undefined) => { const t = b ?? ''; if (isStickerBody(t)) return '🏷️ ملصق'; if (STORY_TOKEN.test(t)) return '↩️ رد على حالة: ' + t.replace(STORY_TOKEN, '').slice(0, 60); return t }
+
+export function dayLabel(iso: string) {
   const d = new Date(iso); const n = new Date(); const y = new Date(); y.setDate(n.getDate() - 1)
   if (d.toDateString() === n.toDateString()) return 'اليوم'
   if (d.toDateString() === y.toDateString()) return 'أمس'
   return d.toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long' })
 }
-const EMOJIS = ['❤️', '😂', '👍', '😮', '😢', '🙏']
-const ALL_EMOJIS = [...'😀😃😄😁😆😅🤣😂🙂🙃😉😊😇🥰😍🤩😘😗😚😙😋😛😜🤪😝🤑🤗🤭🤫🤔🤐🤨😐😑😶😏😒🙄😬😮‍💨🤥😌😔😪🤤😴😷🤒🤕🤢🤮🥵🥶🥴😵🤯🤠🥳😎🤓🧐😕😟🙁😮😯😲😳🥺😦😧😨😰😥😢😭😱😖😣😞😓😩😫🥱😤😡😠🤬😈👿💀💩🤡👻👽🤖😺😸😹😻😼😽🙀😿😾🙈🙉🙊💋💌💘💝💖💗💓💞💕💟❣💔🧡💛💚💙💜🤎🖤🤍💯💢💥💫💦💨💬💭💤👋🤚🖐✋🖖👌🤌🤏✌🤞🤟🤘🤙👈👉👆🖕👇👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏💪🦾👀👁👅👄🌹🌸🌺🌻🌼🌷🍀🔥⭐🌟✨⚡☀🌙🌈☁❄🎉🎊🎁🎈🎂🍰☕🍕🍔🍟⚽🏆🎮🎧🎵🎶📱💻📷🎬📚✅❌⚠❓❗🇪🇬🇸🇦'].filter(c => !/[\u200d\ufe0f]/.test(c))
-type Community = { id: string; name: string; description: string; kind: string; owner_id: string; conversation_id: string | null; members: number; joined: boolean }
-type Status = { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string; expires_at?: string | null; bg?: string | null }
-type Friendship = { id: string; requester_id: string; addressee_id: string; status: string }
 
-const tabs: { id: string; label: string; icon: LucideIcon }[] = [
+export const EMOJIS = ['❤️', '😂', '👍', '😮', '😢', '🙏']
+
+export const ALL_EMOJIS = [...'😀😃😄😁😆😅🤣😂🙂🙃😉😊😇🥰😍🤩😘😗😚😙😋😛😜🤪😝🤑🤗🤭🤫🤔🤐🤨😐😑😶😏😒🙄😬😮‍💨🤥😌😔😪🤤😴😷🤒🤕🤢🤮🥵🥶🥴😵🤯🤠🥳😎🤓🧐😕😟🙁😮😯😲😳🥺😦😧😨😰😥😢😭😱😖😣😞😓😩😫🥱😤😡😠🤬😈👿💀💩🤡👻👽🤖😺😸😹😻😼😽🙀😿😾🙈🙉🙊💋💌💘💝💖💗💓💞💕💟❣💔🧡💛💚💙💜🤎🖤🤍💯💢💥💫💦💨💬💭💤👋🤚🖐✋🖖👌🤌🤏✌🤞🤟🤘🤙👈👉👆🖕👇👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏💪🦾👀👁👅👄🌹🌸🌺🌻🌼🌷🍀🔥⭐🌟✨⚡☀🌙🌈☁❄🎉🎊🎁🎈🎂🍰☕🍕🍔🍟⚽🏆🎮🎧🎵🎶📱💻📷🎬📚✅❌⚠❓❗🇪🇬🇸🇦'].filter(c => !/[\u200d\ufe0f]/.test(c))
+
+export type Community = { id: string; name: string; description: string; kind: string; owner_id: string; conversation_id: string | null; members: number; joined: boolean }
+
+export type Status = { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string; expires_at?: string | null; bg?: string | null }
+
+export type Friendship = { id: string; requester_id: string; addressee_id: string; status: string }
+
+
+export const tabs: { id: string; label: string; icon: LucideIcon }[] = [
   { id: 'chats', label: 'الدردشات', icon: MessageCircle },
   { id: 'status', label: 'الحالات', icon: Square },
   { id: 'communities', label: 'المجتمعات', icon: UsersRound },
   { id: 'calls', label: 'المكالمات', icon: Phone }
 ]
-const attachments: { id: string; label: string; icon: LucideIcon; accept: string; color: number; capture?: boolean }[] = [
+
+export const attachments: { id: string; label: string; icon: LucideIcon; accept: string; color: number; capture?: boolean }[] = [
   { id: 'photo', label: 'صورة', icon: Image, accept: 'image/*', color: 0 },
   { id: 'video', label: 'فيديو', icon: Video, accept: 'video/*', color: 3 },
   { id: 'document', label: 'مستند', icon: FileText, accept: '.pdf,.doc,.docx,.txt,.zip,.xlsx,.pptx', color: 1 },
@@ -74,89 +80,201 @@ const attachments: { id: string; label: string; icon: LucideIcon; accept: string
   { id: 'camera', label: 'كاميرا', icon: Camera, accept: 'image/*,video/*', color: 2, capture: true },
   { id: 'location', label: 'موقع', icon: MapPin, accept: '', color: 4 }
 ]
-const label = (p?: Person) => p ? (p.display_name || p.username) : 'مستخدم'
 
-export function Messenger() {
+export const label = (p?: Person) => p ? (p.display_name || p.username) : 'مستخدم'
+
+export function MediaImage({ path, local, onOpen }: { path: string; local?: string | undefined; onOpen: (u: string) => void }) {
+  const url = useSignedUrl('attachments', path, local ?? null)
+  if (!url) return <div className="media-placeholder">📷</div>
+  return <img src={url} alt="صورة" className="bubble-media-img" decoding="async" draggable={false} onClick={() => onOpen(url)} />
+}
+
+
+export function MediaVideo({ path, local }: { path: string; local?: string | undefined }) {
+  const url = useSignedUrl('attachments', path, local ?? null)
+  if (!url) return <div className="media-placeholder">🎬</div>
+  return <video src={url} controls playsInline preload="metadata" className="bubble-media-video" />
+}
+
+
+export function FileAttachment({ path, name }: { path: string; name: string }) {
+  const url = useSignedUrl('attachments', path)
+  return <a href={url || undefined} target="_blank" rel="noopener noreferrer" className="bubble-file-link">
+    <FileText size={18} />
+    <span>{name}</span>
+  </a>
+}
+
+
+export function Empty({ icon: Icon, title, text, action, onAction }: { icon: LucideIcon; title: string; text: string; action?: string; onAction?: () => void }) {
+  return <div className="empty-state">
+    <div><Icon /></div>
+    <h3>{title}</h3>
+    <p>{text}</p>
+    {action && <Button onClick={onAction}>{action} <Plus /></Button>}
+  </div>
+                }
+
+/** Messenger logic, part 1 of 3. */
+export function useMessengerPart1() {
   const [user, setUser] = useState<User | null>(null)
+
   const [me, setMe] = useState<Person | null>(null)
+
   const [tab, setTab] = useState('chats')
+
   const [filter, setFilter] = useState('all')
+
   const [search, setSearch] = useState('')
+
   const [convs, setConvs] = useState<Conv[]>([])
+
   const [selectedId, setSelectedId] = useState<string | null>(null)
+
   const [messages, setMessages] = useState<Msg[]>([])
+
   const [people, setPeople] = useState<Record<string, Person>>({})
+
   const [avatars, setAvatars] = useState<Record<string, string>>({})
+
   const [friendships, setFriendships] = useState<Friendship[]>([])
+
   const [communities, setCommunities] = useState<Community[]>([])
+
   const [statuses, setStatuses] = useState<Status[]>([])
+
   const [calls, setCalls] = useState<{ id: string; caller_id: string; recipient_id: string; status: string; created_at: string }[]>([])
+
   const [reactions, setReactions] = useState<Record<string, Reaction[]>>({})
+
   const [reads, setReads] = useState<string[]>([])
+
   const isRead = (m: Msg) => reads.length > 0 && reads.every(r => !!r && r >= m.created_at)
+
   const [input, setInput] = useState('')
+
   const [busy, setBusy] = useState(false)
+
   const [modal, setModal] = useState('')
+
   const [formValue, setFormValue] = useState('')
+
   const [formExtra, setFormExtra] = useState('')
+
   const [picked, setPicked] = useState<string[]>([])
+
   const [replyTo, setReplyTo] = useState<Msg | null>(null)
+
   const [actionFor, setActionFor] = useState<Msg | null>(null)
+
   const [viewer, setViewer] = useState<{ list: Status[]; index: number } | null>(null)
+
   const [showEmoji, setShowEmoji] = useState(false)
+
   const [showAttach, setShowAttach] = useState(false)
+
   const [recSec, setRecSec] = useState(-1)
+
   const [showAi, setShowAi] = useState(false)
+
   const [viewedIds, setViewedIds] = useState<Set<string>>(new Set())
+
   const [composer, setComposer] = useState<{ file: File | null } | null>(null)
+
   const [vaultOpen, setVaultOpen] = useState(false)
+
   const [pendingHide, setPendingHide] = useState<string | null>(null)
+
   const [lightbox, setLightbox] = useState('')
+
   const [stickerFor, setStickerFor] = useState<Msg | null>(null)
+
   const [stickerEdit, setStickerEdit] = useState<{ file: File; author: string } | null>(null)
+
   const [profileFor, setProfileFor] = useState<string | null>(null)
+
   const [reportFor, setReportFor] = useState<{ type: ReportType; id: string; label?: string } | null>(null)
+
   const [infoFor, setInfoFor] = useState<Msg | null>(null)
+
   const [reactionsFor, setReactionsFor] = useState<string | null>(null)
+
   const [mentionQ, setMentionQ] = useState<string | null>(null)
+
   const [mentionIds, setMentionIds] = useState<string[]>([])
+
   const taRef = useRef<HTMLTextAreaElement>(null)
+
   const openLastRead = useRef<string | undefined>(undefined)
+
   const [convPaths, setConvPaths] = useState<Record<string, string>>({})
+
   const [adminConvs, setAdminConvs] = useState<Set<string>>(new Set())
+
   const swipe = useRef<{ x: number; y: number } | null>(null)
+
   const [showDown, setShowDown] = useState(false)
+
   const [newBelow, setNewBelow] = useState(0)
+
   const [newUsername, setNewUsername] = useState('')
+
   const [usernameBusy, setUsernameBusy] = useState(false)
+
   const [usernameErr, setUsernameErr] = useState('')
 
+
   const { dark, toggle } = useTheme()
+
   const { tr, dir } = useI18n()
+
   const { prefs, toggle: togglePref } = useChatPrefs()
+
   const lp = useLongPress()
+
   const [rowMenu, setRowMenu] = useState<Conv | null>(null)
+
   const [editing, setEditing] = useState<Msg | null>(null)
+
   const [levels, setLevels] = useState<number[]>([])
+
   const audioCtx = useRef<AudioContext | null>(null)
+
   const rafId = useRef(0)
+
   const navigate = useNavigate()
+
   const bottom = useRef<HTMLDivElement>(null)
+
   const fileRef = useRef<HTMLInputElement>(null)
+
   const statusFileRef = useRef<HTMLInputElement>(null)
+
   const recorder = useRef<MediaRecorder | null>(null)
+
   const recChunks = useRef<Blob[]>([])
+
   const recTimer = useRef<number | undefined>(undefined)
+
   const selfId = useRef<string | null>(null)
+
   const selectedRef = useRef<string | null>(null)
+
   selectedRef.current = selectedId
+
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && selectedRef.current) setSelectedId(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [])
 
+
   const callState = useFluxCall(user?.id ?? null, label(me ?? undefined))
+
   const vault = useVault(user?.id ?? null)
+
   const savedRef = useRef<string | null>(null)
+
   const errAt = useRef(0)
+
   const loadErr = (m: string) => { if (Date.now() - errAt.current > 15000) { errAt.current = Date.now(); toast.error(m) } }
+
 
     useEffect(() => {
     const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
@@ -188,6 +306,23 @@ export function Messenger() {
 
     return () => authSub.subscription.unsubscribe()
   }, [navigate])
+
+  return { user, setUser, me, setMe, tab, setTab, filter, setFilter, search, setSearch, convs, setConvs, selectedId, setSelectedId, messages, setMessages, people, setPeople, avatars, setAvatars, friendships, setFriendships, communities, setCommunities, statuses, setStatuses, calls, setCalls, reactions, setReactions, reads, setReads, isRead, input, setInput, busy, setBusy, modal, setModal, formValue, setFormValue, formExtra, setFormExtra, picked, setPicked, replyTo, setReplyTo, actionFor, setActionFor, viewer, setViewer, showEmoji, setShowEmoji, showAttach, setShowAttach, recSec, setRecSec, showAi, setShowAi, viewedIds, setViewedIds, composer, setComposer, vaultOpen, setVaultOpen, pendingHide, setPendingHide, lightbox, setLightbox, stickerFor, setStickerFor, stickerEdit, setStickerEdit, profileFor, setProfileFor, reportFor, setReportFor, infoFor, setInfoFor, reactionsFor, setReactionsFor, mentionQ, setMentionQ, mentionIds, setMentionIds, taRef, openLastRead, convPaths, setConvPaths, adminConvs, setAdminConvs, swipe, showDown, setShowDown, newBelow, setNewBelow, newUsername, setNewUsername, usernameBusy, setUsernameBusy, usernameErr, setUsernameErr, dark, toggle, tr, dir, prefs, togglePref, lp, rowMenu, setRowMenu, editing, setEditing, levels, setLevels, audioCtx, rafId, navigate, bottom, fileRef, statusFileRef, recorder, recChunks, recTimer, selfId, selectedRef, callState, vault, savedRef, errAt, loadErr }
+}
+
+export type Part1 = ReturnType<typeof useMessengerPart1>
+import { useCallback, useEffect, useRef, useMemo } from 'react'
+import { supabase } from '@/integrations/supabase/client'
+import { signedUrl } from '@/lib/flux/media'
+import { isMentionOf } from './msg-extras'
+import { startAccountSync } from '@/lib/flux/accounts'
+import { Person, sbx, Conv, label, friendlyBody, Friendship, Status, Community, msgCols, isColErr, MSG_COLS_BASE, Msg, Reaction, markReadSrv } from './messenger-part-1'
+import type { Part1 } from './messenger-part-1'
+
+/** Messenger logic, part 2 of 3. */
+export function useMessengerPart2(prev: Part1) {
+  const { user, savedRef, setViewedIds, setPeople, setMe, setConvPaths, setAdminConvs, setAvatars, setCommunities, selectedRef, setConvs, setFriendships, setStatuses, setCalls, taRef, input, search, vault, setSearch, setVaultOpen, selectedId, setSelectedId, loadErr, setMessages, setReactions, setReads, selfId, openLastRead, convs, setMentionIds, setReplyTo, setShowDown, setNewBelow, messages, me, bottom, friendships, people, avatars, prefs, filter } = prev
+
 
 
   const loadData = useCallback(async () => {
@@ -277,7 +412,9 @@ export function Messenger() {
     setCalls((cl.data ?? []) as { id: string; caller_id: string; recipient_id: string; status: string; created_at: string }[])
   }, [user])
 
+
   useEffect(() => { void loadData() }, [loadData])
+
 
   // show the last known data immediately, then refresh in the background
   useEffect(() => {
@@ -290,12 +427,15 @@ export function Messenger() {
       if (c.communities) setCommunities(prev => prev.length ? prev : c.communities!)
       if (c.statuses) setStatuses(prev => prev.length ? prev : c.statuses!)
     } catch { /* ignore a broken cache */ }
-  }, [user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user?.id])
+ // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => startAccountSync(), [])
 
+
   // the message box grows with the text (like WhatsApp), up to a limit
   useEffect(() => { const t = taRef.current; if (t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 140) + 'px' } }, [input])
+
 
   // typing the vault password in the search box opens the hidden chats
   useEffect(() => {
@@ -303,7 +443,8 @@ export function Messenger() {
     if (!vault.hasPassword || vault.unlocked || q.length < 4) return
     const t = window.setTimeout(() => { void vault.unlock(q).then(ok => { if (ok) { setSearch(''); setVaultOpen(true) } }) }, 600)
     return () => window.clearTimeout(t)
-   }, [search, vault.hasPassword, vault.unlocked]) // eslint-disable-line react-hooks/exhaustive-deps
+   }, [search, vault.hasPassword, vault.unlocked])
+ // eslint-disable-line react-hooks/exhaustive-deps
 
   // Android back button closes the open chat instead of leaving the app
   useEffect(() => {
@@ -311,14 +452,16 @@ export function Messenger() {
     if (selectedId) { if (!st?.fluxChat) window.history.pushState({ ...(st ?? {}), fluxChat: true }, '') }
     else if (st?.fluxChat) window.history.back()
   }, [selectedId])
+
   useEffect(() => {
     const pop = () => { if (selectedRef.current) setSelectedId(null) }
     window.addEventListener('popstate', pop)
     return () => window.removeEventListener('popstate', pop)
   }, [])
+
   const loadThread = useCallback(async (cid: string) => {
-    let r = await supabase.from('messages').select(MSG_COLS).eq('conversation_id', cid).order('created_at', { ascending: false }).limit(200)
-    if (r.error && isColErr(r.error) && MSG_COLS !== MSG_COLS_BASE) { MSG_COLS = MSG_COLS_BASE; r = await supabase.from('messages').select(MSG_COLS).eq('conversation_id', cid).order('created_at', { ascending: false }).limit(200) }
+    let r = await supabase.from('messages').select(msgCols.value).eq('conversation_id', cid).order('created_at', { ascending: false }).limit(200)
+    if (r.error && isColErr(r.error) && msgCols.value !== MSG_COLS_BASE) { msgCols.value = MSG_COLS_BASE; r = await supabase.from('messages').select(msgCols.value).eq('conversation_id', cid).order('created_at', { ascending: false }).limit(200) }
     if (r.error) { loadErr(`تعذر تحميل الرسائل: ${r.error.message}`); return }
     const list = ((r.data ?? []) as unknown as Msg[]).reverse()
     const ids = list.map(m => m.id)
@@ -335,6 +478,7 @@ export function Messenger() {
     setReactions(g)
     setReads((rm.data ?? []).filter(x => x.user_id !== selfId.current).map(x => x.last_read_at ?? ''))
   }, [])
+
 
   useEffect(() => {
     if (!user) return
@@ -369,6 +513,7 @@ export function Messenger() {
     return () => { window.clearTimeout(t); window.clearTimeout(tt); window.clearInterval(poll); void supabase.removeChannel(ch) }
   }, [user, loadData, loadThread])
 
+
   useEffect(() => {
     if (!selectedId || !user) return
     openLastRead.current = convs.find(c => c.id === selectedId)?.lastRead; setMentionIds([])
@@ -377,6 +522,7 @@ export function Messenger() {
     setConvs(cs => cs.map(c => c.id === cid ? { ...c, unread: 0 } : c))
     if (document.visibilityState === 'visible') void markReadSrv(cid, uid).then(() => loadData())
   }, [selectedId, user, loadThread, loadData])
+
 
   // coming back to the app (or the network returning) = refresh the list and the open chat by itself,
   // and mark the open chat read now (never while the app is in the background)
@@ -395,8 +541,11 @@ export function Messenger() {
     window.addEventListener('pageshow', vis)
     return () => { document.removeEventListener('visibilitychange', vis); window.removeEventListener('online', vis); window.removeEventListener('pageshow', vis) }
   }, [user, loadData, loadThread])
+
 const messagesAreaRef = useRef<HTMLDivElement>(null)
+
 const isNearBottomRef = useRef(true)
+
 
 const handleScroll = () => {
   const el = messagesAreaRef.current
@@ -406,7 +555,9 @@ const handleScroll = () => {
   setShowDown(distanceToBottom > 400)
   if (distanceToBottom < 150) setNewBelow(0)
 }
+
 const prevCount = useRef(0)
+
 useEffect(() => {
   // scroll only when the conversation first loads or when a NEW message arrives.
   // the 4-second refresh replaces the list with the same length and must never move the screen.
@@ -428,20 +579,32 @@ useEffect(() => {
     }
   }
   prevCount.current = messages.length
-}, [messages]) // eslint-disable-line react-hooks/exhaustive-deps
+}, [messages])
+ // eslint-disable-line react-hooks/exhaustive-deps
 useEffect(() => { prevCount.current = 0; isNearBottomRef.current = true; setShowDown(false); setNewBelow(0) }, [selectedId])
+
   const scrollDown = () => { bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); setNewBelow(0) }
 
+
 const friends = useMemo(() => friendships.filter(f => f.status === 'accepted').map(f => people[f.requester_id === user?.id ? f.addressee_id : f.requester_id]).filter((p): p is Person => !!p), [friendships, people, user])
+
 const incoming = friendships.filter(f => f.status === 'pending' && f.addressee_id === user?.id)
+
 const convName = (c: Conv) => c.self ? 'أنت (رسائلي المحفوظة)' : c.title ?? label(c.peer)
+
 const convAvatar = (c: Conv) => c.self ? (user ? avatars[user.id] : '') : c.peer ? avatars[c.peer.id] : avatars['c:' + c.id]
 
+
 const selected = convs.find(c => c.id === selectedId)
+
 useEffect(() => { if (selectedId && vault.hidden.includes(selectedId) && !vault.unlocked) setSelectedId(null) }, [selectedId, vault.hidden, vault.unlocked])
+
 const prevSel = useRef<string | null>(null)
-useEffect(() => { if (prevSel.current && prevSel.current !== selectedId && vault.hidden.includes(prevSel.current)) vault.lock(); prevSel.current = selectedId }, [selectedId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+useEffect(() => { if (prevSel.current && prevSel.current !== selectedId && vault.hidden.includes(prevSel.current)) vault.lock(); prevSel.current = selectedId }, [selectedId])
+ // eslint-disable-line react-hooks/exhaustive-deps
 const isChannelReadOnly = !!selected?.channel && selected.ownerId !== user?.id
+
 const filtered = useMemo(() => {
   let list = convs.filter(c => !prefs.hidden.includes(c.id) && !vault.hidden.includes(c.id))
   list = filter === 'archived' ? list.filter(c => prefs.archived.includes(c.id)) : list.filter(c => !prefs.archived.includes(c.id))
@@ -451,6 +614,28 @@ const filtered = useMemo(() => {
   if (search.trim()) { const q = search.toLowerCase(); list = list.filter(c => convName(c).toLowerCase().includes(q)) }
   return [...list].sort((a, b) => (prefs.pinned.includes(b.id) ? 1 : 0) - (prefs.pinned.includes(a.id) ? 1 : 0))
 }, [convs, filter, search, prefs, vault.hidden])
+
+  return { loadData, loadThread, messagesAreaRef, isNearBottomRef, handleScroll, prevCount, scrollDown, friends, incoming, convName, convAvatar, selected, prevSel, isChannelReadOnly, filtered }
+}
+
+export type Part2 = ReturnType<typeof useMessengerPart2>
+import { supabase } from '@/integrations/supabase/client'
+import { toast } from 'sonner'
+import { notifyMessage } from '@/lib/flux/push.functions'
+import { stickerBody } from './msg-extras'
+import { mediaKind, uploadMedia } from '@/lib/flux/media'
+import { type CallKind } from './call'
+import { usernameSchema } from '@/lib/flux/rules'
+import { rpcLoose } from '@/lib/flux/rpc'
+import { useMemo, useState } from 'react'
+import { msgCols, isColErr, MSG_COLS_BASE, Msg, Friendship, Community, label, Conv, attachments, Status } from './messenger-part-1'
+import type { Part1 } from './messenger-part-1'
+import type { Part2 } from './messenger-part-2'
+
+/** Messenger logic, part 3 of 3. */
+export function useMessengerPart3(prev: Part1 & Part2) {
+  const { input, selected, user, setInput, editing, setEditing, setMessages, replyTo, setReplyTo, isChannelReadOnly, mentionIds, setMentionIds, setShowEmoji, setShowAttach, recChunks, recorder, audioCtx, setLevels, rafId, setRecSec, recTimer, setSelectedId, setModal, loadData, formValue, setBusy, picked, formExtra, convs, setTab, people, callState, avatars, setUsernameBusy, setUsernameErr, newUsername, setNewUsername, setActionFor, reactions, navigate, setFilter, tr, setRowMenu, togglePref, selectedId, fileRef, setFormValue, setFormExtra, setPicked, statuses, viewedIds, me } = prev
+
 
 async function sendText() {
   if (!input.trim() || !selected || !user) return
@@ -462,8 +647,8 @@ async function sendText() {
     setMessages(ms => ms.map(x => x.id === em.id ? { ...x, body, updated_at: new Date().toISOString() } : x)); return
   }
   const row = { conversation_id: selected.id, sender_id: user.id, body, kind: 'text', reply_to: replyTo?.id ?? null }
-  let r = await supabase.from('messages').insert(row).select(MSG_COLS).single()
-  if (r.error && isColErr(r.error) && MSG_COLS !== MSG_COLS_BASE) { MSG_COLS = MSG_COLS_BASE; r = await supabase.from('messages').insert(row).select(MSG_COLS).single() }
+  let r = await supabase.from('messages').insert(row).select(msgCols.value).single()
+  if (r.error && isColErr(r.error) && msgCols.value !== MSG_COLS_BASE) { msgCols.value = MSG_COLS_BASE; r = await supabase.from('messages').insert(row).select(msgCols.value).single() }
   setReplyTo(null)
   if (r.error) { toast.error(isChannelReadOnly ? 'النشر في القناة لمالكها فقط' : `تعذر الإرسال: ${r.error.message}`); setInput(body); return }
   const saved = r.data as unknown as Msg
@@ -471,12 +656,14 @@ async function sendText() {
   void notifyMessage({ data: { conversation_id: selected.id, body: body.slice(0, 300), kind: 'text' } }).catch(() => undefined)
 }
 
+
   function jumpMention() {
     const id = mentionIds[0]; if (!id) return
     setMentionIds(ids => ids.slice(1))
     const el = document.getElementById('msg-' + id)
     if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.style.outline = '2px solid #ff9f1c'; window.setTimeout(() => { el.style.outline = '' }, 1600) }
   }
+
   async function sendSticker(path: string, author: string | null) {
     setShowEmoji(false)
     const dl = await supabase.storage.from('stickers').download(path)
@@ -484,6 +671,7 @@ async function sendText() {
     const ext = path.split('.').pop() ?? 'webp'
     await sendFile(new File([dl.data], `sticker.${ext}`, { type: dl.data.type || 'image/webp' }), 'image', stickerBody(author))
   }
+
   async function sendFile(file: File | undefined, forceKind?: string, bodyOverride?: string) {
   if (!file || !selected || !user) return
   if (file.size > 50 * 1024 * 1024) { toast.error('الحد الأقصى للملف 50 ميغابايت'); return }
@@ -523,8 +711,8 @@ async function sendText() {
       return
     }
     const row = { conversation_id: convId, sender_id: user.id, body: bodyOverride ?? (file.name.slice(0, 200) || 'ملف'), kind, attachment_path: up.path, reply_to: optimisticMsg.reply_to }
-    let r = await supabase.from('messages').insert(row).select(MSG_COLS).single()
-    if (r.error && isColErr(r.error) && MSG_COLS !== MSG_COLS_BASE) { MSG_COLS = MSG_COLS_BASE; r = await supabase.from('messages').insert(row).select(MSG_COLS).single() }
+    let r = await supabase.from('messages').insert(row).select(msgCols.value).single()
+    if (r.error && isColErr(r.error) && msgCols.value !== MSG_COLS_BASE) { msgCols.value = MSG_COLS_BASE; r = await supabase.from('messages').insert(row).select(msgCols.value).single() }
 
     if (r.error) {
       toast.error(isChannelReadOnly ? 'النشر في القناة لمالكها فقط' : `تعذر الإرسال: ${r.error.message}`)
@@ -543,6 +731,7 @@ async function sendText() {
     setMessages(prev => prev.filter(m => m.id !== tempId))
   }
 }
+
 
 
 async function startRecording() {
@@ -569,6 +758,7 @@ setRecSec(0)
 recTimer.current = window.setInterval(() => setRecSec(s => { if (s >= 299) { stopRecording(true); return s } return s + 1 }), 1000)
 } catch { toast.error('اسمح بالوصول إلى الميكروفون لتسجيل رسالة صوتية') }
                                                                                                                                                  }
+
   
 function stopRecording(sendIt: boolean) {
   const rec = recorder.current; window.clearInterval(recTimer.current); setRecSec(-1)
@@ -586,7 +776,9 @@ function stopRecording(sendIt: boolean) {
   rec.stop()
 }
 
+
 async function openConv(cid: string) { setSelectedId(cid); setModal('') }
+
 async function replyToStory(st: { id: string; user_id: string; body: string; media_kind: string | null }, text: string): Promise<boolean> {
     if (!user || st.user_id === user.id) return false
     const c = await supabase.rpc('start_flux_conversation', { peer: st.user_id })
@@ -596,11 +788,17 @@ async function replyToStory(st: { id: string; user_id: string; body: string; med
     if (r.error) return false
     void loadData(); return true
   }
+
   async function startDirectWith(personId: string) { const r = await supabase.rpc('start_flux_conversation', { peer: personId }); if (r.error) { toast.error(r.error.message); return } await loadData(); openConv(r.data) }
+
 async function respondFriendship(f: Friendship, accept: boolean) { const r = accept ? await supabase.from('friendships').update({ status: 'accepted' }).eq('id', f.id) : await supabase.from('friendships').delete().eq('id', f.id); if (r.error) toast.error(r.error.message); else { toast.success(accept ? 'تم قبول الطلب' : 'تم رفض الطلب'); void loadData() } }
+
 async function removeFriendship(f: Friendship) { await supabase.from('friendships').delete().eq('id', f.id); void loadData() }
+
 async function createGroup() { if (!formValue.trim()) return; setBusy(true); const r = await supabase.rpc('flux_create_group', { group_title: formValue, members: picked }); setBusy(false); if (r.error) { toast.error(r.error.message); return } toast.success('تم إنشاء المجموعة'); await loadData(); openConv(r.data) }
+
 async function createCommunity(kind: string) { if (!formValue.trim()) return; setBusy(true); const r = await supabase.rpc('flux_create_community', { community_name: formValue, community_kind: kind, community_description: formExtra }); setBusy(false); if (r.error) { toast.error(r.error.message); return } toast.success(kind === 'channel' ? 'تم إنشاء القناة' : 'تم إنشاء المجتمع'); await loadData(); const c = await supabase.from('communities').select('conversation_id').eq('id', r.data).single(); if (c.data?.conversation_id) openConv(c.data.conversation_id); else setModal('') }
+
 
 async function joinCommunity(c: Community) {
   if (c.joined && c.conversation_id && convs.some(x => x.id === c.conversation_id)) { setTab('chats'); openConv(c.conversation_id); return }
@@ -612,11 +810,13 @@ async function joinCommunity(c: Community) {
   if (r.data) { setTab('chats'); openConv(r.data as string) } else toast.error('الشات ده لسه مش جاهز — شغّل ملف flux_v3.sql')
 }
 
+
 function startCall(personId: string | undefined, kind: CallKind) {
   if (!user || !personId || personId === user.id) return
   const p = people[personId]
   callState.start(personId, label(p), kind, avatars[personId])
 }
+
 
 async function saveUsername() {
   if (!user) return
@@ -631,19 +831,27 @@ async function saveUsername() {
     setNewUsername(''); await loadData()
   } catch (e) { setUsernameErr(e instanceof Error ? e.message : 'حدث خطأ، حاول مرة أخرى') } finally { setUsernameBusy(false) }
 }
+
   async function react(m: Msg, emoji: string) {
   if (!user) return; setActionFor(null)
   const mineR = reactions[m.id]?.find(r => r.user_id === user.id)
   const r = mineR?.emoji === emoji ? await supabase.from('message_reactions').delete().eq('message_id', m.id).eq('user_id', user.id) : await supabase.from('message_reactions').upsert({ message_id: m.id, user_id: user.id, emoji })
   if (r.error) toast.error('تعذر إضافة التفاعل')
 }
+
 async function deleteForMe(m: Msg) { setActionFor(null); setMessages(ms => ms.filter(x => x.id !== m.id)); const r = await supabase.from('message_hidden').insert({ message_id: m.id }); if (r.error) toast.error('تعذر الحذف'); else toast.success('حُذفت الرسالة لديك فقط') }
-async function deleteForAll(m: Msg) { setActionFor(null); const r = m.sender_id !== user?.id && selected ? await supabase.rpc('flux_chat_manage', { conv: selected.id, act: 'delete_message', target: m.id, val: null }) : await supabase.rpc('flux_delete_message', { mid: m.id }); if (r.error) toast.error(r.error.message); else { setMessages(ms => ms.map(x => x.id === m.id ? { ...x, deleted_at: new Date().toISOString(), body: 'تم حذف هذه الرسالة', attachment_path: null, kind: 'text' } : x)); toast.success('حُذفت الرسالة لدى الجميع') } }
+
+async function deleteForAll(m: Msg) { setActionFor(null); const r = m.sender_id !== user?.id && selected ? await rpcLoose('flux_chat_manage', { conv: selected.id, act: 'delete_message', target: m.id, val: null }) : await supabase.rpc('flux_delete_message', { mid: m.id }); if (r.error) toast.error(r.error.message); else { setMessages(ms => ms.map(x => x.id === m.id ? { ...x, deleted_at: new Date().toISOString(), body: 'تم حذف هذه الرسالة', attachment_path: null, kind: 'text' } : x)); toast.success('حُذفت الرسالة لدى الجميع') } }
+
 async function signOut() { await supabase.auth.signOut(); void navigate({ to: '/auth' }) }
+
 function menuAction(v: string) { if (v === 'favorites') { setFilter('favorites'); setTab('chats') } else if (v === 'signout') void signOut(); else void navigate({ to: '/settings', search: { section: v === 'settings' ? undefined : v } }) }
+
   
 async function copyMsg(m: Msg) { setActionFor(null); try { await navigator.clipboard.writeText(m.body); toast.success(tr('copied')) } catch { toast.error('—') } }
+
 function startEdit(m: Msg) { setActionFor(null); setEditing(m); setInput(m.body) }
+
 async function deleteChatForMe(c: Conv) {
   setRowMenu(null)
   const r = await supabase.from('messages').select('id').eq('conversation_id', c.id).limit(1000)
@@ -651,20 +859,24 @@ async function deleteChatForMe(c: Conv) {
   if (rows.length) await supabase.from('message_hidden').upsert(rows, { onConflict: 'message_id,user_id', ignoreDuplicates: true })
   togglePref('hidden', c.id, true); if (selectedId === c.id) setSelectedId(null); void loadData()
 }
+
 async function toggleFavorite(c: Conv) {
   setRowMenu(null); setModal('')
   const r = await supabase.from('conversation_members').update({ favorite: !c.favorite }).eq('conversation_id', c.id).eq('user_id', user?.id ?? '')
   if (r.error) toast.error(r.error.message); else void loadData()
 }
+
 async function addMembers(ids: string[]) { if (!selected) return; const r = await rpcLoose('flux_add_group_members', { cid: selected.id, new_members: ids }); if (r.error) toast.error(r.error.message); else { toast.success(tr('done')); await loadData() } }
+
 async function removeMember(id: string) { if (!selected) return; const r = await rpcLoose('flux_remove_group_member', { cid: selected.id, target: id }); if (r.error) toast.error(r.error.message); else await loadData() }
+
 function pickAttach(id: string) {
   setShowAttach(false)
   if (id === 'location') {
     navigator.geolocation?.getCurrentPosition(async pos => {
       if (!selected || !user) return
       const body = `https://maps.google.com/?q=${pos.coords.latitude},${pos.coords.longitude}`
-      const r = await supabase.from('messages').insert({ conversation_id: selected.id, sender_id: user.id, body, kind: 'text' }).select(MSG_COLS).single()
+      const r = await supabase.from('messages').insert({ conversation_id: selected.id, sender_id: user.id, body, kind: 'text' }).select(msgCols.value).single()
       if (r.data) setMessages(ms => [...ms, r.data as unknown as Msg])
     }, () => toast.error('—'))
     return
@@ -672,23 +884,48 @@ function pickAttach(id: string) {
  const a = attachments.find(x => x.id === id); const el = fileRef.current; if (!a || !el) return
   el.accept = a.accept; if (a.capture) el.setAttribute('capture', 'environment'); else el.removeAttribute('capture'); el.click()
 }
+
 function openModal(kind: string) { setModal(kind); setFormValue(''); setFormExtra(''); setPicked([]) }
+
 function timeLabel(iso: string) { if (!iso) return ''; const d = new Date(iso); const now = new Date(); const isToday = d.toDateString() === now.toDateString(); return isToday ? d.toLocaleTimeString('ar-EG', { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString('ar-EG', { month: 'numeric', day: 'numeric' }) }
 
+
 const statusGroups = useMemo(() => { const g: Record<string, Status[]> = {}; statuses.filter(s => !s.expires_at || new Date(s.expires_at).getTime() > Date.now()).forEach(s => { (g[s.user_id] ??= []).push(s) }); return g }, [statuses])
+
 const myStatuses = user ? statusGroups[user.id] ?? [] : []
+
 const otherStatusUsers = Object.keys(statusGroups).filter(id => id !== user?.id)
+
 const sortedStatusUsers = [...otherStatusUsers].sort((a, b) => {
   const ua = statusGroups[a]!.some(x => !viewedIds.has(x.id)) ? 0 : 1; const ub = statusGroups[b]!.some(x => !viewedIds.has(x.id)) ? 0 : 1
   return ua - ub || statusGroups[b]![statusGroups[b]!.length - 1]!.created_at.localeCompare(statusGroups[a]![statusGroups[a]!.length - 1]!.created_at)
 })
 
-const [skipName, setSkipName] = useState(() => { try { return sessionStorage.getItem('flux-skip-username') === '1' } catch { return false } })
-const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{12}$/.test(me.username)
-  if (!user) return <main className="messenger-page loading-page" dir="rtl"><Logo large /></main>
 
-  return <main className="messenger-page" dir={dir}>
-    <div className="desktop-rail">
+const [skipName, setSkipName] = useState(() => { try { return sessionStorage.getItem('flux-skip-username') === '1' } catch { return false } })
+
+const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{12}$/.test(me.username)
+
+  return { sendText, jumpMention, sendSticker, sendFile, startRecording, stopRecording, openConv, replyToStory, startDirectWith, respondFriendship, removeFriendship, createGroup, createCommunity, joinCommunity, startCall, saveUsername, react, deleteForMe, deleteForAll, signOut, menuAction, copyMsg, startEdit, deleteChatForMe, toggleFavorite, addMembers, removeMember, pickAttach, openModal, timeLabel, statusGroups, myStatuses, otherStatusUsers, sortedStatusUsers, skipName, setSkipName, isGoogleUserWithoutUsername }
+}
+
+export type Part3 = ReturnType<typeof useMessengerPart3>
+import { Logo, IconButton, Avatar, AppMenu } from './primitives'
+import { Sparkles, Sun, Moon, Settings, Search, UserPlus, Plus, ChevronLeft, Lock, Bookmark, Radio, UsersRound, Pin, Star, CheckCheck, MessageCircle, ShieldCheck, Type, Camera, Phone } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { PushManager } from './push'
+import { InboxRows } from './inbox'
+import type { Part1 } from './messenger-part-1'
+import type { Part2 } from './messenger-part-2'
+import type { Part3 } from './messenger-part-3'
+import { tabs, label, Empty } from './messenger-part-1'
+
+/** Part 4 of 6: the side rail and the chat list column. */
+export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
+  const { tr, setTab, setSelectedId, tab, setShowAi, dark, toggle, menuAction, me, avatars, user, selected, openModal, incoming, convs, search, setSearch, filter, setFilter, prefs, setPendingHide, setVaultOpen, vault, filtered, selectedId, openConv, lp, setRowMenu, convName, convAvatar, timeLabel, myStatuses, setViewer, setComposer, statusFileRef, sortedStatusUsers, statusGroups, viewedIds, people, otherStatusUsers, communities, joinCommunity, calls, startCall } = m
+  if (!user) return null
+  return <>
+<div className="desktop-rail">
       <Logo />
       <div className="rail-tabs">
         {tabs.map(t => <IconButton key={t.id} label={tr('tab_' + t.id)} onClick={() => { setTab(t.id); setSelectedId(null) }} className={tab === t.id ? 'active' : ''}><t.icon /></IconButton>)}
@@ -797,8 +1034,27 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
         </>}
       </div>
     </aside>
+  </>
+}
+import { IconButton, Avatar, Logo } from './primitives'
+import { ChevronLeft, Phone, Video, MoreVertical, X, CheckCheck, ArrowDown, Radio, Smile, Plus, Send, Mic, Sparkles } from 'lucide-react'
+import { Fragment } from 'react'
+import { isStickerBody, STORY_TOKEN, StoryRef, MentionText, MentionPicker } from './msg-extras'
+import { VoiceBubble, RecorderBar } from './voice'
+import { EmojiStickerPanel } from './stickers'
+import { AttachPanel } from './overlays'
+import { Button } from '@/components/ui/button'
+import type { Part1 } from './messenger-part-1'
+import type { Part2 } from './messenger-part-2'
+import type { Part3 } from './messenger-part-3'
+import { dayKey, dayLabel, label, friendlyBody, MediaImage, MediaVideo, FileAttachment, attachments } from './messenger-part-1'
 
-    <section className={`conversation-main ${selected ? 'is-open' : ''}`}>
+/** Part 5 of 6: the open chat (messages, composer, header). */
+export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
+  const { selected, setSelectedId, setProfileFor, openModal, convName, convAvatar, startCall, tr, messagesAreaRef, handleScroll, setShowEmoji, setShowAttach, messages, user, reactions, lp, setActionFor, swipe, setReplyTo, people, avatars, setStickerFor, setLightbox, me, timeLabel, isRead, setReactionsFor, bottom, mentionIds, jumpMention, showDown, scrollDown, newBelow, replyTo, editing, setEditing, setInput, mentionQ, setMentionQ, taRef, showEmoji, sendSticker, showAttach, pickAttach, recSec, levels, stopRecording, isChannelReadOnly, fileRef, sendFile, input, sendText, startRecording, setShowAi } = m
+  if (!user) return null
+  return <>
+<section className={`conversation-main ${selected ? 'is-open' : ''}`}>
       {selected ? <>
         <header className="chat-header">
           <IconButton label="رجوع" className="mobile-back" onClick={() => setSelectedId(null)}><ChevronLeft /></IconButton>
@@ -903,8 +1159,58 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
         </div>
       )}
     </section>
+  </>
+}
+import { AiPanel } from './ai-panel'
+import { Dock, MessageMenu, ChatRowMenu, AddFriendModal, NewChatModal, CreateModal, ChatInfoModal } from './overlays'
+import { StickerActionSheet, StickerMaker } from './stickers'
+import { toast } from 'sonner'
+import { supabase } from '@/integrations/supabase/client'
+import { rpcLoose } from '@/lib/flux/rpc'
+import { ChatManage } from './chat-manage'
+import { StatusViewer, StatusComposer } from './story'
+import { VaultModal } from './vault'
+import { MessageInfoSheet, ReactionsSheet } from './msg-extras'
+import { ReportSheet } from './report-sheet'
+import { ProfileMenu } from './profile-menu'
+import { X } from 'lucide-react'
+import { CallOverlay } from './call'
+import { AccountGuard } from './account-guard'
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import { Button } from '@/components/ui/button'
+import { Logo } from './primitives'
+import { useMessengerPart1, type Part1 } from './messenger-part-1'
+import { useMessengerPart2, type Part2 } from './messenger-part-2'
+import { useMessengerPart3, type Part3 } from './messenger-part-3'
+import { MessengerSidebar } from './messenger-part-4'
+import { MessengerChat } from './messenger-part-5'
+import { label, tabs, EMOJIS } from './messenger-part-1'
 
-    {showAi && <AiPanel name={label(me ?? undefined)} context={selected ? `محادثة: ${convName(selected)}\n` + messages.slice(-20).filter(m => m.kind === 'text').map(m => `${m.sender_id === user.id ? 'أنا' : label(people[m.sender_id])}: ${m.body}`).join('\n') : 'محادثات FLUX'} onClose={() => setShowAi(false)} />}
+/**
+ * FLUX messenger. The big old file is now 6 files of similar size:
+ *  messenger-part-1  types, helpers, media bubbles + loading logic (1/3)
+ *  messenger-part-2  logic (2/3)
+ *  messenger-part-3  logic (3/3)
+ *  messenger-part-4  side rail + chat list column
+ *  messenger-part-5  the open chat
+ *  messenger.tsx     this file: puts the parts together + dialogs and overlays
+ */
+export function Messenger() {
+  const p1 = useMessengerPart1()
+  const p2 = useMessengerPart2(p1)
+  const p3 = useMessengerPart3({ ...p1, ...p2 })
+  return <MessengerView m={{ ...p1, ...p2, ...p3 }} />
+}
+
+function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
+  const { showAi, me, selected, convName, messages, user, people, setShowAi, tr, tab, convs, prefs, vault, setTab, setSelectedId, stickerFor, setStickerFor, setStickerEdit, stickerEdit, actionFor, reactions, adminConvs, setInfoFor, setActionFor, setReportFor, react, setReplyTo, copyMsg, startEdit, deleteForMe, deleteForAll, rowMenu, setRowMenu, openConv, togglePref, toggleFavorite, selectedId, setPendingHide, setVaultOpen, deleteChatForMe, modal, incoming, avatars, respondFriendship, loadData, setModal, friends, startDirectWith, openModal, busy, setFormValue, setFormExtra, setPicked, setBusy, convPaths, addMembers, removeMember, viewer, replyToStory, setViewer, setViewedIds, composer, setComposer, vaultOpen, pendingHide, convAvatar, infoFor, reactionsFor, setReactionsFor, reportFor, profileFor, setProfileFor, setLightbox, startCall, lightbox, statusFileRef, callState, signOut, isGoogleUserWithoutUsername, setSkipName, newUsername, setNewUsername, saveUsername, usernameErr, usernameBusy, dir } = m
+  if (!user) return <main className="messenger-page loading-page" dir="rtl"><Logo large /></main>
+
+  return (
+  <main className="messenger-page" dir={dir}>
+    <MessengerSidebar m={m} />
+    <MessengerChat m={m} />
+{showAi && <AiPanel name={label(me ?? undefined)} context={selected ? `محادثة: ${convName(selected)}\n` + messages.slice(-20).filter(m => m.kind === 'text').map(m => `${m.sender_id === user.id ? 'أنا' : label(people[m.sender_id])}: ${m.body}`).join('\n') : 'محادثات FLUX'} onClose={() => setShowAi(false)} />}
 
     {!selected && <Dock items={tabs.map(t => ({ id: t.id, label: tr('tab_' + t.id), icon: t.icon }))} active={tab} badge={{ chats: convs.reduce((n, c) => n + (prefs.muted.includes(c.id) || vault.hidden.includes(c.id) ? 0 : c.unread), 0) }} onChange={id => { setTab(id); setSelectedId(null) }} onAi={() => setShowAi(true)} />}
 
@@ -945,6 +1251,7 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
 
     <input type="file" ref={statusFileRef} hidden accept="image/*,video/*" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) setComposer({ file: f }) }} />
     <CallOverlay call={callState} />
+    <AccountGuard uid={user.id} onSignOut={() => void signOut()} />
 
     <Dialog open={isGoogleUserWithoutUsername} onOpenChange={o => { if (!o) { setSkipName(true); try { sessionStorage.setItem('flux-skip-username', '1') } catch { /* ignore */ } } }}>
       <DialogContent dir="rtl">
@@ -956,33 +1263,6 @@ const isGoogleUserWithoutUsername = !!user && !!me && !skipName && /^u_[0-9a-f]{
         <Button variant="ghost" onClick={() => { setSkipName(true); try { sessionStorage.setItem('flux-skip-username', '1') } catch { /* ignore */ } }}>لاحقاً</Button>
       </DialogContent>
     </Dialog>
-      </main>
+  </main>
+  )
 }
-function MediaImage({ path, local, onOpen }: { path: string; local?: string | undefined; onOpen: (u: string) => void }) {
-  const url = useSignedUrl('attachments', path, local ?? null)
-  if (!url) return <div className="media-placeholder">📷</div>
-  return <img src={url} alt="صورة" className="bubble-media-img" decoding="async" draggable={false} onClick={() => onOpen(url)} />
-}
-
-function MediaVideo({ path, local }: { path: string; local?: string | undefined }) {
-  const url = useSignedUrl('attachments', path, local ?? null)
-  if (!url) return <div className="media-placeholder">🎬</div>
-  return <video src={url} controls playsInline preload="metadata" className="bubble-media-video" />
-}
-
-function FileAttachment({ path, name }: { path: string; name: string }) {
-  const url = useSignedUrl('attachments', path)
-  return <a href={url || undefined} target="_blank" rel="noopener noreferrer" className="bubble-file-link">
-    <FileText size={18} />
-    <span>{name}</span>
-  </a>
-}
-
-function Empty({ icon: Icon, title, text, action, onAction }: { icon: LucideIcon; title: string; text: string; action?: string; onAction?: () => void }) {
-  return <div className="empty-state">
-    <div><Icon /></div>
-    <h3>{title}</h3>
-    <p>{text}</p>
-    {action && <Button onClick={onAction}>{action} <Plus /></Button>}
-  </div>
-                }
