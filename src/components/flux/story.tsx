@@ -6,6 +6,7 @@ import { signedUrl, useSignedUrl, agoLabel, uploadMedia } from '@/lib/flux/media
 import { Avatar } from './primitives'
 import { VideoTrimmer } from './trimmer'
 import { Sheet } from './overlays'
+import { useOfficialId } from '@/lib/flux/official'
 
 export interface SStatus { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string; expires_at?: string | null; bg?: string | null; audience_mode?: string | null; audience_ids?: string[] | null; allow_repost?: boolean | null; reposted_from?: string | null }
 interface SPerson { id: string; username: string; display_name: string | null }
@@ -88,6 +89,8 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   const isVideo = s?.media_kind === 'video'
   const url = useSignedUrl('statuses', s?.media_path)
   const mine = !!s && s.user_id === me
+  const officialId = useOfficialId()
+  const isOfficial = !!s && !!officialId && s.user_id === officialId // official FLUX stories: view only, no reply, no like
   const paused = holding || panel || menu || editing || aud || replyFocus
 
   const goNext = useCallback(() => { if (iRef.current < list.length - 1) setI(iRef.current + 1); else onClose() }, [list.length, onClose])
@@ -264,13 +267,13 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
       </div>
 
       {mine && <button type="button" className="fx-story-views" onClick={() => setPanel(true)}><Eye size={16} /> {viewers.length} مشاهدة{viewers.some(v => v.liked) ? ` · ❤ ${viewers.filter(v => v.liked).length}` : ''}</button>}
-      {!mine && onReply && <div dir="rtl" style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)', insetInlineStart: 16, insetInlineEnd: 76, zIndex: 5, height: 48, borderRadius: 24, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'center', padding: '0 6px 0 14px', gap: 6 }}>
+      {!mine && !isOfficial && onReply && <div dir="rtl" style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)', insetInlineStart: 16, insetInlineEnd: 76, zIndex: 5, height: 48, borderRadius: 24, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'center', padding: '0 6px 0 14px', gap: 6 }}>
         <input value={replyText} maxLength={500} placeholder="اكتب رد…" onFocus={() => setReplyFocus(true)} onBlur={() => { if (!replyText.trim()) setReplyFocus(false) }}
           onChange={e => setReplyText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void sendReply() }}
           style={{ flex: 1, minWidth: 0, background: 'transparent', border: 0, outline: 'none', color: '#fff', fontSize: 15 }} />
         {replyText.trim() && <button type="button" aria-label="إرسال" disabled={sending} onClick={() => void sendReply()} style={{ background: 'none', border: 0, color: '#fff', cursor: 'pointer', display: 'flex' }}><Send size={20} /></button>}
       </div>}
-      {!mine && <button type="button" aria-label="إعجاب" onClick={() => void toggleLike()} style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)', insetInlineEnd: 16, zIndex: 5, width: 48, height: 48, borderRadius: '50%', border: 0, background: 'rgba(0,0,0,.45)', color: liked ? '#ff3b5c' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><Heart size={26} fill={liked ? '#ff3b5c' : 'none'} /></button>}
+      {!mine && !isOfficial && <button type="button" aria-label="إعجاب" onClick={() => void toggleLike()} style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)', insetInlineEnd: 16, zIndex: 5, width: 48, height: 48, borderRadius: '50%', border: 0, background: 'rgba(0,0,0,.45)', color: liked ? '#ff3b5c' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><Heart size={26} fill={liked ? '#ff3b5c' : 'none'} /></button>}
       {panel && <div className="fx-story-panel" onClick={() => setPanel(false)}>
         <div onClick={e => e.stopPropagation()}>
           <header><b><Eye size={15} /> المشاهدات ({viewers.length})</b><button type="button" aria-label="إغلاق" onClick={() => setPanel(false)}><X size={18} /></button></header>
@@ -284,8 +287,8 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
           <header><b>خيارات الحالة</b><button type="button" aria-label="إغلاق" onClick={() => setMenu(false)}><X size={18} /></button></header>
           <button type="button" className="fx-row clickable" onClick={() => { setEditText(s.body === '📷' || s.body === '🎬' ? '' : s.body); setEditing(true) }}><Pencil size={17} /><span className="grow">تعديل النص</span></button>
           <button type="button" className="fx-row clickable" onClick={() => setAud(true)}><Lock size={17} /><span className="grow">مين يشوفها ({audLabel((s.audience_mode ?? 'all') as AudMode, (s.audience_ids ?? []).length)})</span></button>
-          <button type="button" className="fx-row clickable" style={{ color: '#e5484d' }} onClick={() => void removeStory()}><Trash2 size={17} /><span className="grow">حذف الحالة</span></button>
-        </div>
+          <button type="button" className="fx-row clickable" style={{ color: '#e5484d' }} onClick={() => void removeStory()}><Trash2 size={17} /><span className="grow>
+   </div>
       </div>}
       {editing && <div className="fx-story-panel" onClick={() => setEditing(false)}>
         <div onClick={e => e.stopPropagation()} dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
