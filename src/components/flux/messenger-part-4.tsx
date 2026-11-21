@@ -2,7 +2,7 @@ import { Logo, IconButton, Avatar, AppMenu } from './primitives'
 import { Sparkles, Sun, Moon, Settings, Search, UserPlus, Plus, ChevronLeft, Lock, Bookmark, Radio, UsersRound, Pin, Star, CheckCheck, MessageCircle, ShieldCheck, Type, Camera, Phone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PushManager } from './push'
-import { InboxRows } from './inbox'
+import { InboxList } from './inbox'
 import type { Part1 } from './messenger-part-1'
 import type { Part2 } from './messenger-part-2'
 import type { Part3 } from './messenger-part-3'
@@ -57,12 +57,11 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
             <ChevronLeft size={17} />
           </Button>}
           <PushManager userId={user.id} muted={prefs.muted} />
-          <InboxRows uid={user.id} />
           <button type="button" className="vault-entry" onClick={() => { setPendingHide(null); setVaultOpen(true) }}>
             <span className="fx-ico"><Lock size={18} /></span>
             <span><b>المحادثات المخفية</b><small>{vault.hasPassword ? `${vault.hidden.length} محادثة · محمية بباسورد` : 'اعمل باسورد لإخفاء محادثاتك'}</small></span>
           </button>
-          {filtered.map((c, i) => <Button variant="ghost" key={c.id} className={`contact-row no-select ${selectedId === c.id ? 'selected' : ''}`} onClick={() => openConv(c.id)} {...lp(() => setRowMenu(c))}>
+          <InboxList uid={user.id} show={filter === 'all' && !search.trim()} rows={filtered.map((c, i) => ({ key: c.id, at: c.self ? '9999' : (c.lastAt || ''), node: <Button variant="ghost" key={c.id} className={`contact-row no-select ${selectedId === c.id ? 'selected' : ''}`} onClick={() => openConv(c.id)} {...lp(() => setRowMenu(c))}>
             {c.self ? <span className="flux-avatar avatar-0 saved-avatar"><Bookmark /></span> : <Avatar name={convName(c)} color={i} src={convAvatar(c)} />}
             <div className="contact-copy">
               <span className="contact-name">{convName(c)}{c.kind === 'group' && (c.channel ? <Radio size={13} /> : <UsersRound size={13} />)}</span>
@@ -73,7 +72,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
               {(c.mentions ?? 0) > 0 && <b style={{ background: '#ff9f1c', marginInlineEnd: 4 }}>@</b>}
               {c.unread > 0 ? <b className={prefs.muted.includes(c.id) ? 'muted' : ''}>{c.unread}</b> : prefs.pinned.includes(c.id) ? <Pin size={13} /> : c.favorite ? <Star size={13} /> : <CheckCheck size={14} />}
             </div>
-          </Button>)}
+          </Button> }))} />
           {!filtered.length && <Empty icon={MessageCircle} title="لا توجد دردشات" text="أضف أصدقاءك وابدأ الدردشة الآن." action="إضافة صديق" onAction={() => openModal('addfriend')} />}
           <div className="list-end"><ShieldCheck size={13} /> رسائلك خاصة بأعضاء المحادثة فقط</div>
         </>}
