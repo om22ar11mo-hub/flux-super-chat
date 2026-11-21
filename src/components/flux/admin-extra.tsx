@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { Button } from '@/components/ui/button'
 import { bubbleStyle, listStyle, type SMsg } from './inbox'
+import { adminGuestMessages, adminGuestReply, adminGuestThreads, type GuestThread } from '@/lib/flux/guest-support.functions'
 
 // support_* tables and broadcasts.audience are not in the generated types
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -50,7 +51,7 @@ function BroadcastReaders({ b }: { b: { id: string; audience: string[] | null } 
 }
 
 /** Admin panel > الدعم: list of users who wrote to support + reply box. */
-export function AdminSupport() {
+function AdminSupportUsers() {
   const [threads, setThreads] = useState<Thread[]>([])
   const [people, setPeople] = useState<Record<string, Person>>({})
   const [sel, setSel] = useState<string | null>(null)
@@ -115,6 +116,81 @@ export function AdminSupport() {
       <Button variant="outline" onClick={() => setSel(t.id)}>فتح</Button>
     </div>)}
     {!threads.length && <p className="subtle">لا توجد رسائل دعم حتى الآن.</p>}
+  </section>
+}
+
+
+const ago = (iso?: string | null) => {
+  if (!iso) return '—'
+  const d = Math.floor((Date.now() - new Date(iso).getTime()) / 864e5)
+  return d <= 0 ? 'النهارده' : d === 1 ? 'من يوم' : d < 30 ? `من ${d} يوم` : d < 365 ? `من ${Math.floor(d / 30)} شهر` : `من ${Math.floor(d / 365)} سنة`
+}
+
+/** Admin panel > الدعم > زوّار: people who wrote from the login screen (may or may not have an account). */
+function AdminSupportGuests() {
+  const [threads, setThreads] = useState<GuestThread[]>([])
+  const [sel, setSel] = useState<string | null>(null)
+  const [msgs, setMsgs] = useState<{ id: string; from_admin: boolean; body: string; created_at: string }[]>([])
+  const [text, setText] = useState(''); const [busy, setBusy] = useState(false)
+  const end = useRef<HTMLDivElement>(null)
+
+  const loadThreads = useCallback(async () => { try { setThreads((await adminGuestThreads()).threads) } catch (e) { toast.error(e instanceof Error ? e.message : 'تعذر التحميل') } }, [])
+  const loadMsgs = useCallback(async (id: string) => { try { setMsgs((await adminGuestMessages({ data: { threadId: id } })).messages) } catch { /* keep */ } }, [])
+  useEffect(() => { void loadThreads(); const t = window.setInterval(() => void loadThreads(), 15000); return () => window.clearInterval(t) }, [loadThreads])
+  useEffect(() => {
+    if (!sel) { setMsgs([]); return }
+    void loadMsgs(sel)
+    const t = window.setInterval(() => void loadMsgs(sel), 6000)
+    return () => window.clearInterval(t)
+  }, [sel, loadMsgs])
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [msgs.length])
+
+  async function reply() {
+    const body = text.trim()
+    if (!body || !sel || busy) return
+    setBusy(true)
+    try { await adminGuestReply({ data: { threadId: sel, body } }); setText(''); await loadMsgs(sel); void loadThreads() } catch { toast.error('تعذر الإرسال') } finally { setBusy(false) }
+  }
+
+  const Info = ({ t }: { t: GuestThread }) => <>
+    <span className={`status-badge ${t.registered ? 'active' : 'frozen'}`}>{t.registered ? 'مسجّل' : 'غير مسجّل'}</span>
+    {t.registered && <p className="subtle">سجّل {ago(t.user_created_at)} ({t.user_created_at ? when(t.user_created_at) : '—'}) · آخر دخول: {t.user_last_sign_in ? when(t.user_last_sign_in) : 'لم يسجّل دخول'}</p>}
+    {!t.registered && <p className="subtle">{t.contact ? `«${t.contact}» مش مسجّل عندنا` : 'ما كتبش إيميل ولا اسم مستخدم'}</p>}
+  </>
+
+  const current = threads.find(t => t.id === sel)
+  if (sel && current) return <section dir="rtl">
+    <div className="admin-toolbar"><Button variant="outline" onClick={() => setSel(null)}>رجوع</Button><h2>{current.contact || 'زائر'}</h2></div>
+    <Info t={current} />
+    <div style={{ ...listStyle, maxHeight: '50vh' }}>
+      {msgs.map(m => <div key={m.id} style={bubbleStyle(m.from_admin)}>{m.body}<div style={{ fontSize: 11, opacity: .6, marginTop: 4 }}>{when(m.created_at)}</div></div>)}
+      <div ref={end} />
+    </div>
+    <form className="admin-toolbar" onSubmit={e => { e.preventDefault(); void reply() }}>
+      <div className="search-field"><input value={text} maxLength={2000} placeholder="اكتب الرد…" onChange={e => setText(e.target.value)} /></div>
+      <Button disabled={busy || !text.trim()}>إرسال الرد</Button>
+    </form>
+  </section>
+
+  return <section dir="rtl">
+    {threads.map(t => <div className="admin-content-row" key={t.id}>
+      <Headset />
+      <div><b>{t.contact || 'زائر بدون بيانات'}</b><Info t={t} /><p className="subtle">أول رسالة: {when(t.created_at)} · آخر رسالة: {when(t.last_message_at)}</p></div>
+      <Button variant="outline" onClick={() => setSel(t.id)}>فتح</Button>
+    </div>)}
+    {!threads.length && <p className="subtle">لا توجد رسائل من زوّار حتى الآن.</p>}
+  </section>
+}
+
+/** Admin panel > الدعم: registered users + visitors from the login screen. */
+export function AdminSupport() {
+  const [tab, setTab] = useState<'users' | 'guests'>('users')
+  return <section dir="rtl">
+    <div className="filter-bar">
+      <Button variant="ghost" className={tab === 'users' ? 'selected' : ''} onClick={() => setTab('users')}>المسجّلين</Button>
+      <Button variant="ghost" className={tab === 'guests' ? 'selected' : ''} onClick={() => setTab('guests')}>الزوّار (من شاشة الدخول)</Button>
+    </div>
+    {tab === 'users' ? <AdminSupportUsers /> : <AdminSupportGuests />}
   </section>
 }
 
