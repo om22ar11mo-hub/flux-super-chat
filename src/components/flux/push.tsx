@@ -139,7 +139,7 @@ export function PushManager({ userId, muted }: { userId: string; muted: string[]
   const kind: 'ask' | 'blocked' | 'ios' | null = supported()
     ? (perm === 'default' ? 'ask' : perm === 'denied' ? 'blocked' : null)
     : (isIOS() && !isStandalone() ? 'ios' : null)
-  const box = { display: 'flex', alignItems: 'center', gap: 10, margin: '8px 12px', padding: '10px 12px', borderRadius: 14, background: 'rgba(255,159,28,.14)', border: '1px solid rgba(255,159,28,.4)', flexWrap: 'wrap' as const }
+  const box = { display: 'flex', alignItems: 'center', gap: 12, margin: '8px 12px', padding: '14px 14px', borderRadius: 18, background: 'linear-gradient(135deg, color-mix(in srgb, var(--primary, #6d5dfc) 22%, transparent), var(--glass, rgba(127,127,127,.14)))', border: '1px solid color-mix(in srgb, var(--primary, #6d5dfc) 45%, transparent)', boxShadow: '0 6px 22px rgba(0,0,0,.12)', flexWrap: 'wrap' as const }
   const tester = <div dir="rtl" style={{ margin: '4px 12px' }}>
     <button type="button" className="fx-chip" disabled={testing} onClick={() => void test()}>🔔 اختبار الإشعارات</button>
     {report && <div style={{ marginTop: 6, padding: '8px 10px', borderRadius: 12, background: 'rgba(127,127,127,.14)', fontSize: 12.5, lineHeight: 1.8, whiteSpace: 'pre-wrap' }}>{report.join('\n')}</div>}
@@ -149,10 +149,10 @@ export function PushManager({ userId, muted }: { userId: string; muted: string[]
     ? 'على الآيفون: الإعدادات ← الإشعارات ← FLUX ← اسمح بالإشعارات.'
     : 'اضغط على أيقونة القفل 🔒 جنب عنوان الموقع ← الإشعارات ← سماح. (أو من إعدادات الموبايل ← التطبيقات ← المتصفح ← الإشعارات).'
   return <><div dir="rtl" style={box}>
-    <Bell size={20} style={{ flexShrink: 0, color: '#ff9f1c' }} />
+    <span style={{ display: 'grid', placeItems: 'center', width: 42, height: 42, borderRadius: 14, background: 'var(--primary, #6d5dfc)', color: '#fff', flexShrink: 0 }}><Bell size={22} /></span>
     <span style={{ flex: 1, minWidth: 180, fontSize: 13, lineHeight: 1.5 }}>
-      {kind === 'ask' && 'فعّل الإشعارات عشان توصلك الرسائل والمكالمات حتى والتطبيق مقفول.'}
-      {kind === 'blocked' && 'الإشعارات مقفولة، يعني مش هتوصلك رسائل ولا مكالمات وإنت برّه التطبيق. فعّلها من إعدادات المتصفح.'}
+      {kind === 'ask' && <><b style={{ display: 'block', fontSize: 15 }}>متفوّتش حاجة جديدة 🔔</b>فعّل الإشعارات عشان توصلك الرسائل والمكالمات والستوريز حتى لو التطبيق مقفول.</>}
+      {kind === 'blocked' && <><b style={{ display: 'block', fontSize: 15 }}>الإشعارات مقفولة 🔕</b>مش هتوصلك رسائل ولا مكالمات وإنت برّه التطبيق. فعّلها من إعدادات المتصفح.</>}
       {kind === 'ios' && 'على الآيفون الإشعارات بتشتغل بس لما تضيف FLUX للشاشة الرئيسية: اضغط زر المشاركة ← «إضافة إلى الشاشة الرئيسية»، وافتحه من هناك.'}
     </span>
     {kind === 'ask' && <button type="button" className="fx-primary" disabled={busy} onClick={() => void enable()}>تفعيل</button>}
