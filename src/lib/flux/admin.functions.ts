@@ -12,9 +12,9 @@ export const adminData = createServerFn({method:'GET'}).middleware([requireSupab
  const role=topRole(roles.data); if(!role) throw new Error("Not found")
  const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
  const usersRaw=canAdmin(role,'users')?await supabaseAdmin.from('profiles').select('*'):null
- const emailMap:Record<string,string>={}
- if(usersRaw){const lu=await supabaseAdmin.auth.admin.listUsers({page:1,perPage:1000});(lu.data?.users??[]).forEach(u=>{emailMap[u.id]=u.email??''})}
- const users=usersRaw?{data:(usersRaw.data??[]).map(u=>({...u,email:emailMap[u.id]??''}))}:null
+ const emailMap:Record<string,string>={};const metaMap:Record<string,{c:string|null;l:string|null}>={}
+ if(usersRaw){const lu=await supabaseAdmin.auth.admin.listUsers({page:1,perPage:1000});(lu.data?.users??[]).forEach(u=>{emailMap[u.id]=u.email??'';metaMap[u.id]={c:u.created_at??null,l:u.last_sign_in_at??null}})}
+ const users=usersRaw?{data:(usersRaw.data??[]).map(u=>({...u,email:emailMap[u.id]??'',auth_created_at:metaMap[u.id]?.c??null,last_sign_in_at:metaMap[u.id]?.l??null}))}:null
  const aiRaw=canAdmin(role,'ai')?await (supabaseAdmin as unknown as {from:(t:string)=>{select:(c:string)=>{order:(c:string,o:{ascending:boolean})=>{limit:(n:number)=>PromiseLike<{data:unknown[]|null}>}}}}).from('ai_usage').select('*').order('created_at',{ascending:false}).limit(200):null
  const aiLogs=(aiRaw?.data??[]) as {id:string;user_id:string|null;mode:string;question:string|null;answer:string|null;status:string;error:string|null;created_at:string}[]
   const reportsRaw=canAdmin(role,'reports')?await context.supabase.from('reports').select('*').order('created_at',{ascending:false}):null
