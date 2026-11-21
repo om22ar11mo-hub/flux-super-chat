@@ -1,3 +1,4 @@
+import { pendingMsgs } from '@/lib/flux/pending'
 import { supabase } from '@/integrations/supabase/client'
 import { toast } from 'sonner'
 import { notifyMessage } from '@/lib/flux/push.functions'
@@ -25,13 +26,25 @@ async function sendText() {
     if (u.error) { toast.error(u.error.message); setInput(body); return }
     setMessages(ms => ms.map(x => x.id === em.id ? { ...x, body, updated_at: new Date().toISOString() } : x)); return
   }
-  const row = { conversation_id: selected.id, sender_id: user.id, body, kind: 'text', reply_to: replyTo?.id ?? null }
+  // show the message in the chat immediately (like WhatsApp / Telegram) and confirm it in the background
+  const id = crypto.randomUUID()
+  const convId = selected.id
+  const row = { id, conversation_id: convId, sender_id: user.id, body, kind: 'text', reply_to: replyTo?.id ?? null }
+  const optimistic: Msg = { id, body, kind: 'text', attachment_path: null, sender_id: user.id, created_at: new Date().toISOString(), reply_to: replyTo?.id ?? null, deleted_at: null, conversation_id: convId }
+  pendingMsgs.set(id, optimistic)
+  setMessages(ms => ms.some(x => x.id === id) ? ms : [...ms, optimistic])
+  setReplyTo(null)
   let r = await supabase.from('messages').insert(row).select(msgCols.value).single()
   if (r.error && isColErr(r.error) && msgCols.value !== MSG_COLS_BASE) { msgCols.value = MSG_COLS_BASE; r = await supabase.from('messages').insert(row).select(msgCols.value).single() }
-  setReplyTo(null)
-  if (r.error) { toast.error(isChannelReadOnly ? 'النشر في القناة لمالكها فقط' : `تعذر الإرسال: ${r.error.message}`); setInput(body); return }
+  if (r.error) {
+    pendingMsgs.delete(id)
+    setMessages(ms => ms.filter(x => x.id !== id))
+    toast.error(isChannelReadOnly ? 'النشر في القناة لمالكها فقط' : `تعذر الإرسال: ${r.error.message}`); setInput(body); return
+  }
   const saved = r.data as unknown as Msg
-  setMessages(ms => ms.some(x => x.id === saved.id) ? ms : [...ms, saved])
+  pendingMsgs.delete(id)
+  // keep the bubble where it is: only refresh its data (server time etc.)
+  setMessages(ms => ms.some(x => x.id === saved.id) ? ms.map(x => x.id === saved.id ? { ...x, ...saved } : x) : [...ms, saved])
   void notifyMessage({ data: { conversation_id: selected.id, body: body.slice(0, 300), kind: 'text' } }).catch(() => undefined)
 }
 
