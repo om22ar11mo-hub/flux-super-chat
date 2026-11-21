@@ -264,6 +264,7 @@ export function DeviceLinkPanel({ uid, initial }: { uid: string; initial?: { id:
     <button type="button" className="fx-primary wide" disabled={busy || code.length !== 6} onClick={() => void approve({ code })}>ربط الجهاز</button>
 
     <h4 style={{ margin: '8px 0 0' }}>الأجهزة المرتبطة</h4>
+    <p className="subtle">الأجهزة المربوطة: {linked.length} من 4 (الحد الأقصى 4 أجهزة).{linked.length >= 4 ? ' شيل جهاز من القائمة عشان تربط جهاز جديد.' : ''}</p>
     {!linked.length && <p className="subtle">لسه مفيش أجهزة اتربطت بالطريقة دي.</p>}
     {linked.map(l => <div key={l.id} className="acct-line"><span><Laptop size={15} style={{ verticalAlign: 'middle' }} /> {l.name}</span><small>{new Date(l.created_at).toLocaleDateString('ar')}</small>
       <button type="button" aria-label="إزالة من القائمة" onClick={() => { void db.from('linked_devices').delete().eq('id', l.id).then(() => loadLinked()) }}><Trash2 size={15} /></button></div>)}
