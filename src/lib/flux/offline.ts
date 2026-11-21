@@ -23,6 +23,10 @@ export interface OfflineState {
   online: boolean
   pending: number
   flushing: boolean
+  /** ids of messages still waiting in the outbox (shown with a clock instead of a tick) */
+  queued: ReadonlySet<string>
+  /** last reason an item could not be sent (HTTP status or short text), to see why something is stuck */
+  lastError: string
 }
 
 interface CacheRow { key: string; ct: string; cr: string; body: string; ts: number }
@@ -49,14 +53,14 @@ const OUTBOX = 'outbox'
 const MAX_CACHE = 700
 const MAX_ROW_BYTES = 2_000_000
 const READ_TIMEOUT_MS = 5000
-const FLUSH_EVERY_MS = 15000
+const FLUSH_EVERY_MS = 8000
 const SENT_EVENT = 'flux-outbox-sent'
 
 const isBrowser = typeof window !== 'undefined' && typeof indexedDB !== 'undefined'
 
 /* ------------------------------ tiny state store ------------------------------ */
 
-const SERVER_STATE: OfflineState = { online: true, pending: 0, flushing: false }
+const SERVER_STATE: OfflineState = { online: true, pending: 0, flushing: false, queued: new Set<string>(), lastError: '' }
 let state: OfflineState = SERVER_STATE
 const listeners = new Set<() => void>()
 function setState(p: Partial<OfflineState>) {
@@ -136,7 +140,21 @@ async function outAll(): Promise<OutItem[]> {
 async function outAdd(i: OutItem): Promise<void> { await wrap((await store(OUTBOX, 'readwrite')).add(i)) }
 async function outPut(i: OutItem): Promise<void> { await wrap((await store(OUTBOX, 'readwrite')).put(i)) }
 async function outDel(id: number): Promise<void> { await wrap((await store(OUTBOX, 'readwrite')).delete(id)) }
-async function refreshPending(): Promise<void> { setState({ pending: (await outAll()).length }) }
+function queuedMessageIds(items: OutItem[]): Set<string> {
+  const ids = new Set<string>()
+  for (const it of items) {
+    if (it.kind !== 'text' || !/\/rest\/v1\/messages(\?|$)/.test(it.url) || typeof it.data !== 'string') continue
+    try {
+      const j = JSON.parse(it.data) as Json | Json[]
+      for (const r of Array.isArray(j) ? j : [j]) { const id = r['id']; if (typeof id === 'string') ids.add(id) }
+    } catch { /* ignore */ }
+  }
+  return ids
+}
+async function refreshPending(): Promise<void> {
+  const items = await outAll()
+  setState({ pending: items.length, queued: queuedMessageIds(items) })
+}
 export async function pendingCount(): Promise<number> { return (await outAll()).length }
 
 /* ------------------------------------ helpers ------------------------------------ */
@@ -368,6 +386,7 @@ async function queuedWrite(
   if (alt !== undefined) item.alt = alt
   try { await outAdd(item) } catch { return base(input, sendInit) }
   await refreshPending()
+  void registerBackgroundSync()
 
   if (kind === 'insert') {
     if (/return=representation/.test(prefer) && echo) {
@@ -381,17 +400,21 @@ async function queuedWrite(
 
 /* ------------------------------------ sending the outbox ------------------------------------ */
 
-type Verdict = 'ok' | 'drop' | 'stop' | 'alt'
+type Verdict = 'ok' | 'drop' | 'stop' | 'alt' | 'auth'
 
 async function sendOne(it: OutItem, token: string): Promise<Verdict> {
   const h = new Headers(it.headers)
   h.set('authorization', `Bearer ${token}`)
   let res: Response
-  try { res = await baseFetch(it.url, { method: it.method, headers: h, ...(it.kind === 'none' ? {} : { body: unpack(it) as BodyInit }) }) } catch { return 'stop' }
-  if (res.ok || res.status === 409) return 'ok'
-  if (res.status === 401) { await hooks.refresh().catch(() => undefined); return 'stop' }
-  if (res.status === 408 || res.status === 429 || res.status >= 500) return 'stop'
+  try { res = await baseFetch(it.url, { method: it.method, headers: h, ...(it.kind === 'none' ? {} : { body: unpack(it) as BodyInit }) }) } catch { setState({ lastError: 'network' }); return 'stop' }
+  if (res.ok || res.status === 409) { if (state.lastError) setState({ lastError: '' }); return 'ok' }
+  if (res.status === 401) return 'auth'
+  if (res.status === 408 || res.status === 429 || res.status >= 500) { setState({ lastError: String(res.status) }); return 'stop' }
   if (it.alt !== undefined && it.kind === 'text' && it.data !== it.alt) return 'alt'
+  let why = String(res.status)
+  try { why += ' ' + (await res.clone().text()).slice(0, 120) } catch { /* ignore */ }
+  setState({ lastError: why })
+  console.warn('[flux-outbox] dropped item', it.method, it.url, why)
   return 'drop'
 }
 
@@ -405,13 +428,24 @@ export async function flushOutbox(): Promise<{ sent: number; failed: number }> {
     if (!items.length) return
     setState({ flushing: true })
     try {
-      const { token, uid } = await hooks.auth()
+      const a0 = await hooks.auth()
+      let token = a0.token
+      const uid = a0.uid
       if (!token || !uid) return
       for (const first of items) {
         if (first.user !== uid) continue
         let it = first
         for (;;) {
-          const v = await sendOne(it, token)
+          let v = await sendOne(it, token)
+          if (v === 'auth') {
+            // the saved token is old (e.g. after a long time offline): renew it once and try the same item again
+            await hooks.refresh().catch(() => undefined)
+            const a1 = await hooks.auth()
+            if (!a1.token) return
+            token = a1.token
+            v = await sendOne(it, token)
+            if (v === 'auth') { setState({ lastError: '401' }); return }
+          }
           if (v === 'alt') { it = { ...it, data: it.alt as string }; delete it.alt; await outPut(it); continue }
           if (v === 'stop') return
           if (it.id !== undefined) await outDel(it.id)
@@ -435,6 +469,7 @@ export async function flushOutbox(): Promise<{ sent: number; failed: number }> {
 
 /* ------------------------------------ start-up ------------------------------------ */
 
+
 let inited = false
 function initOnce() {
   if (inited) return
@@ -447,6 +482,25 @@ function initOnce() {
   })
   window.addEventListener('offline', () => setState({ online: false }))
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void flushOutbox() })
+  window.addEventListener('focus', () => { void flushOutbox() })
+  window.addEventListener('pageshow', () => { void flushOutbox() })
+  // the service worker wakes the page (Background Sync) when the phone gets internet again
+  try {
+    navigator.serviceWorker?.addEventListener('message', ev => {
+      if ((ev.data as { type?: string } | null)?.type === 'flush-outbox') {
+        setState({ online: navigator.onLine !== false })
+        void hooks.refresh().catch(() => undefined).then(() => flushOutbox())
+      }
+    })
+  } catch { /* ignore */ }
   window.setInterval(() => { if (state.pending > 0) void flushOutbox() }, FLUSH_EVERY_MS)
   window.setTimeout(() => void flushOutbox(), 3000)
+}
+
+/** Asks the browser to wake FLUX when internet returns, even if the app was closed (Android Chrome; other browsers just skip it). */
+async function registerBackgroundSync(): Promise<void> {
+  try {
+    const reg = (await navigator.serviceWorker?.ready) as (ServiceWorkerRegistration & { sync?: { register(tag: string): Promise<void> } }) | undefined
+    await reg?.sync?.register('flux-outbox')
+  } catch { /* not supported: the outbox is still sent when the app is opened */ }
 }
