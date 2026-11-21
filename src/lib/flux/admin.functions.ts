@@ -3,24 +3,46 @@ import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware'
 import { z } from 'zod'
 import { canAdmin } from './rules'
 
+import { usernameSchema } from './rules'
+
 const RANK = ['general_manager', 'operations', 'content', 'support']
 const topRole = (rows?: { role: string }[] | null) => (rows ?? []).map(r => r.role).sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0]
+/** The one account that owns the admin team. It always needs the authenticator app and is the only one who can add admins. */
+const MAIN_ADMIN_EMAIL = 'om22ar11mo@gmail.com'
+
+// tables created by 20261121000000_flux_v4.sql are not in the generated types
+type Loose = { from: (t: string) => any; rpc: (f: string, a?: Record<string, unknown>) => any } // eslint-disable-line @typescript-eslint/no-explicit-any
+const loose = (c: unknown) => c as Loose
+
+type Ctx = { supabase: unknown; userId: string; claims: { aal?: string; email?: string } }
+
+/** Role of the caller if the caller may use the admin panel: needs AAL2 (authenticator app), or "password" mode set by the main admin. */
+async function adminAccess(context: Ctx): Promise<{ role: string; mode: 'mfa' | 'password' } | null> {
+  const roles = await (context.supabase as { from: (t: string) => { select: (c: string) => { eq: (c: string, v: string) => PromiseLike<{ data: { role: string }[] | null }> } } }).from('user_roles').select('role').eq('user_id', context.userId)
+  const role = topRole(roles.data)
+  if (!role) return null
+  if (context.claims.aal === 'aal2') return { role, mode: 'mfa' }
+  if ((context.claims.email ?? '').toLowerCase() === MAIN_ADMIN_EMAIL) return null
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server')
+  const m = await loose(supabaseAdmin).from('admin_auth_mode').select('mode').eq('user_id', context.userId).maybeSingle()
+  return m.data?.mode === 'password' ? { role, mode: 'password' } : null
+}
+const isMain = (c: Ctx) => (c.claims.email ?? '').toLowerCase() === MAIN_ADMIN_EMAIL && c.claims.aal === 'aal2'
 
 export const adminData = createServerFn({method:'GET'}).middleware([requireSupabaseAuth]).handler(async({context})=>{
- const roles=await context.supabase.from('user_roles').select('role').eq('user_id',context.userId)
- if(!roles.data?.length || context.claims.aal!=='aal2') throw new Error('Not found')
- const role=topRole(roles.data); if(!role) throw new Error("Not found")
+ const access=await adminAccess(context as unknown as Ctx); if(!access) throw new Error('Not found')
+ const role=access.role
  const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
  const usersRaw=canAdmin(role,'users')?await supabaseAdmin.from('profiles').select('*'):null
- const emailMap:Record<string,string>={};const metaMap:Record<string,{c:string|null;l:string|null}>={}
- if(usersRaw){const lu=await supabaseAdmin.auth.admin.listUsers({page:1,perPage:1000});(lu.data?.users??[]).forEach(u=>{emailMap[u.id]=u.email??'';metaMap[u.id]={c:u.created_at??null,l:u.last_sign_in_at??null}})}
- const users=usersRaw?{data:(usersRaw.data??[]).map(u=>({...u,email:emailMap[u.id]??'',auth_created_at:metaMap[u.id]?.c??null,last_sign_in_at:metaMap[u.id]?.l??null}))}:null
+ const emailMap:Record<string,string>={};const metaMap:Record<string,{c:string|null;l:string|null;p:string[];ok:boolean}>={}
+ if(usersRaw){const lu=await supabaseAdmin.auth.admin.listUsers({page:1,perPage:1000});(lu.data?.users??[]).forEach(u=>{emailMap[u.id]=u.email??'';const ps=(u.app_metadata as {providers?:string[];provider?:string}|undefined);metaMap[u.id]={c:u.created_at??null,l:u.last_sign_in_at??null,p:ps?.providers?.length?ps.providers:ps?.provider?[ps.provider]:['email'],ok:!!u.email_confirmed_at}})}
+ const users=usersRaw?{data:(usersRaw.data??[]).map(u=>({...u,email:emailMap[u.id]??'',auth_created_at:metaMap[u.id]?.c??null,last_sign_in_at:metaMap[u.id]?.l??null,providers:metaMap[u.id]?.p??[],email_confirmed:metaMap[u.id]?.ok??false}))}:null
  const aiRaw=canAdmin(role,'ai')?await (supabaseAdmin as unknown as {from:(t:string)=>{select:(c:string)=>{order:(c:string,o:{ascending:boolean})=>{limit:(n:number)=>PromiseLike<{data:unknown[]|null}>}}}}).from('ai_usage').select('*').order('created_at',{ascending:false}).limit(200):null
  const aiLogs=(aiRaw?.data??[]) as {id:string;user_id:string|null;mode:string;question:string|null;answer:string|null;status:string;error:string|null;created_at:string}[]
-  const reportsRaw=canAdmin(role,'reports')?await context.supabase.from('reports').select('*').order('created_at',{ascending:false}):null
+  const reportsRaw=canAdmin(role,'reports')?await supabaseAdmin.from('reports').select('*').order('created_at',{ascending:false}):null
     const reports=reportsRaw?{data:await Promise.all((reportsRaw.data??[]).map(async r=>({...r,snapshot:Array.isArray(r.snapshot)?await Promise.all((r.snapshot as Record<string,string|null>[]).map(async (m):Promise<Record<string,string|null>>=>{const p=typeof m?.['attachment_path']==='string'?m['attachment_path'] as string:null;if(!p)return m;const {data:validMsg}=await supabaseAdmin.from('messages').select('id').eq('attachment_path',p).or(`sender_id.eq.${r.reported_id},sender_id.eq.${r.reporter_id}`).limit(1).maybeSingle();if(!validMsg)return {...m,url:null};const s=await supabaseAdmin.storage.from('attachments').createSignedUrl(p,3600);return {...m,url:s.data?.signedUrl??null}})):[] as Record<string,string|null>[]})))}:null
  const communities=canAdmin(role,'communities')?await supabaseAdmin.from('communities').select('*'):null
- const logs=canAdmin(role,'audit')?await context.supabase.from('audit_log').select('*').order('created_at',{ascending:false}).limit(100):null
+ const logs=canAdmin(role,'audit')?await supabaseAdmin.from('audit_log').select('*').order('created_at',{ascending:false}).limit(100):null
  const team=canAdmin(role,'team')?await supabaseAdmin.from('user_roles').select('*'):null
  const counts=canAdmin(role,'overview')?await Promise.all([supabaseAdmin.from('profiles').select('id',{count:'exact',head:true}),supabaseAdmin.from('messages').select('id',{count:'exact',head:true}).is('deleted_at',null),supabaseAdmin.from('reports').select('id',{count:'exact',head:true})]):[]
  const since=new Date(Date.now()-14*864e5).toISOString()
@@ -28,13 +50,27 @@ export const adminData = createServerFn({method:'GET'}).middleware([requireSupab
  const dayMap:Record<string,number>={};const kindMap:Record<string,number>={}
  ;(msgs?.data??[]).forEach(m=>{const d=String(m.created_at).slice(0,10);dayMap[d]=(dayMap[d]??0)+1;kindMap[m.kind]=(kindMap[m.kind]??0)+1})
  const messageDays=Object.entries(dayMap).map(([day,count])=>({day,count}));const kinds=Object.entries(kindMap).map(([kind,count])=>({kind,count}))
- return {role,messageDays,kinds,aiLogs,users:users?.data??[],reports:reports?.data??[],communities:communities?.data??[],logs:logs?.data??[],team:team?.data??[],counts:counts.map(c=>c.count??0)}
+ const devRaw=canAdmin(role,'users')?await loose(supabaseAdmin).from('user_devices').select('user_id,device_key,label,last_seen').order('last_seen',{ascending:false}).limit(5000):null
+ const devices=(devRaw?.data??[]) as {user_id:string;device_key:string;label:string|null;last_seen:string}[]
+ const modeRaw=role==='general_manager'?await loose(supabaseAdmin).from('admin_auth_mode').select('user_id,mode'):null
+ const modes=(modeRaw?.data??[]) as {user_id:string;mode:'mfa'|'password'}[]
+ let officialId:string|null=null;let officialStories:{id:string;body:string|null;media_kind:string|null;bg:string|null;created_at:string;expires_at:string;views:{viewer_id:string;viewed_at:string}[]}[]=[]
+ if(canAdmin(role,'notifications')){
+  const oc=await loose(supabaseAdmin).from('app_config').select('value').eq('key','official_user_id').maybeSingle()
+  officialId=(oc.data?.value as string|undefined)||null
+  if(officialId){
+   const st=await supabaseAdmin.from('statuses').select('id,body,media_kind,bg,created_at,expires_at').eq('user_id',officialId).order('created_at',{ascending:false}).limit(30)
+   const ids=(st.data??[]).map(x=>x.id)
+   const vw=ids.length?await supabaseAdmin.from('status_views').select('status_id,viewer_id,viewed_at').in('status_id',ids).order('viewed_at',{ascending:false}).limit(5000):{data:[] as {status_id:string;viewer_id:string;viewed_at:string}[]}
+   officialStories=(st.data??[]).map(x=>({...x,views:(vw.data??[]).filter(v=>v.status_id===x.id).map(v=>({viewer_id:v.viewer_id,viewed_at:v.viewed_at}))}))
+  }
+ }
+ return {role,mode:access.mode,isMain:isMain(context as unknown as Ctx),devices,modes,officialId,officialStories,messageDays,kinds,aiLogs,users:users?.data??[],reports:reports?.data??[],communities:communities?.data??[],logs:logs?.data??[],team:team?.data??[],counts:counts.map(c=>c.count??0)}
 })
 
 export const adminAction=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({action:z.enum(['ban','freeze','unban','restrict','dismiss','suspend','remove','broadcast']),id:z.string().uuid().optional(),body:z.string().trim().max(2000).optional()}).parse(data)).handler(async({context,data})=>{
- const roles=await context.supabase.from('user_roles').select('role').eq('user_id',context.userId)
- const role=topRole(roles.data); const section=['ban','freeze','unban','restrict'].includes(data.action)?'users':data.action==='dismiss'?'reports':data.action==='broadcast'?'notifications':'communities'
- if(!role||!canAdmin(role,section)||context.claims.aal!=='aal2')throw new Error('Not found')
+ const access=await adminAccess(context as unknown as Ctx); const role=access?.role; const section=['ban','freeze','unban','restrict'].includes(data.action)?'users':data.action==='dismiss'?'reports':data.action==='broadcast'?'notifications':'communities'
+ if(!role||!canAdmin(role,section))throw new Error('Not found')
  const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
  const result=await context.supabase.rpc('flux_admin_action',{action_name:data.action,target:data.id??'00000000-0000-0000-0000-000000000000',body_text:data.body??''})
  if(result.error)throw new Error(result.error.message)
@@ -42,16 +78,107 @@ export const adminAction=createServerFn({method:'POST'}).middleware([requireSupa
   return {ok:true}
 })
 
-export const adminSetRole=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({handle:z.string().trim().min(1).max(60),role:z.enum(['none','support','content','operations','general_manager'])}).parse(data)).handler(async({context,data})=>{
-  const r=await context.supabase.rpc('flux_admin_set_role',{handle:data.handle,new_role:data.role})
-  if(r.error)throw new Error(r.error.message)
+export const adminManageAdmin=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({
+  handle:z.string().trim().max(120).optional(),
+  role:z.enum(['none','support','content','operations','general_manager']),
+  mode:z.enum(['mfa','password']).default('mfa'),
+  password:z.string().min(8).max(128).optional(),
+  create:z.object({email:z.string().trim().toLowerCase().email().max(200),username:usernameSchema,display_name:z.string().trim().max(60).optional()}).optional(),
+}).parse(data)).handler(async({context,data})=>{
+  // only the main admin (signed in with the authenticator app) can add admins, set their login method and set their password
+  if(!isMain(context as unknown as Ctx))throw new Error('Not found')
+  const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
+  const db=loose(supabaseAdmin)
+  let target='';
+  if(data.create){
+    if(!data.password)throw new Error('اكتب باسورد للحساب الجديد (8 أحرف على الأقل)')
+    const taken=await supabaseAdmin.from('profiles').select('id').eq('username',data.create.username).maybeSingle()
+    if(taken.data)throw new Error('اسم المستخدم مستخدم بالفعل')
+    const made=await supabaseAdmin.auth.admin.createUser({email:data.create.email,password:data.password,email_confirm:true,user_metadata:{username:data.create.username,display_name:data.create.display_name||data.create.username}})
+    if(made.error||!made.data.user)throw new Error(made.error?.message??'تعذر إنشاء الحساب')
+    target=made.data.user.id
+    // the sign-up trigger normally creates the profile; make sure it exists either way
+    const pr=await supabaseAdmin.from('profiles').select('id').eq('id',target).maybeSingle()
+    if(!pr.data){const ins=await supabaseAdmin.from('profiles').insert({id:target,username:data.create.username,display_name:data.create.display_name||data.create.username} as never);if(ins.error)throw new Error(ins.error.message)}
+  }else{
+    const h=(data.handle??'').replace(/^@/,'').trim()
+    if(!h)throw new Error('اكتب اسم المستخدم أو الإيميل')
+    if(h.includes('@')){
+      const lu=await supabaseAdmin.auth.admin.listUsers({page:1,perPage:1000})
+      const u=(lu.data?.users??[]).find(x=>(x.email??'').toLowerCase()===h.toLowerCase())
+      if(!u)throw new Error('مفيش حساب بالإيميل ده')
+      target=u.id
+    }else{
+      const u=await supabaseAdmin.from('profiles').select('id').or(`username.eq.${h.toLowerCase().replace(/[^a-z0-9_]/g,'')},public_id.eq.${h.replace(/[^A-Za-z0-9_-]/g,'')}`).limit(1).maybeSingle()
+      if(!u.data)throw new Error('المستخدم غير موجود')
+      target=u.data.id
+    }
+  }
+  if(target===context.userId)throw new Error('لا يمكنك تعديل صلاحياتك')
+  await supabaseAdmin.from('user_roles').delete().eq('user_id',target)
+  if(data.role==='none'){
+    await db.from('admin_auth_mode').delete().eq('user_id',target)
+  }else{
+    const ins=await supabaseAdmin.from('user_roles').insert({user_id:target,role:data.role} as never)
+    if(ins.error)throw new Error(ins.error.message)
+    const up=await db.from('admin_auth_mode').upsert({user_id:target,mode:data.mode,updated_by:context.userId,updated_at:new Date().toISOString()})
+    if(up.error)throw new Error(up.error.message)
+    if(data.mode==='password'&&data.password&&!data.create){
+      const pw=await supabaseAdmin.auth.admin.updateUserById(target,{password:data.password})
+      if(pw.error)throw new Error(pw.error.message)
+    }
+  }
+  await supabaseAdmin.from('audit_log').insert({actor_id:context.userId,action:'set_role',target_id:target,details:{role:data.role,mode:data.mode,created:!!data.create}} as never)
   return {ok:true}
 })
 
+/** Official FLUX account: stories posted from it cannot be replied to or liked, and the admin sees who watched. */
+export const adminOfficial=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({
+  action:z.enum(['ensure','post','delete']),
+  body:z.string().trim().max(700).optional(),
+  bg:z.string().max(40).optional(),
+  media_path:z.string().max(300).optional(),
+  media_kind:z.enum(['image','video']).optional(),
+  id:z.string().uuid().optional(),
+}).parse(data)).handler(async({context,data})=>{
+  const access=await adminAccess(context as unknown as Ctx)
+  if(!access||!canAdmin(access.role,'notifications'))throw new Error('Not found')
+  const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
+  const db=loose(supabaseAdmin)
+  const cfg=await db.from('app_config').select('value').eq('key','official_user_id').maybeSingle()
+  let officialId=(cfg.data?.value as string|undefined)||''
+  if(officialId){const ok=await supabaseAdmin.from('profiles').select('id').eq('id',officialId).maybeSingle();if(!ok.data)officialId=''}
+  if(!officialId){
+    const rand=crypto.randomUUID()
+    let made=await supabaseAdmin.auth.admin.createUser({email:`flux-official-${rand.slice(0,8)}@flux-official.app`,password:crypto.randomUUID()+crypto.randomUUID(),email_confirm:true,user_metadata:{username:'flux',display_name:'FLUX ✔'}})
+    if(made.error||!made.data.user)made=await supabaseAdmin.auth.admin.createUser({email:`flux-official-${rand.slice(0,8)}@flux-official.app`,password:crypto.randomUUID()+crypto.randomUUID(),email_confirm:true,user_metadata:{username:'flux_official',display_name:'FLUX ✔'}})
+    if(made.error||!made.data.user)throw new Error(made.error?.message??'تعذر إنشاء الحساب الرسمي')
+    officialId=made.data.user.id
+    const pr=await supabaseAdmin.from('profiles').select('id').eq('id',officialId).maybeSingle()
+    if(!pr.data){const ins=await supabaseAdmin.from('profiles').insert({id:officialId,username:'flux_official',display_name:'FLUX ✔'} as never);if(ins.error)throw new Error(ins.error.message)}
+    await supabaseAdmin.from('profiles').update({display_name:'FLUX ✔'}).eq('id',officialId)
+    const up=await db.from('app_config').upsert({key:'official_user_id',value:officialId})
+    if(up.error)throw new Error(up.error.message)
+  }
+  if(data.action==='ensure')return {ok:true,officialId}
+  if(data.action==='post'){
+    if(!data.body&&!data.media_path)throw new Error('اكتب نص الستوري أو اختر صورة/فيديو')
+    const ins=await supabaseAdmin.from('statuses').insert({user_id:officialId,body:data.body??'',media_path:data.media_path??null,media_kind:data.media_kind??null,bg:data.media_path?null:(data.bg??'#6d5dfc')} as never)
+    if(ins.error)throw new Error(ins.error.message)
+    await supabaseAdmin.from('audit_log').insert({actor_id:context.userId,action:'official_story',target_id:officialId} as never)
+    return {ok:true,officialId}
+  }
+  if(!data.id)throw new Error('بيانات ناقصة')
+  const st=await supabaseAdmin.from('statuses').select('id,media_path').eq('id',data.id).eq('user_id',officialId).maybeSingle()
+  if(!st.data)throw new Error('الستوري مش موجودة')
+  await supabaseAdmin.from('statuses').delete().eq('id',data.id)
+  if(st.data.media_path)await supabaseAdmin.storage.from('statuses').remove([st.data.media_path])
+  return {ok:true,officialId}
+})
+
 export const adminAddMember=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({community:z.string().uuid(),handle:z.string().trim().min(1).max(64)}).parse(data)).handler(async({data,context})=>{
-  const roles=await context.supabase.from('user_roles').select('role').eq('user_id',context.userId)
-  const role=topRole(roles.data)
-  if(!role||!canAdmin(role,'communities')||context.claims.aal!=='aal2')throw new Error('Not found')
+  const access=await adminAccess(context as unknown as Ctx); const role=access?.role
+  if(!role||!canAdmin(role,'communities'))throw new Error('Not found')
   const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
   const h=data.handle.replace(/^@/,'').toLowerCase().replace(/[^a-z0-9_-]/g,'')
   const u=await supabaseAdmin.from('profiles').select('id').or(`username.eq.${h},public_id.eq.${h}`).limit(1).maybeSingle()
