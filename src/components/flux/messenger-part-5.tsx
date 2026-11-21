@@ -1,6 +1,7 @@
 import { IconButton, Avatar, Logo } from './primitives'
 import { ChevronLeft, Phone, Video, MoreVertical, X, CheckCheck, Clock, ArrowDown, Radio, Smile, Plus, Send, Mic, Sparkles } from 'lucide-react'
-import { Fragment, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useSyncExternalStore } from 'react'
+import { useTyping } from '@/lib/flux/typing'
 import { getOfflineState, getServerOfflineState, subscribeOffline } from '@/lib/flux/offline'
 import { isStickerBody, STORY_TOKEN, StoryRef, MentionText, MentionPicker } from './msg-extras'
 import { VoiceBubble, RecorderBar } from './voice'
@@ -16,6 +17,12 @@ import { dayKey, dayLabel, label, friendlyBody, MediaImage, MediaVideo, FileAtta
 export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
   const { selected, setSelectedId, setProfileFor, openModal, convName, convAvatar, startCall, tr, messagesAreaRef, handleScroll, setShowEmoji, setShowAttach, messages, user, reactions, lp, setActionFor, swipe, setReplyTo, people, avatars, setStickerFor, setLightbox, me, timeLabel, isRead, setReactionsFor, bottom, mentionIds, jumpMention, showDown, scrollDown, newBelow, replyTo, editing, setEditing, setInput, mentionQ, setMentionQ, taRef, showEmoji, sendSticker, showAttach, pickAttach, recSec, levels, stopRecording, isChannelReadOnly, fileRef, sendFile, input, sendText, startRecording, setShowAi } = m
   const offlineSt = useSyncExternalStore(subscribeOffline, getOfflineState, getServerOfflineState)
+  const typing = useTyping(selected?.id, user?.id)
+  useEffect(() => { typing.send(input.trim() ? 'typing' : 'stop') }, [input]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { typing.send(recSec >= 0 ? 'recording' : (input.trim() ? 'typing' : 'stop')) }, [recSec >= 0]) // eslint-disable-line react-hooks/exhaustive-deps
+  const typingIds = Object.keys(typing.others)
+  const typingState = typingIds.some(id => typing.others[id] === 'recording') ? 'recording' : typingIds.length ? 'typing' : ''
+  const typingWho = typingIds.length === 1 && selected?.kind !== 'direct' ? ((people[typingIds[0]!]?.display_name || people[typingIds[0]!]?.username || '') + ' ') : ''
   if (!user) return null
   return <>
 <section className={`conversation-main ${selected ? 'is-open' : ''}`}>
@@ -26,7 +33,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
             <button type="button" aria-label="الملف الشخصي" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }} onClick={() => { if (selected.peer) setProfileFor(selected.peer.id); else openModal('chatinfo') }}><Avatar name={convName(selected)} src={convAvatar(selected)} /></button>
             <div>
               <h2>{convName(selected)}</h2>
-              <p className="chat-status">{selected.kind === 'direct' ? (selected.peer?.username ? `@${selected.peer.username}` : 'متصل') : `${selected.members.length} عضو`}</p>
+              <p className="chat-status">{typingState ? <span style={{ color: 'var(--primary, #6d5dfc)', fontWeight: 600 }}>{typingWho}{typingState === 'recording' ? 'بيسجّل رسالة صوتية…' : 'بيكتب…'}</span> : selected.kind === 'direct' ? (selected.peer?.username ? `@${selected.peer.username}` : 'متصل') : `${selected.members.length} عضو`}</p>
             </div>
           </div>
           <div className="chat-actions">
@@ -77,6 +84,12 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
             </div>
             </Fragment>
           })}
+          {typingState && <div dir="rtl" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '6px 12px', padding: '9px 14px', borderRadius: 18, width: 'fit-content', background: 'var(--glass, rgba(127,127,127,.16))' }}>
+            <style>{`@keyframes fxDot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-5px);opacity:1}}@keyframes fxMic{0%,100%{opacity:.5}50%{opacity:1}}`}</style>
+            {typingState === 'recording'
+              ? <><Mic size={16} style={{ color: '#ef4444', animation: 'fxMic 1s ease-in-out infinite' }} /><small>{typingWho}بيسجّل…</small></>
+              : <span style={{ display: 'inline-flex', gap: 4 }}>{[0, 1, 2].map(i => <i key={i} style={{ width: 7, height: 7, borderRadius: '50%', background: 'currentColor', display: 'block', animation: `fxDot 1.2s ease-in-out ${i * 0.18}s infinite` }} />)}</span>}
+          </div>}
           <div ref={bottom} />
           {mentionIds.length > 0 && <button type="button" className="fx-down show" style={{ bottom: 64 }} aria-label="الإشارات" onClick={jumpMention}><b>{mentionIds.length}</b>@</button>}
           <button type="button" className={`fx-down ${showDown ? 'show' : ''}`} aria-label="لآخر الرسائل" onClick={scrollDown}>{newBelow > 0 && <b>{newBelow}</b>}<ArrowDown size={18} /></button>
