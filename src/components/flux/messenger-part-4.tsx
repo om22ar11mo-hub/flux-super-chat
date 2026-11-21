@@ -3,6 +3,8 @@ import { Sparkles, Sun, Moon, Settings, Search, UserPlus, Plus, ChevronLeft, Loc
 import { Button } from '@/components/ui/button'
 import { PushManager } from './push'
 import { InboxList } from './inbox'
+import { IncomingBanner } from './incoming-banner'
+import { friendlyBody } from './messenger-part-1'
 import type { Part1 } from './messenger-part-1'
 import type { Part2 } from './messenger-part-2'
 import type { Part3 } from './messenger-part-3'
@@ -13,6 +15,16 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
   const { tr, setTab, setSelectedId, tab, setShowAi, dark, toggle, menuAction, me, avatars, user, selected, openModal, incoming, convs, search, setSearch, filter, setFilter, prefs, setPendingHide, setVaultOpen, vault, filtered, selectedId, openConv, lp, setRowMenu, convName, convAvatar, timeLabel, myStatuses, setViewer, setComposer, statusFileRef, sortedStatusUsers, statusGroups, viewedIds, people, otherStatusUsers, communities, joinCommunity, calls, startCall } = m
   if (!user) return null
   return <>
+    <IncomingBanner muted={prefs.muted}
+      resolve={d => {
+        if (d.kind === 'flux') return { title: 'FLUX ✔', body: d.body }
+        if (d.kind === 'support') return { title: 'فريق الدعم', body: d.body }
+        const c = convs.find(x => x.id === d.convId); if (!c) return null
+        const sender = d.senderId ? people[d.senderId] : undefined
+        const who = sender?.display_name || sender?.username || ''
+        return c.kind === 'direct' ? { title: convName(c), body: friendlyBody(d.body) } : { title: convName(c), sub: who, body: friendlyBody(d.body) }
+      }}
+      onOpen={d => { if (d.kind === 'chat' && d.convId) openConv(d.convId) }} />
 <div className="desktop-rail">
       <Logo />
       <div className="rail-tabs">
