@@ -3,7 +3,12 @@ import { Bell } from 'lucide-react'
 import { toast } from 'sonner'
 import { getPushKey, savePush, pushDiagnose } from '@/lib/flux/push.functions'
 
-const DISMISS_KEY = 'flux-push-dismissed'
+const SNOOZE_KEY = 'flux-push-snooze'
+/** After "later" the reminder comes back: 45 min, then 2 h, then every 6 h, for as long as notifications stay off. */
+const SNOOZE_STEPS = [45, 120, 360].map(m => m * 60000)
+const readSnooze = (): { until: number; n: number } => { try { const j = JSON.parse(localStorage.getItem(SNOOZE_KEY) ?? '{}') as { until?: number; n?: number }; return { until: Number(j.until) || 0, n: Number(j.n) || 0 } } catch { return { until: 0, n: 0 } } }
+const isIOS = (): boolean => typeof navigator !== 'undefined' && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+const isStandalone = (): boolean => typeof window !== 'undefined' && (window.matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true)
 const supported = (): boolean => typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
 
 function keyBytes(b64: string): Uint8Array {
@@ -69,19 +74,33 @@ async function runDiagnosis(muted: string[]): Promise<string[]> {
   return L
 }
 
-/** Mount once in the chat list: asks for permission (banner) and keeps the subscription in sync. */
+/** Mount once in the chat list: asks for permission (banner), keeps reminding people who said no, and keeps the subscription in sync. */
 export function PushManager({ userId, muted }: { userId: string; muted: string[] }) {
   const [perm, setPerm] = useState<NotificationPermission>(() => (supported() ? Notification.permission : 'denied'))
-  const [hidden, setHidden] = useState(() => { try { return Date.now() - Number(localStorage.getItem(DISMISS_KEY) ?? 0) < 3 * 86400000 } catch { return false } })
+  const [snooze, setSnooze] = useState(readSnooze)
+  const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
+  const [howTo, setHowTo] = useState(false)
   const [report, setReport] = useState<string[] | null>(null)
   const [testing, setTesting] = useState(false)
   const mutedKey = muted.join(',')
 
+  // re-evaluate every 30 s and whenever the app comes back to the foreground (the person may have changed the browser setting)
+  useEffect(() => {
+    const tick = () => { setNow(Date.now()); if (supported()) setPerm(Notification.permission) }
+    const t = window.setInterval(tick, 30000)
+    const vis = () => { if (document.visibilityState === 'visible') tick() }
+    document.addEventListener('visibilitychange', vis)
+    return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', vis) }
+  }, [])
+
   useEffect(() => {
     if (!supported() || perm !== 'granted') return
-    const t = window.setTimeout(() => { void ensureSubscription(muted).catch(() => undefined) }, 800)
-    return () => window.clearTimeout(t)
+    const sync = () => { void ensureSubscription(muted).catch(() => undefined) }
+    const t = window.setTimeout(sync, 800)
+    const vis = () => { if (document.visibilityState === 'visible') sync() }
+    document.addEventListener('visibilitychange', vis)
+    return () => { window.clearTimeout(t); document.removeEventListener('visibilitychange', vis) }
   }, [perm, userId, mutedKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function enable() {
@@ -95,26 +114,50 @@ export function PushManager({ userId, muted }: { userId: string; muted: string[]
         if (s === 'ok') toast.success('اتفعلت الإشعارات 🔔')
         else if (s === 'nokey') toast.error('الإشعارات لسه مش مجهزة على السيرفر')
         else toast.error('تعذر تفعيل الإشعارات')
-      }
+      } else if (r === 'denied') { setHowTo(true); toast.error('الإشعارات مقفولة. فعّلها من إعدادات المتصفح') }
     } catch { toast.error('تعذر تفعيل الإشعارات') } finally { setBusy(false) }
   }
-  function later() { try { localStorage.setItem(DISMISS_KEY, String(Date.now())) } catch { /* ignore */ } setHidden(true) }
-
+  function later() {
+    const n = snooze.n + 1
+    const next = { until: Date.now() + (SNOOZE_STEPS[Math.min(snooze.n, SNOOZE_STEPS.length - 1)] ?? SNOOZE_STEPS[0]!), n }
+    try { localStorage.setItem(SNOOZE_KEY, JSON.stringify(next)) } catch { /* ignore */ }
+    setSnooze(next); setNow(Date.now()); setHowTo(false)
+  }
+  async function recheck() {
+    if (!supported()) return
+    setPerm(Notification.permission)
+    if (Notification.permission === 'granted') { const s = await ensureSubscription(muted).catch(() => 'fail'); toast[s === 'ok' ? 'success' : 'error'](s === 'ok' ? 'اتفعلت الإشعارات 🔔' : 'تعذر تفعيل الإشعارات') }
+    else toast.error('لسه مقفولة. اتبع الخطوات وجرّب تاني')
+  }
   async function test() {
     if (testing) return
     setTesting(true); setReport(['جاري الفحص…'])
     try { setReport(await runDiagnosis(muted)) } finally { setTesting(false) }
   }
-  const showBanner = supported() && perm === 'default' && !hidden
+
+  const snoozed = now < snooze.until
+  const kind: 'ask' | 'blocked' | 'ios' | null = supported()
+    ? (perm === 'default' ? 'ask' : perm === 'denied' ? 'blocked' : null)
+    : (isIOS() && !isStandalone() ? 'ios' : null)
+  const box = { display: 'flex', alignItems: 'center', gap: 10, margin: '8px 12px', padding: '10px 12px', borderRadius: 14, background: 'rgba(255,159,28,.14)', border: '1px solid rgba(255,159,28,.4)', flexWrap: 'wrap' as const }
   const tester = <div dir="rtl" style={{ margin: '4px 12px' }}>
     <button type="button" className="fx-chip" disabled={testing} onClick={() => void test()}>🔔 اختبار الإشعارات</button>
     {report && <div style={{ marginTop: 6, padding: '8px 10px', borderRadius: 12, background: 'rgba(127,127,127,.14)', fontSize: 12.5, lineHeight: 1.8, whiteSpace: 'pre-wrap' }}>{report.join('\n')}</div>}
   </div>
-  if (!showBanner) return tester
-  return <><div dir="rtl" style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '8px 12px', padding: '10px 12px', borderRadius: 14, background: 'rgba(255,159,28,.14)', border: '1px solid rgba(255,159,28,.4)' }}>
+  if (!kind || snoozed) return tester
+  const steps = isIOS()
+    ? 'على الآيفون: الإعدادات ← الإشعارات ← FLUX ← اسمح بالإشعارات.'
+    : 'اضغط على أيقونة القفل 🔒 جنب عنوان الموقع ← الإشعارات ← سماح. (أو من إعدادات الموبايل ← التطبيقات ← المتصفح ← الإشعارات).'
+  return <><div dir="rtl" style={box}>
     <Bell size={20} style={{ flexShrink: 0, color: '#ff9f1c' }} />
-    <span style={{ flex: 1, fontSize: 13, lineHeight: 1.5 }}>فعّل الإشعارات عشان توصلك الرسائل والمكالمات حتى والتطبيق مقفول.</span>
-    <button type="button" className="fx-primary" disabled={busy} onClick={() => void enable()}>تفعيل</button>
+    <span style={{ flex: 1, minWidth: 180, fontSize: 13, lineHeight: 1.5 }}>
+      {kind === 'ask' && 'فعّل الإشعارات عشان توصلك الرسائل والمكالمات حتى والتطبيق مقفول.'}
+      {kind === 'blocked' && 'الإشعارات مقفولة، يعني مش هتوصلك رسائل ولا مكالمات وإنت برّه التطبيق. فعّلها من إعدادات المتصفح.'}
+      {kind === 'ios' && 'على الآيفون الإشعارات بتشتغل بس لما تضيف FLUX للشاشة الرئيسية: اضغط زر المشاركة ← «إضافة إلى الشاشة الرئيسية»، وافتحه من هناك.'}
+    </span>
+    {kind === 'ask' && <button type="button" className="fx-primary" disabled={busy} onClick={() => void enable()}>تفعيل</button>}
+    {kind === 'blocked' && <button type="button" className="fx-primary" onClick={() => setHowTo(v => !v)}>إزاي أفعّلها؟</button>}
     <button type="button" className="fx-chip" onClick={later}>لاحقاً</button>
+    {kind === 'blocked' && howTo && <div style={{ flexBasis: '100%', fontSize: 12.5, lineHeight: 1.8 }}>{steps}<br /><button type="button" className="fx-chip" onClick={() => void recheck()}>فعّلتها، افحص تاني</button></div>}
   </div>{tester}</>
 }
