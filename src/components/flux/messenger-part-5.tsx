@@ -1,6 +1,7 @@
 import { IconButton, Avatar, Logo } from './primitives'
-import { ChevronLeft, Phone, Video, MoreVertical, X, CheckCheck, ArrowDown, Radio, Smile, Plus, Send, Mic, Sparkles } from 'lucide-react'
-import { Fragment } from 'react'
+import { ChevronLeft, Phone, Video, MoreVertical, X, CheckCheck, Clock, ArrowDown, Radio, Smile, Plus, Send, Mic, Sparkles } from 'lucide-react'
+import { Fragment, useSyncExternalStore } from 'react'
+import { getOfflineState, getServerOfflineState, subscribeOffline } from '@/lib/flux/offline'
 import { isStickerBody, STORY_TOKEN, StoryRef, MentionText, MentionPicker } from './msg-extras'
 import { VoiceBubble, RecorderBar } from './voice'
 import { EmojiStickerPanel } from './stickers'
@@ -14,6 +15,7 @@ import { dayKey, dayLabel, label, friendlyBody, MediaImage, MediaVideo, FileAtta
 /** Part 5 of 6: the open chat (messages, composer, header). */
 export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
   const { selected, setSelectedId, setProfileFor, openModal, convName, convAvatar, startCall, tr, messagesAreaRef, handleScroll, setShowEmoji, setShowAttach, messages, user, reactions, lp, setActionFor, swipe, setReplyTo, people, avatars, setStickerFor, setLightbox, me, timeLabel, isRead, setReactionsFor, bottom, mentionIds, jumpMention, showDown, scrollDown, newBelow, replyTo, editing, setEditing, setInput, mentionQ, setMentionQ, taRef, showEmoji, sendSticker, showAttach, pickAttach, recSec, levels, stopRecording, isChannelReadOnly, fileRef, sendFile, input, sendText, startRecording, setShowAi } = m
+  const offlineSt = useSyncExternalStore(subscribeOffline, getOfflineState, getServerOfflineState)
   if (!user) return null
   return <>
 <section className={`conversation-main ${selected ? 'is-open' : ''}`}>
@@ -61,6 +63,8 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
                 {isMe && (
                   m.id.startsWith('temp-') ? (
                     <span title="جاري الرفع..." style={{ display: 'inline-block', animation: 'spin 1s linear infinite' }}>⏳</span>
+                  ) : offlineSt.queued.has(m.id) ? (
+                    <Clock size={13} aria-label="بانتظار الإرسال" />
                   ) : (
                     <CheckCheck size={13} className={isRead(m) ? 'read' : ''} />
                   )
