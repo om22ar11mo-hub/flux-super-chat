@@ -1,0 +1,126 @@
+import { Logo, IconButton, Avatar, AppMenu } from './primitives'
+import { Sparkles, Sun, Moon, Settings, Search, UserPlus, Plus, ChevronLeft, Lock, Bookmark, Radio, UsersRound, Pin, Star, CheckCheck, MessageCircle, ShieldCheck, Type, Camera, Phone } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { PushManager } from './push'
+import { InboxRows } from './inbox'
+import type { Part1 } from './messenger-part-1'
+import type { Part2 } from './messenger-part-2'
+import type { Part3 } from './messenger-part-3'
+import { tabs, label, Empty } from './messenger-part-1'
+
+/** Part 4 of 6: the side rail and the chat list column. */
+export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
+  const { tr, setTab, setSelectedId, tab, setShowAi, dark, toggle, menuAction, me, avatars, user, selected, openModal, incoming, convs, search, setSearch, filter, setFilter, prefs, setPendingHide, setVaultOpen, vault, filtered, selectedId, openConv, lp, setRowMenu, convName, convAvatar, timeLabel, myStatuses, setViewer, setComposer, statusFileRef, sortedStatusUsers, statusGroups, viewedIds, people, otherStatusUsers, communities, joinCommunity, calls, startCall } = m
+  if (!user) return null
+  return <>
+<div className="desktop-rail">
+      <Logo />
+      <div className="rail-tabs">
+        {tabs.map(t => <IconButton key={t.id} label={tr('tab_' + t.id)} onClick={() => { setTab(t.id); setSelectedId(null) }} className={tab === t.id ? 'active' : ''}><t.icon /></IconButton>)}
+      </div>
+      <div className="rail-bottom">
+        <IconButton label="مساعد FLUX AI" onClick={() => setShowAi(true)} className="ai-rail-btn"><Sparkles /></IconButton>
+        <IconButton label={dark ? tr('day_mode') : tr('night_mode')} onClick={toggle}>{dark ? <Sun /> : <Moon />}</IconButton>
+        <IconButton label={tr('settings')} onClick={() => menuAction('settings')}><Settings /></IconButton>
+        <Button variant="ghost" className="rail-avatar" aria-label={tr('my_account')} onClick={() => menuAction('account')}><Avatar name={label(me ?? undefined)} small src={avatars[user.id]} /></Button>
+      </div>
+    </div>
+
+    <aside className={`conversation-sidebar ${selected ? 'has-selection' : ''}`}>
+      <header className="sidebar-header">
+        <div className="sidebar-brand">
+          <Logo />
+          <div className="header-actions">
+            <IconButton label="مساعد FLUX AI" onClick={() => setShowAi(true)} className="ai-sparkle-btn"><Sparkles /></IconButton>
+            <IconButton label="بحث" onClick={() => { setTab('chats'); setTimeout(() => document.getElementById('chat-search')?.focus(), 0) }}><Search /></IconButton>
+            <IconButton label={tr('add_friend')} onClick={() => openModal('addfriend')}><UserPlus />{incoming.length > 0 && <b className="badge-dot">{incoming.length}</b>}</IconButton>
+            <IconButton label="محادثة جديدة" onClick={() => openModal('newchat')}><Plus /></IconButton>
+            <span className="mobile-only"><AppMenu dark={dark} toggle={toggle} onSelect={menuAction} signedIn /></span>
+          </div>
+        </div>
+        <div className="section-heading">
+          <h1>{tr('tab_' + tab)}</h1>
+          {tab === 'chats' && <span>{convs.length}</span>}
+          {tab !== 'chats' && <IconButton label={tab === 'calls' ? 'مكالمة جديدة' : tab === 'status' ? 'إضافة حالة' : 'إنشاء مجتمع'} onClick={() => openModal(tab === 'calls' ? 'newchat' : tab === 'status' ? 'status' : 'community')}><Plus /></IconButton>}
+        </div>
+        {tab === 'chats' && <>
+          <div className="search-field"><Search size={17} /><input id="chat-search" placeholder={tr('search_chats')} aria-label={tr('search_chats')} value={search} onChange={e => setSearch(e.target.value)} /></div>
+          <div className="filter-bar">{[{ id: 'all', label: tr('filter_all') }, { id: 'unread', label: tr('filter_unread') }, { id: 'favorites', label: tr('filter_favorites') }, { id: 'groups', label: tr('filter_groups') }, { id: 'archived', label: tr('filter_archived') }].map(f => <Button variant="ghost" key={f.id} className={filter === f.id ? 'selected' : ''} onClick={() => setFilter(f.id)}>{f.label}</Button>)}</div>
+        </>}
+      </header>
+
+      <div className="sidebar-content">
+        {tab === 'chats' && <>
+          {incoming.length > 0 && <Button variant="ghost" className="contact-row request-row" onClick={() => openModal('addfriend')}>
+            <span className="setting-icon avatar-0"><UserPlus /></span>
+            <div className="contact-copy"><span className="contact-name">طلبات الصداقة</span><span className="contact-excerpt">لديك {incoming.length} طلب جديد</span></div>
+            <ChevronLeft size={17} />
+          </Button>}
+          <PushManager userId={user.id} muted={prefs.muted} />
+          <InboxRows uid={user.id} />
+          <button type="button" className="vault-entry" onClick={() => { setPendingHide(null); setVaultOpen(true) }}>
+            <span className="fx-ico"><Lock size={18} /></span>
+            <span><b>المحادثات المخفية</b><small>{vault.hasPassword ? `${vault.hidden.length} محادثة · محمية بباسورد` : 'اعمل باسورد لإخفاء محادثاتك'}</small></span>
+          </button>
+          {filtered.map((c, i) => <Button variant="ghost" key={c.id} className={`contact-row no-select ${selectedId === c.id ? 'selected' : ''}`} onClick={() => openConv(c.id)} {...lp(() => setRowMenu(c))}>
+            {c.self ? <span className="flux-avatar avatar-0 saved-avatar"><Bookmark /></span> : <Avatar name={convName(c)} color={i} src={convAvatar(c)} />}
+            <div className="contact-copy">
+              <span className="contact-name">{convName(c)}{c.kind === 'group' && (c.channel ? <Radio size={13} /> : <UsersRound size={13} />)}</span>
+              <span className="contact-excerpt">{c.lastBody}</span>
+            </div>
+            <div className="contact-meta">
+              <time>{c.lastAt ? timeLabel(c.lastAt) : ''}</time>
+              {(c.mentions ?? 0) > 0 && <b style={{ background: '#ff9f1c', marginInlineEnd: 4 }}>@</b>}
+              {c.unread > 0 ? <b className={prefs.muted.includes(c.id) ? 'muted' : ''}>{c.unread}</b> : prefs.pinned.includes(c.id) ? <Pin size={13} /> : c.favorite ? <Star size={13} /> : <CheckCheck size={14} />}
+            </div>
+          </Button>)}
+          {!filtered.length && <Empty icon={MessageCircle} title="لا توجد دردشات" text="أضف أصدقاءك وابدأ الدردشة الآن." action="إضافة صديق" onAction={() => openModal('addfriend')} />}
+          <div className="list-end"><ShieldCheck size={13} /> رسائلك خاصة بأعضاء المحادثة فقط</div>
+        </>}
+
+        {tab === 'status' && <>
+          <div className="contact-row my-status">
+            <Button variant="ghost" className="status-main" onClick={() => myStatuses.length ? setViewer({ list: myStatuses, index: 0 }) : setComposer({ file: null })}>
+              <div className={myStatuses.length ? 'status-ring' : 'status-avatar'}><Avatar name={label(me ?? undefined)} src={avatars[user.id]} />{!myStatuses.length && <span>+</span>}</div>
+              <span className="contact-copy"><span className="contact-name">حالتي</span><span className="contact-excerpt">{myStatuses.length ? `${myStatuses.length} حالة` : 'اضغط لإضافة حالة'}</span></span>
+            </Button>
+            <IconButton label="حالة نصية" onClick={() => setComposer({ file: null })}><Type /></IconButton>
+            <IconButton label="صورة أو فيديو" onClick={() => statusFileRef.current?.click()}><Camera /></IconButton>
+          </div>
+          <h2 className="list-label">آخر الحالات</h2>
+          {sortedStatusUsers.map(id => { const lst = statusGroups[id]!; const firstUnseen = lst.findIndex(x => !viewedIds.has(x.id)); const allSeen = firstUnseen < 0
+            return <Button variant="ghost" className="contact-row" key={id} onClick={() => setViewer({ list: lst, index: allSeen ? 0 : firstUnseen })}>
+              <div className={`status-ring ${allSeen ? 'seen' : ''}`}><Avatar name={label(people[id])} src={avatars[id]} /></div>
+              <div className="contact-copy"><span className="contact-name">{label(people[id])}</span><p className="contact-excerpt">{timeLabel(lst[lst.length - 1]!.created_at)} · {lst.length} حالة</p></div>
+            </Button> })}
+          {!otherStatusUsers.length && <p className="fx-empty">مفيش حالات جديدة دلوقتي.</p>}
+          <div className="section-row"><h2 className="list-label">{tr('channels')}</h2><IconButton label={tr('create_channel')} onClick={() => openModal('channel')}><Plus /></IconButton></div>
+          {communities.filter(c => c.kind === 'channel').map(c => <Button variant="ghost" className="contact-row" key={c.id} onClick={() => void joinCommunity(c)}>
+            <span className="flux-avatar avatar-2"><Radio size={18} /></span>
+            <div className="contact-copy"><span className="contact-name">{c.name}</span><p className="contact-excerpt">{c.members} {tr('member')} · {c.description || tr('channels')}</p></div>
+            <span className="pill">{c.joined ? tr('following') : tr('follow')}</span>
+          </Button>)}
+        </>}
+
+        {tab === 'communities' && <>
+          {communities.filter(c => c.kind !== 'channel').map(c => <Button variant="ghost" className="contact-row" key={c.id} onClick={() => void joinCommunity(c)}>
+            <span className="flux-avatar avatar-1"><UsersRound size={18} /></span>
+            <div className="contact-copy"><span className="contact-name">{c.name}</span><p className="contact-excerpt">{c.members} {tr('member')} · {c.description || 'FLUX'}</p></div>
+            <span className="pill">{c.joined ? tr('joined') : tr('join')}</span>
+          </Button>)}
+        </>}
+
+        {tab === 'calls' && <>
+          {calls.map(c => {
+            const peerId = c.caller_id === user.id ? c.recipient_id : c.caller_id
+            return <Button variant="ghost" className="contact-row" key={c.id} onClick={() => startCall(peerId, 'audio')}>
+              <Avatar name={label(people[peerId])} src={avatars[peerId]} />
+              <div className="contact-copy"><span className="contact-name">{label(people[peerId])}</span><p className="contact-excerpt">{timeLabel(c.created_at)} · {c.status === 'completed' || c.status === 'answered' ? 'مكتملة' : 'لم يُرد عليها'}</p></div>
+              <Phone size={16} />
+            </Button>
+          })}
+        </>}
+      </div>
+    </aside>
+  </>
+}
