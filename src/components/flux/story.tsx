@@ -287,8 +287,8 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
           <header><b>خيارات الحالة</b><button type="button" aria-label="إغلاق" onClick={() => setMenu(false)}><X size={18} /></button></header>
           <button type="button" className="fx-row clickable" onClick={() => { setEditText(s.body === '📷' || s.body === '🎬' ? '' : s.body); setEditing(true) }}><Pencil size={17} /><span className="grow">تعديل النص</span></button>
           <button type="button" className="fx-row clickable" onClick={() => setAud(true)}><Lock size={17} /><span className="grow">مين يشوفها ({audLabel((s.audience_mode ?? 'all') as AudMode, (s.audience_ids ?? []).length)})</span></button>
-          <button type="button" className="fx-row clickable" style={{ color: '#e5484d' }} onClick={() => void removeStory()}><Trash2 size={17} /><span className="grow>
-   </div>
+          <button type="button" className="fx-row clickable" style={{ color: '#e5484d' }} onClick={() => void removeStory()}><Trash2 size={17} /><span className="grow">حذف الحالة</span></button>
+        </div>
       </div>}
       {editing && <div className="fx-story-panel" onClick={() => setEditing(false)}>
         <div onClick={e => e.stopPropagation()} dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
