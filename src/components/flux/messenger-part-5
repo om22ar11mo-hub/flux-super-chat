@@ -1,0 +1,125 @@
+import { IconButton, Avatar, Logo } from './primitives'
+import { ChevronLeft, Phone, Video, MoreVertical, X, CheckCheck, ArrowDown, Radio, Smile, Plus, Send, Mic, Sparkles } from 'lucide-react'
+import { Fragment } from 'react'
+import { isStickerBody, STORY_TOKEN, StoryRef, MentionText, MentionPicker } from './msg-extras'
+import { VoiceBubble, RecorderBar } from './voice'
+import { EmojiStickerPanel } from './stickers'
+import { AttachPanel } from './overlays'
+import { Button } from '@/components/ui/button'
+import type { Part1 } from './messenger-part-1'
+import type { Part2 } from './messenger-part-2'
+import type { Part3 } from './messenger-part-3'
+import { dayKey, dayLabel, label, friendlyBody, MediaImage, MediaVideo, FileAttachment, attachments } from './messenger-part-1'
+
+/** Part 5 of 6: the open chat (messages, composer, header). */
+export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
+  const { selected, setSelectedId, setProfileFor, openModal, convName, convAvatar, startCall, tr, messagesAreaRef, handleScroll, setShowEmoji, setShowAttach, messages, user, reactions, lp, setActionFor, swipe, setReplyTo, people, avatars, setStickerFor, setLightbox, me, timeLabel, isRead, setReactionsFor, bottom, mentionIds, jumpMention, showDown, scrollDown, newBelow, replyTo, editing, setEditing, setInput, mentionQ, setMentionQ, taRef, showEmoji, sendSticker, showAttach, pickAttach, recSec, levels, stopRecording, isChannelReadOnly, fileRef, sendFile, input, sendText, startRecording, setShowAi } = m
+  if (!user) return null
+  return <>
+<section className={`conversation-main ${selected ? 'is-open' : ''}`}>
+      {selected ? <>
+        <header className="chat-header">
+          <IconButton label="رجوع" className="mobile-back" onClick={() => setSelectedId(null)}><ChevronLeft /></IconButton>
+          <div className="chat-partner">
+            <button type="button" aria-label="الملف الشخصي" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }} onClick={() => { if (selected.peer) setProfileFor(selected.peer.id); else openModal('chatinfo') }}><Avatar name={convName(selected)} src={convAvatar(selected)} /></button>
+            <div>
+              <h2>{convName(selected)}</h2>
+              <p className="chat-status">{selected.kind === 'direct' ? (selected.peer?.username ? `@${selected.peer.username}` : 'متصل') : `${selected.members.length} عضو`}</p>
+            </div>
+          </div>
+          <div className="chat-actions">
+            {selected.peer && <>
+              <IconButton label="مكالمة صوتية" onClick={() => startCall(selected.peer?.id, 'audio')}><Phone /></IconButton>
+              <IconButton label="مكالمة فيديو" onClick={() => startCall(selected.peer?.id, 'video')}><Video /></IconButton>
+            </>}
+            <IconButton label="خيارات" onClick={() => openModal('chatinfo')}><MoreVertical /></IconButton>
+            <IconButton label={tr('back')} className="desktop-close" onClick={() => setSelectedId(null)}><X /></IconButton>
+          </div>
+        </header>
+
+        <div className="messages-area" ref={messagesAreaRef} onScroll={handleScroll} onClick={() => { setShowEmoji(false); setShowAttach(false) }}>
+          {messages.map((m, mi) => {
+            const isMe = m.sender_id === user.id
+            const rList = reactions[m.id] ?? []
+            const newDay = mi === 0 || dayKey(messages[mi - 1]!.created_at) !== dayKey(m.created_at)
+            return <Fragment key={m._k ?? m.id}>
+            {newDay && <div className="fx-day">{dayLabel(m.created_at)}</div>}
+            
+            <div className={`message-bubble no-select ${isMe ? 'outgoing' : 'incoming'} ${m.deleted_at ? 'deleted' : ''} ${m.id.startsWith('temp-') ? 'sending' : ''}`} id={`msg-${m.id}`} style={isStickerBody(m.body) && m.kind === 'image' ? { background: 'transparent', boxShadow: 'none' } : undefined} {...lp(() => setActionFor(m))}
+              onTouchStart={e => { const t = e.touches[0]; swipe.current = t ? { x: t.clientX, y: t.clientY } : null }}
+              onTouchEnd={e => { const t = e.changedTouches[0]; const o = swipe.current; swipe.current = null; if (!t || !o || m.deleted_at || m.id.startsWith('temp-')) return; const dx = t.clientX - o.x; const dy = Math.abs(t.clientY - o.y); if (Math.abs(dx) > 70 && dy < 35) { setReplyTo(m); try { navigator.vibrate?.(15) } catch { /* unsupported */ } } }}>
+              {selected.kind !== 'direct' && !isMe && <button type="button" onClick={() => setProfileFor(m.sender_id)} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 0, padding: 0, marginBottom: 4, fontWeight: 700, fontSize: 12, color: 'inherit', opacity: .9, cursor: 'pointer' }}><Avatar name={label(people[m.sender_id])} src={avatars[m.sender_id]} small /><span>{label(people[m.sender_id])}</span></button>}
+              {m.reply_to && (() => { const o = messages.find(x => x.id === m.reply_to); return <div style={{ borderInlineStart: '3px solid currentColor', padding: '2px 8px', marginBottom: 4, opacity: .75, fontSize: 12, borderRadius: 4 }}><b>{o ? (o.sender_id === user.id ? 'أنت' : label(people[o.sender_id])) : ''}</b><p style={{ margin: 0 }}>{o ? (o.deleted_at ? 'رسالة محذوفة' : (friendlyBody(o.body) || 'مرفق')) : 'رسالة غير متاحة'}</p></div> })()}
+              {m.kind === 'image' && m.attachment_path && (isStickerBody(m.body) ? <div style={{ width: 150 }}><MediaImage path={m.attachment_path} local={m._local} onOpen={() => { if (!m.id.startsWith('temp-')) setStickerFor(m) }} /></div> : <MediaImage path={m.attachment_path} local={m._local} onOpen={setLightbox} />)}
+              {m.kind === 'video' && m.attachment_path && <MediaVideo path={m.attachment_path} local={m._local} />}
+              {m.kind === 'voice' && m.attachment_path && <VoiceBubble path={m._local ?? m.attachment_path} mine={isMe} />}
+              {m.kind === 'file' && m.attachment_path && <FileAttachment path={m.attachment_path} name={m.body} />}
+              {m.kind === 'text' && (() => { const sm = STORY_TOKEN.exec(m.body); const body = sm ? m.body.replace(STORY_TOKEN, '') : m.body; return <>{sm && <StoryRef id={sm[1]!} />}<MentionText body={body} me={me?.username} /></> })()}
+                        <div className="message-meta">
+                <time>{timeLabel(m.created_at)}</time>
+                {m.updated_at && !m.deleted_at && <span className="edited-badge" style={{ fontSize: '10px', opacity: 0.7 }}>(مُعدلة)</span>}
+                {isMe && (
+                  m.id.startsWith('temp-') ? (
+                    <span title="جاري الرفع..." style={{ display: 'inline-block', animation: 'spin 1s linear infinite' }}>⏳</span>
+                  ) : (
+                    <CheckCheck size={13} className={isRead(m) ? 'read' : ''} />
+                  )
+                )}
+              </div>
+
+              {rList.length > 0 && <div className="reactions-pill" style={{ cursor: 'pointer' }} onClick={e => { e.stopPropagation(); setReactionsFor(m.id) }}>
+                {rList.map((r, idx) => <span key={idx}>{r.emoji}</span>)}
+              </div>}
+            </div>
+            </Fragment>
+          })}
+          <div ref={bottom} />
+          {mentionIds.length > 0 && <button type="button" className="fx-down show" style={{ bottom: 64 }} aria-label="الإشارات" onClick={jumpMention}><b>{mentionIds.length}</b>@</button>}
+          <button type="button" className={`fx-down ${showDown ? 'show' : ''}`} aria-label="لآخر الرسائل" onClick={scrollDown}>{newBelow > 0 && <b>{newBelow}</b>}<ArrowDown size={18} /></button>
+        </div>
+
+        {replyTo && <div className="reply-preview">
+          <div><span>الرد على:</span><p>{replyTo.body || 'مرفق'}</p></div>
+          <IconButton label="إلغاء" onClick={() => setReplyTo(null)}><X size={14} /></IconButton>
+        </div>}
+
+        {editing && <div className="reply-preview"><div><span>{tr('editing')}</span><p>{editing.body}</p></div><IconButton label={tr('cancel')} onClick={() => { setEditing(null); setInput('') }}><X size={14} /></IconButton></div>}
+        {mentionQ !== null && selected && selected.kind !== 'direct' && <MentionPicker query={mentionQ} members={selected.members.filter(id => id !== user.id)} people={people} avatars={avatars} onPick={h => { setInput(v => v.replace(/(^|\s)@([\w\u0600-\u06FF._-]*)$/, `$1@${h} `)); setMentionQ(null); taRef.current?.focus() }} />}
+        {showEmoji && <EmojiStickerPanel userId={user.id} onEmoji={e => setInput(v => v + e)} onSticker={(p, a) => void sendSticker(p, a)} />}
+        {showAttach && <AttachPanel items={attachments.map(a => ({ id: a.id, label: tr(a.id), icon: a.icon, color: a.color }))} onPick={pickAttach} />}
+        {recSec >= 0 && <RecorderBar seconds={recSec} levels={levels} onCancel={() => stopRecording(false)} onSend={() => stopRecording(true)} cancelLabel={tr('cancel')} sendLabel={tr('send')} />}
+        {isChannelReadOnly ? <div className="fx-readonly"><Radio size={16} /> القناة دي للقراءة فقط — صاحب القناة بس هو اللي بينشر</div> : <footer className={`chat-composer ${recSec >= 0 ? 'is-recording' : ''}`}>
+          <div className="composer-tools">
+            <IconButton label="إيموجي" onClick={() => setShowEmoji(!showEmoji)}><Smile /></IconButton>
+            <IconButton label="مرفق" onClick={() => setShowAttach(!showAttach)}><Plus /></IconButton>
+            <input type="file" ref={fileRef} hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void sendFile(f) }} />
+          </div>
+          <textarea
+            ref={taRef}
+            value={input}
+            onChange={e => { const v = e.target.value; setInput(v); const pos = e.target.selectionStart ?? v.length; const mm = /(^|\s)@([\w\u0600-\u06FF._-]*)$/.exec(v.slice(0, pos)); setMentionQ(selected && selected.kind !== 'direct' && mm ? mm[2]! : null) }}
+            placeholder={editing ? tr('editing') : tr('type_message')}
+            rows={1}
+            style={{ maxHeight: 140, overflowY: 'auto' }}
+          />
+          {input.trim() ? (
+            <IconButton label="إرسال" onClick={() => void sendText()} className="send-btn"><Send /></IconButton>
+          ) : (
+            <IconButton
+              label={recSec >= 0 ? 'إيقاف وإرسال' : 'تسجيل صوتي'}
+              onClick={() => (recSec >= 0 ? stopRecording(true) : void startRecording())}
+              className={`record-btn ${recSec >= 0 ? 'recording' : ''}`}
+            ><Mic /></IconButton>
+          )}
+        </footer>}
+      </> : (
+        <div className="no-chat-selected">
+          <Logo large />
+          <h2>{tr('welcome')}</h2>
+          <p>{tr('pick_chat')}</p>
+          <Button onClick={() => setShowAi(true)} className="ai-start-btn"><Sparkles /> تحدث مع FLUX AI</Button>
+        </div>
+      )}
+    </section>
+  </>
+}
