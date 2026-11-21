@@ -55,8 +55,16 @@ function useInbox(uid: string) {
 
   useEffect(() => {
     const ch = db.channel(`flux-inbox-${uid}`)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'broadcasts' }, reload)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'support_messages' }, reload)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'broadcasts' }, (p: { new: unknown }) => {
+        const b = p.new as { id?: string; body?: string }
+        window.dispatchEvent(new CustomEvent('flux:incoming', { detail: { id: b.id ?? '', kind: 'flux', body: b.body ?? '' } }))
+        reload()
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'support_messages' }, (p: { new: unknown }) => {
+        const m = p.new as { id?: string; body?: string; from_admin?: boolean }
+        if (m.from_admin) window.dispatchEvent(new CustomEvent('flux:incoming', { detail: { id: m.id ?? '', kind: 'support', body: m.body ?? '' } }))
+        reload()
+      })
       .subscribe()
     return () => { void db.removeChannel(ch) }
   }, [uid, reload])
