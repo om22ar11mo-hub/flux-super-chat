@@ -345,6 +345,35 @@ const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${Str
 
 export function CallOverlay({ call }: { call: CallState }) {
   if (call.phase === 'idle') return null
+  if (call.phase === 'incoming') {
+    // big full-page incoming call (like WhatsApp Web), in the app's theme colours
+    const video = call.kind === 'video'
+    return (
+      <div className="call-overlay call-incoming-page" dir="rtl" role="alertdialog" aria-label="مكالمة واردة" style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', padding: 'calc(env(safe-area-inset-top, 0px) + 48px) 24px calc(env(safe-area-inset-bottom, 0px) + 56px)', background: 'radial-gradient(120% 90% at 50% 20%, color-mix(in srgb, var(--primary, #6d5dfc) 70%, #000) 0%, #0b0b14 75%)', color: '#fff', textAlign: 'center' }}>
+        <style>{`@keyframes fxRing{0%{transform:scale(1);opacity:.55}100%{transform:scale(1.9);opacity:0}}@keyframes fxShake{0%,100%{transform:rotate(0)}20%{transform:rotate(-14deg)}40%{transform:rotate(14deg)}60%{transform:rotate(-10deg)}80%{transform:rotate(10deg)}}`}</style>
+        <div style={{ opacity: .8, fontSize: 15, letterSpacing: .3 }}>FLUX · {video ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة'}</div>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 18 }}>
+          <div style={{ position: 'relative', width: 168, height: 168, display: 'grid', placeItems: 'center' }}>
+            <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', border: '3px solid rgba(255,255,255,.55)', animation: 'fxRing 1.8s ease-out infinite' }} />
+            <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', border: '3px solid rgba(255,255,255,.55)', animation: 'fxRing 1.8s ease-out .9s infinite' }} />
+            <div style={{ transform: 'scale(2.2)' }}><Avatar name={call.peerName} src={call.peerAvatar} /></div>
+          </div>
+          <h1 style={{ margin: 0, fontSize: 'clamp(28px, 7vw, 44px)', fontWeight: 800 }}>{call.peerName}</h1>
+          <p style={{ margin: 0, opacity: .8, fontSize: 17 }}>بيتصل بيك…</p>
+        </div>
+        <div style={{ display: 'flex', gap: 'clamp(48px, 14vw, 120px)', alignItems: 'center' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+            <button className="call-btn call-decline" onClick={call.reject} aria-label="رفض المكالمة" style={{ width: 76, height: 76 }}><PhoneOff /></button>
+            <span style={{ fontSize: 14, opacity: .85 }}>رفض</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+            <button className="call-btn call-accept" onClick={call.accept} aria-label="قبول المكالمة" style={{ width: 76, height: 76, animation: 'fxShake 1.2s ease-in-out infinite' }}>{video ? <Video /> : <Phone />}</button>
+            <span style={{ fontSize: 14, opacity: .85 }}>رد</span>
+          </div>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="call-overlay" dir="rtl">
       {call.dimMode !== 'off' && <div className="call-dim" onClick={() => { if (call.dimMode === 'manual') call.toggleDim() }}><span>{call.dimMode === 'manual' ? 'المس الشاشة للعودة' : ''}</span></div>}
@@ -355,24 +384,17 @@ export function CallOverlay({ call }: { call: CallState }) {
         <Avatar name={call.peerName} src={call.peerAvatar} />
         <h2>{call.peerName}</h2>
         <p className="call-status">
-          {call.phase === 'outgoing' ? 'جارٍ الاتصال…' : call.phase === 'incoming' ? (call.kind === 'video' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة') : fmt(call.seconds)}
+          {call.phase === 'outgoing' ? 'جارٍ الاتصال…' : fmt(call.seconds)}
         </p>
       </div>
       <div className="call-controls">
-        {call.phase === 'incoming' ? (
-          <>
-            <button className="call-btn call-accept" onClick={call.accept} aria-label="قبول المكالمة"><Phone /></button>
-            <button className="call-btn call-decline" onClick={call.reject} aria-label="رفض المكالمة"><PhoneOff /></button>
-          </>
-        ) : (
-          <>
+                  <>
             <button className={`call-btn ${call.muted ? 'call-btn-off' : ''}`} onClick={call.toggleMute} aria-label="كتم الصوت">{call.muted ? <MicOff /> : <Mic />}</button>
             {call.kind === 'video' && <button className={`call-btn ${call.cameraOff ? 'call-btn-off' : ''}`} onClick={call.toggleCamera} aria-label="إيقاف الكاميرا">{call.cameraOff ? <VideoOff /> : <Video />}</button>}
             {call.phase === 'active' && <button className={`call-btn ${call.speaker ? 'call-btn-on' : ''}`} onClick={call.toggleSpeaker} aria-label="مكبر الصوت">{call.speaker ? <Volume2 /> : <Volume1 />}</button>}
             {call.phase === 'active' && call.kind === 'audio' && <button className="call-btn" onClick={call.toggleDim} aria-label="شاشة سوداء"><Moon /></button>}
             <button className="call-btn call-decline" onClick={call.hangup} aria-label="إنهاء المكالمة"><PhoneOff /></button>
           </>
-        )}
       </div>
     </div>
   )
