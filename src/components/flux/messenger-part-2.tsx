@@ -4,6 +4,7 @@ import { signedUrl } from '@/lib/flux/media'
 import { isMentionOf } from './msg-extras'
 import { startAccountSync } from '@/lib/flux/accounts'
 import { registerDevice } from '@/lib/flux/device'
+import { pendingMsgs } from '@/lib/flux/pending'
 import { Person, sbx, Conv, label, friendlyBody, Friendship, Status, Community, msgCols, isColErr, MSG_COLS_BASE, Msg, Reaction, markReadSrv } from './messenger-part-1'
 import type { Part1 } from './messenger-part-1'
 
@@ -163,7 +164,8 @@ export function useMessengerPart2(prev: Part1) {
     const hidden = new Set((h.data ?? []).map(x => x.message_id))
     const g: Record<string, Reaction[]> = {}
     ;(re.data ?? []).forEach(x => { (g[x.message_id] ??= []).push(x) })
-    setMessages(list.filter(m => !hidden.has(m.id)))
+    const waiting = [...pendingMsgs.values()].filter(m => m.conversation_id === cid && !list.some(x => x.id === m.id))
+    setMessages([...list.filter(m => !hidden.has(m.id)), ...waiting])
     setReactions(g)
     setReads((rm.data ?? []).filter(x => x.user_id !== selfId.current).map(x => x.last_read_at ?? ''))
   }, [])
@@ -177,6 +179,7 @@ export function useMessengerPart2(prev: Part1) {
     const ch = supabase.channel(`flux-live-${user.id}-${Date.now()}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, payload => {
         const m = payload.new as Msg
+        if (m.sender_id !== user.id && (m.conversation_id !== selectedRef.current || document.visibilityState !== 'visible')) window.dispatchEvent(new CustomEvent('flux:incoming', { detail: { id: m.id, kind: 'chat', convId: m.conversation_id, senderId: m.sender_id, body: m.body } }))
         if (m.conversation_id === selectedRef.current) {
           setMessages(ms => ms.some(x => x.id === m.id) ? ms : [...ms, m])
           if (m.sender_id !== user.id && document.visibilityState === 'visible') void markReadSrv(m.conversation_id, user.id)
