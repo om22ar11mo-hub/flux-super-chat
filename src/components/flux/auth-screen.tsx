@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { Eye, EyeOff, ShieldCheck, Mail, Lock, User, Sparkles, ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -6,7 +6,10 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { supabase } from '@/integrations/supabase/client'
 import { lovable } from '@/integrations/lovable/index'
 import { usernameSchema, passwordSchema } from '@/lib/flux/rules'
-import { Logo, useTheme } from './primitives'
+import { Logo, useTheme, AppMenu } from './primitives'
+import { LinkDeviceSheet } from './device-link'
+import { ParentalLoginSheet } from './parental'
+import { GuestSupportSheet } from './guest-support'
 
 export function AuthScreen() {
   const [isSignUp, setIsSignUp] = useState(false)
@@ -18,10 +21,16 @@ export function AuthScreen() {
   const [error, setError] = useState('')
   const [modal, setModal] = useState<string>('')
   const navigate = useNavigate()
+  const { dark, toggle } = useTheme()
+  const [sheet, setSheet] = useState<'' | 'qr' | 'parental' | 'support'>('')
+  const sheetRef = useRef('')
+  useEffect(() => { sheetRef.current = sheet }, [sheet])
+  const afterLink = useCallback(() => { void navigate({ to: '/', replace: true }) }, [navigate])
+  const afterParent = useCallback(() => { void navigate({ to: '/settings', search: { section: 'parental' }, replace: true }) }, [navigate])
 
   useEffect(() => {
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
-      if (session?.user) {
+      if (session?.user && sheetRef.current !== 'parental') {
         void navigate({ to: '/', replace: true })
       }
     })
@@ -76,6 +85,7 @@ export function AuthScreen() {
           password,
         })
         if (signInError) {
+          if (/banned|user_banned/i.test(`${signInError.code ?? ''} ${signInError.message}`)) throw new Error('حسابك محظور من الإدارة. لو شايف إن ده بالغلط تواصل مع الدعم.')
           throw new Error('البريد الإلكتروني أو كلمة المرور غير صحيحة')
         }
         await navigate({ to: '/' })
@@ -116,6 +126,11 @@ export function AuthScreen() {
     <main className="auth-page min-h-screen w-full flex items-center justify-center p-4 bg-background relative overflow-hidden" dir="rtl">
       <div className="absolute -top-32 -right-32 w-96 h-96 rounded-full bg-primary/20 blur-3xl pointer-events-none" />
       <div className="absolute -bottom-32 -left-32 w-96 h-96 rounded-full bg-accent/20 blur-3xl pointer-events-none" />
+
+      <div className="absolute top-3 left-3 z-20 flex items-center gap-2" dir="ltr">
+        <AppMenu auth dark={dark} toggle={toggle} onSelect={v => { if (v === 'qr') setSheet('qr'); else if (v === 'parental') setSheet('parental'); else if (v === 'help') setSheet('support') }} />
+        <button type="button" onClick={() => setSheet('support')} aria-label="مساعدة" style={{ height: 40, padding: '0 14px', borderRadius: 999, border: '1px solid rgba(127,127,127,.35)', background: 'rgba(127,127,127,.16)', backdropFilter: 'blur(10px)', color: 'inherit', fontSize: 13, fontWeight: 700 }}>مساعدة</button>
+      </div>
 
       <div className="auth-shell w-full max-w-md relative z-10">
         <div className="auth-cover text-center mb-6">
@@ -268,14 +283,19 @@ export function AuthScreen() {
         </div>
       </div>
 
+      {sheet === 'qr' && <LinkDeviceSheet onClose={() => setSheet('')} onLinked={afterLink} />}
+      {sheet === 'parental' && <ParentalLoginSheet onClose={() => setSheet('')} onDone={afterParent} />}
+      {sheet === 'support' && <GuestSupportSheet onClose={() => setSheet('')} defaultContact={email} />}
+
       <Dialog open={!!modal} onOpenChange={() => setModal('')}>
         <DialogContent dir="rtl" className="sm:max-w-md rounded-2xl">
           <DialogTitle>
-            {modal === 'confirmEmail' ? 'تحقق من بريدك الإلكتروني' : 'استعادة كلمة المرور'}
+            {modal === 'confirmEmail' ? 'تحقق من بريدك الإلكتروني' : modal === 'help' ? 'مساعدة' : 'استعادة كلمة المرور'}
           </DialogTitle>
           <DialogDescription className="text-xs leading-relaxed text-muted-foreground">
             {modal === 'confirmEmail'
               ? `أرسلنا رابط التحقق إلى ${email}. يرجى فتح البريد وتأكيد الحساب لتسجيل الدخول.`
+              : modal === 'help' ? 'لو نسيت كلمة المرور استخدم «نسيت كلمة المرور؟». لو عندك جهاز تاني مسجّل دخول، اختار «ربط جهاز» من القائمة (⋮). ولو عايز تراقب حساب ابنك اختار «الرقابة الأبوية».'
               : 'أدخل بريدك الإلكتروني وسنرسل إليك رابط إعادة تعيين كلمة المرور.'}
           </DialogDescription>
           {modal === 'forgot' && (
