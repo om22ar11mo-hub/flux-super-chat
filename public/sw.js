@@ -166,6 +166,10 @@ self.addEventListener('push', e => {
       vibrate: isCall ? [400, 200, 400, 200, 400, 200, 400] : [120, 60, 120],
       icon: '/icons/icon-192.png',
       badge: '/icons/icon-192.png',
+      silent: false,
+      dir: 'rtl',
+      lang: 'ar',
+      timestamp: Date.now(),
       data: { url: data.url || '/', call: isCall },
     })
   })())
