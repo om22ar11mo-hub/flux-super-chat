@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client'
 import { signedUrl } from '@/lib/flux/media'
 import { isMentionOf } from './msg-extras'
 import { startAccountSync } from '@/lib/flux/accounts'
+import { registerDevice } from '@/lib/flux/device'
 import { Person, sbx, Conv, label, friendlyBody, Friendship, Status, Community, msgCols, isColErr, MSG_COLS_BASE, Msg, Reaction, markReadSrv } from './messenger-part-1'
 import type { Part1 } from './messenger-part-1'
 
@@ -118,6 +119,7 @@ export function useMessengerPart2(prev: Part1) {
  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => startAccountSync(), [])
+  useEffect(() => { if (user?.id) void registerDevice() }, [user?.id])
 
 
   // the message box grows with the text (like WhatsApp), up to a limit
