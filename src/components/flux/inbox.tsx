@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { BadgeCheck, Headset } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
@@ -64,8 +64,10 @@ function useInbox(uid: string) {
   return { bcs, threadId, support, reload }
 }
 
-/** Two rows for the top of the chat list: "FLUX ✔" (read-only) and "الدعم" (appears once support was activated). */
-export function InboxRows({ uid }: { uid: string }) {
+export type ListRow = { key: string; at: string; node: ReactNode }
+
+/** Chat list: the chats plus "FLUX ✔" and "الدعم". They are not pinned: every row sorts by its latest activity, so a new official message or support reply moves its row up like any chat. */
+export function InboxList({ uid, rows, show }: { uid: string; rows: ListRow[]; show: boolean }) {
   const { bcs, threadId, support, reload } = useInbox(uid)
   const [open, setOpen] = useState<'' | 'flux' | 'support'>('')
   const lastBc = bcs[bcs.length - 1]; const lastSup = support[support.length - 1]
@@ -78,23 +80,28 @@ export function InboxRows({ uid }: { uid: string }) {
     setOpen(''); reload()
   }
 
+  const extra: ListRow[] = []
+  if (show && lastBc) extra.push({ key: 'inbox-flux', at: lastBc.created_at, node: <Button key="inbox-flux" variant="ghost" className="contact-row no-select" onClick={() => { putSeen(uid, 'bc', lastBc.created_at); void db.from('broadcast_reads').upsert(bcs.map(b => ({ broadcast_id: b.id, user_id: uid })), { onConflict: 'broadcast_id,user_id', ignoreDuplicates: true }); setOpen('flux') }}>
+    <span className="setting-icon avatar-0"><BadgeCheck /></span>
+    <div className="contact-copy">
+      <span className="contact-name">FLUX <BadgeCheck size={14} style={{ color: '#2ea0ff' }} /></span>
+      <span className="contact-excerpt">{lastBc.body}</span>
+    </div>
+    <div className="contact-meta"><time>{dayLabel(lastBc.created_at)}</time>{unreadBc > 0 && <b>{unreadBc}</b>}</div>
+  </Button> })
+  if (show && threadId) extra.push({ key: 'inbox-support', at: lastSup?.created_at ?? '', node: <Button key="inbox-support" variant="ghost" className="contact-row no-select" onClick={() => { if (lastSup) putSeen(uid, 'sup', lastSup.created_at); setOpen('support') }}>
+    <span className="setting-icon avatar-1"><Headset /></span>
+    <div className="contact-copy">
+      <span className="contact-name">الدعم</span>
+      <span className="contact-excerpt">{lastSup ? lastSup.body : 'كلّم فريق الدعم'}</span>
+    </div>
+    <div className="contact-meta">{lastSup && <time>{dayLabel(lastSup.created_at)}</time>}{unreadSup > 0 && <b>{unreadSup}</b>}</div>
+  </Button> })
+
+  // newest activity first (the saved-messages chat keeps the top with at = '9999'); equal keys keep their order
+  const all = [...rows, ...extra].map((r, i) => ({ r, i })).sort((a, b) => b.r.at.localeCompare(a.r.at) || a.i - b.i).map(x => x.r)
   return <>
-    {lastBc && <Button variant="ghost" className="contact-row no-select" onClick={() => { putSeen(uid, 'bc', lastBc.created_at); void db.from('broadcast_reads').upsert(bcs.map(b => ({ broadcast_id: b.id, user_id: uid })), { onConflict: 'broadcast_id,user_id', ignoreDuplicates: true }); setOpen('flux') }}>
-      <span className="setting-icon avatar-0"><BadgeCheck /></span>
-      <div className="contact-copy">
-        <span className="contact-name">FLUX <BadgeCheck size={14} style={{ color: '#2ea0ff' }} /></span>
-        <span className="contact-excerpt">{lastBc.body}</span>
-      </div>
-      <div className="contact-meta"><time>{dayLabel(lastBc.created_at)}</time>{unreadBc > 0 && <b>{unreadBc}</b>}</div>
-    </Button>}
-    {threadId && <Button variant="ghost" className="contact-row no-select" onClick={() => { if (lastSup) putSeen(uid, 'sup', lastSup.created_at); setOpen('support') }}>
-      <span className="setting-icon avatar-1"><Headset /></span>
-      <div className="contact-copy">
-        <span className="contact-name">الدعم</span>
-        <span className="contact-excerpt">{lastSup ? lastSup.body : 'كلّم فريق الدعم'}</span>
-      </div>
-      <div className="contact-meta">{lastSup && <time>{dayLabel(lastSup.created_at)}</time>}{unreadSup > 0 && <b>{unreadSup}</b>}</div>
-    </Button>}
+    {all.map(r => <Fragment key={r.key}>{r.node}</Fragment>)}
     {open === 'flux' && <FluxSheet items={bcs} onClose={close} />}
     {open === 'support' && <SupportSheet uid={uid} onClose={close} />}
   </>
