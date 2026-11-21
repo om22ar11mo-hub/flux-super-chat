@@ -71,8 +71,9 @@ export function ParentalPanel({ uid }: { uid: string }) {
     </div>}
 
     {incoming.map(l => <div key={l.id} role="alert" style={{ padding: '10px 12px', borderRadius: 14, background: 'rgba(255,159,28,.14)', border: '1px solid rgba(255,159,28,.4)' }}>
-      <b><UserRound size={15} style={{ verticalAlign: 'middle' }} /> {nameOf(people[l.parent_id])} عايز يفعّل الرقابة الأبوية على حسابك</b>
-      <p className="fx-vault-text" style={{ margin: '4px 0' }}>لو ده ولي أمرك، اكتب الكود الظاهر على جهازه. لو مش عارفه، ارفض.</p>
+      <span className="pill" style={{ background: '#f59e0b', color: '#000' }}>طلب رقابة أبوية</span>
+      <b style={{ display: 'block', marginTop: 6 }}><UserRound size={15} style={{ verticalAlign: 'middle' }} /> {nameOf(people[l.parent_id])} عايز يراقب حسابك</b>
+      <p className="fx-vault-text" style={{ margin: '4px 0' }}>لو ده ولي أمرك، اكتب الكود الظاهر على جهازه. ⚠️ لو ما طلبتش الكود ده، ما تكتبوش وارفض الطلب. أي حد بيطلب منك كود عشان يراقبك أو يدخل حسابك ممكن يكون بيخدعك.</p>
       <div className="fx-pw"><input dir="ltr" inputMode="numeric" maxLength={6} placeholder="000000" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} /></div>
       <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
         <button type="button" className="fx-primary" disabled={busy || code.length !== 6} onClick={() => void confirm()}>تأكيد</button>
