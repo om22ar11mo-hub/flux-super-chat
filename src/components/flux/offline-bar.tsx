@@ -27,7 +27,7 @@ export function OfflineBar() {
   if (s.online && s.pending === 0) return null
   const text = !s.online
     ? (s.pending ? `غير متصل · ${s.pending} بانتظار الإرسال` : 'غير متصل · المحادثات المحفوظة متاحة')
-    : (s.flushing ? 'جاري إرسال المعلّقات…' : `${s.pending} بانتظار الإرسال`)
+    : (s.flushing ? 'جاري إرسال المعلّقات…' : `${s.pending} بانتظار الإرسال${s.lastError ? ` (${s.lastError})` : ''}`)
 
   return (
     <div
