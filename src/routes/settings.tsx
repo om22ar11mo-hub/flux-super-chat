@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowRight, Camera, LogOut, UserRound, KeyRound, Palette, MessageCircle, ShieldCheck, Copy, ArchiveRestore, Headset, Users } from 'lucide-react'
+import { ArrowRight, Camera, LogOut, UserRound, KeyRound, Palette, MessageCircle, ShieldCheck, Copy, ArchiveRestore, Headset, Users, Monitor } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -14,9 +14,11 @@ import { signedUrl } from '@/lib/flux/media'
 import { useI18n } from '@/lib/flux/i18n'
 import { SupportSheet } from '@/components/flux/inbox'
 import { AccountsSheet } from '@/components/flux/accounts-sheet'
+import { DeviceLinkPanel } from '@/components/flux/device-link'
+import { ParentalPanel } from '@/components/flux/parental'
 
 export const Route = createFileRoute('/settings')({
-  validateSearch: z.object({ section: z.string().optional() }),
+  validateSearch: z.object({ section: z.string().optional(), pi: z.string().regex(/^[0-9a-f-]{36}$/i).optional(), ps: z.string().regex(/^[0-9a-f]{32}$/i).optional() }),
   head: () => ({ meta: [{ title: 'حسابي والإعدادات — FLUX' }, { name: 'description', content: 'إدارة حسابك في FLUX.' }, { property: 'og:title', content: 'حسابي — FLUX' }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary' }] }),
   component: SettingsPage,
 })
@@ -56,7 +58,7 @@ function SettingsPage() {
     toast.success(tr('saved'))
   }
   const jump = (id: string) => document.getElementById(`sec-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  const nav: [string, LucideIcon, string][] = [['profile', UserRound, tr('acct_profile')], ['account', KeyRound, tr('acct_account')], ['look', Palette, tr('acct_look')], ['chats', MessageCircle, tr('acct_chats')], ['security', ShieldCheck, tr('acct_security')]]
+  const nav: [string, LucideIcon, string][] = [['profile', UserRound, tr('acct_profile')], ['account', KeyRound, tr('acct_account')], ['look', Palette, tr('acct_look')], ['chats', MessageCircle, tr('acct_chats')], ['devices', Monitor, 'ربط جهاز'], ['parental', ShieldCheck, 'الرقابة الأبوية'], ['security', ShieldCheck, tr('acct_security')]]
 
   return <main className="profile-page acct-page" dir={dir}>
     <header className="acct-top"><button type="button" aria-label={tr('back')} onClick={() => navigate({ to: '/' })}><ArrowRight /></button><h1>{tr('my_account')}</h1></header>
@@ -93,6 +95,14 @@ function SettingsPage() {
     <Section id="accounts" icon={Users} title="الحسابات">
       <div className="acct-line"><span>بدّل بين لحد 3 حسابات بإيميلات مختلفة.</span></div>
       <button type="button" className="acct-save" onClick={() => setAccountsOpen(true)}>إدارة الحسابات</button>
+    </Section>
+
+    <Section id="devices" icon={Monitor} title="ربط جهاز">
+      {uid && <DeviceLinkPanel uid={uid} initial={search.pi && search.ps ? { id: search.pi, scan: search.ps } : undefined} />}
+    </Section>
+
+    <Section id="parental" icon={ShieldCheck} title="الرقابة الأبوية">
+      {uid && <ParentalPanel uid={uid} />}
     </Section>
 
     <Section id="support" icon={Headset} title="الدعم">
