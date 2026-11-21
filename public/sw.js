@@ -1,5 +1,5 @@
 // FLUX service worker: offline app shell + calls/push notifications.
-const V = 'v2'
+const V = 'v3'
 const SHELL = `flux-shell-${V}`
 const ASSETS = `flux-assets-${V}`
 const IMG = 'flux-img-v1'
@@ -136,6 +136,16 @@ self.addEventListener('message', e => {
   } else if (d.type === 'clear-call') {
     e.waitUntil(self.registration.getNotifications({ tag: 'flux-call' }).then(list => list.forEach(n => n.close())))
   }
+})
+
+// Background Sync: the phone got internet back. Wake any open FLUX window so it sends the waiting messages/stories.
+self.addEventListener('sync', e => {
+  if (e.tag !== 'flux-outbox') return
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    if (!all.length) throw new Error('no-window') // keep the sync pending; the browser retries later
+    all.forEach(c => c.postMessage({ type: 'flush-outbox' }))
+  })())
 })
 
 self.addEventListener('push', e => {
