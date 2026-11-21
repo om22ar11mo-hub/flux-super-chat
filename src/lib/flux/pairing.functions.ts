@@ -12,6 +12,8 @@ async function adminDb(): Promise<Loose> {
 }
 const iso = (ms: number) => new Date(ms).toISOString()
 const ACTIVE = ['active', 'restricted']
+/** An account can have at most this many linked devices. */
+const MAX_LINKED_DEVICES = 4
 
 async function assertActive(sb: Loose, uid: string) {
   const p = await sb.from('profiles').select('status').eq('id', uid).maybeSingle()
@@ -103,6 +105,9 @@ export const pairPoll = createServerFn({ method: 'POST' })
     const link = await sb.auth.admin.generateLink({ type: 'magiclink', email })
     const tokenHash = link.data?.properties?.hashed_token as string | undefined
     if (link.error || !tokenHash) return { status: 'denied' }
+    // at most 4 linked devices per account
+    const cnt = await sb.from('linked_devices').select('id', { count: 'exact', head: true }).eq('user_id', row.target_user)
+    if ((cnt.count ?? 0) >= MAX_LINKED_DEVICES) return { status: 'denied' }
     await sb.from('linked_devices').insert({ user_id: row.target_user, name: row.device_label })
     return { status: 'approved', tokenHash }
   })
@@ -125,6 +130,8 @@ export const pairApprove = createServerFn({ method: 'POST' })
     const me = context.userId
     await assertActive(sb, me)
     await assertLock(sb, me, data.lockPassword)
+    const linkedNow = await sb.from('linked_devices').select('id', { count: 'exact', head: true }).eq('user_id', me)
+    if ((linkedNow.count ?? 0) >= MAX_LINKED_DEVICES) throw new Error(`وصلت للحد الأقصى (${MAX_LINKED_DEVICES} أجهزة). شيل جهاز من القائمة الأول`)
     const approve = async (id: string, claimTarget: boolean) => {
       let q = sb.from('device_pairings').update({ status: 'approved', target_user: me, approved_by: me, expires_at: iso(Date.now() + 90_000) }).eq('id', id).eq('status', 'pending').gt('expires_at', iso(Date.now()))
       q = claimTarget ? q.is('target_user', null) : q.eq('target_user', me)
