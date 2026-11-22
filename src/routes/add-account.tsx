@@ -6,6 +6,7 @@ import { supabase } from '@/integrations/supabase/client'
 import { MAX_ACCOUNTS, addAccount, readAccounts, rememberCurrent } from '@/lib/flux/accounts'
 import { passwordSchema, usernameSchema } from '@/lib/flux/rules'
 import { useIsChild } from '@/lib/flux/parental-state'
+import { emailProblem } from '@/lib/flux/email-policy'
 
 export const Route = createFileRoute('/add-account')({
   head: () => ({ meta: [{ title: 'إضافة حساب — FLUX' }, { name: 'robots', content: 'noindex' }] }),
@@ -44,7 +45,7 @@ function AddAccountPage() {
     try {
       if (readAccounts().length >= MAX_ACCOUNTS) throw new Error(`وصلت للحد الأقصى (${MAX_ACCOUNTS} حسابات)`)
       const em = email.trim().toLowerCase()
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) throw new Error('اكتب إيميل صحيح')
+      const bad = emailProblem(em); if (bad) throw new Error(bad)
       if (readAccounts().some(a => a.email.toLowerCase() === em)) throw new Error('الإيميل ده مضاف بالفعل. لازم يكون إيميل مختلف')
       const parsed = passwordSchema.safeParse(pw); if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'باسورد ضعيف')
       const u = usernameSchema.safeParse(username.replace(/^@/, '')); if (!u.success) throw new Error(u.error.issues[0]?.message ?? 'اسم مستخدم غير صالح')
