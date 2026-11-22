@@ -14,6 +14,8 @@ import { signedUrl } from '@/lib/flux/media'
 import { useI18n } from '@/lib/flux/i18n'
 import { SupportSheet } from '@/components/flux/inbox'
 import { AccountsList } from '@/components/flux/accounts-sheet'
+import { photoToWallpaper, setAppearance, useAppearance } from '@/lib/flux/appearance'
+import { readLock, removeLock, setDelay, setPin } from '@/lib/flux/applock'
 import { DeviceLinkPanel } from '@/components/flux/device-link'
 import { ParentalPanel } from '@/components/flux/parental'
 
@@ -68,7 +70,7 @@ function SettingsPage() {
   }
   const open = (id: string) => { void navigate({ to: '/settings', search: { section: id } }) }
   const back = () => { if (section) void navigate({ to: '/settings', search: {} }); else void navigate({ to: '/' }) }
-  const titles: Record<string, string> = { profile: tr('acct_profile'), account: tr('acct_account'), look: tr('acct_look'), chats: tr('acct_chats'), accounts: 'الحسابات', devices: 'ربط جهاز', parental: 'الرقابة الأبوية', support: 'الدعم', security: tr('acct_security') }
+  const titles: Record<string, string> = { profile: tr('acct_profile'), account: tr('acct_account'), look: tr('acct_look'), chats: tr('acct_chats'), accounts: 'الحسابات', devices: 'ربط جهاز', parental: 'الرقابة الأبوية', support: 'الدعم', security: tr('acct_security'), privacy: 'الخصوصية والأمان', communities: 'مجتمعاتي المعلّقة والمحذوفة' }
 
   const hero = <section className="acct-hero">
     <button type="button" className="acct-avatar" onClick={() => fileRef.current?.click()} aria-label={tr('change_photo')}><Avatar name={p.display_name || p.username || 'F'} src={p.avatar} /><i><Camera size={15} /></i></button>
@@ -89,6 +91,8 @@ function SettingsPage() {
         <Row icon={Users} title="الحسابات" hint="بدّل بين حتى 3 حسابات" onClick={() => open('accounts')} />
         <Row icon={Monitor} title="ربط جهاز" hint="حتى 4 أجهزة" onClick={() => open('devices')} />
         <Row icon={ShieldCheck} title="الرقابة الأبوية" hint="ربط حساب ولي الأمر" onClick={() => open('parental')} />
+        <Row icon={ShieldCheck} title="الخصوصية والأمان" hint="قفل التطبيق وتسجيل الخروج من الأجهزة" onClick={() => open('privacy')} />
+        <Row icon={Users} title="المجتمعات المعلّقة والمحذوفة" hint="حالتها وطلب المراجعة" onClick={() => open('communities')} />
         <Row icon={Headset} title="الدعم" hint="كلّم فريق FLUX" onClick={() => open('support')} />
         <Row icon={LogOut} title={tr('acct_security')} hint={tr('sign_out')} onClick={() => open('security')} tone="danger" />
       </div>
@@ -108,7 +112,7 @@ function SettingsPage() {
       <button type="button" className="acct-save" disabled={busy} onClick={() => void save()}>{tr('save_changes')}</button>
     </Section>}
 
-    {section === 'look' && <Section id="look" icon={Palette} title={tr('acct_look')}><ThemePicker /></Section>}
+    {section === 'look' && <Section id="look" icon={Palette} title={tr('acct_look')}><ThemePicker /><AppearancePanel /></Section>}
 
     {section === 'chats' && <Section id="chats" icon={MessageCircle} title={tr('acct_chats')}>
       <div className="acct-line"><span>{prefs.hidden.length} {tr('hidden_count')} · {prefs.archived.length} {tr('archived_count')}</span></div>
@@ -130,6 +134,12 @@ function SettingsPage() {
       <button type="button" className="acct-save" onClick={() => setSupportOpen(true)}>فتح محادثة الدعم</button>
     </Section>}
 
+    {section === 'privacy' && <Section id="privacy" icon={ShieldCheck} title="الخصوصية والأمان">
+      <PrivacyPanel />
+    </Section>}
+
+    {section === 'communities' && <Section id="communities" icon={Users} title="المجتمعات المعلّقة والمحذوفة"><BlockedCommunities /></Section>}
+
     {section === 'security' && <Section id="security" icon={ShieldCheck} title={tr('acct_security')}>
       <button type="button" className="acct-danger" onClick={async () => { await supabase.auth.signOut(); void navigate({ to: '/auth' }) }}><LogOut size={16} />{tr('sign_out')}</button>
     </Section>}
@@ -137,4 +147,105 @@ function SettingsPage() {
     {supportOpen && uid && <SupportSheet uid={uid} onClose={() => setSupportOpen(false)} />}
     <input hidden ref={fileRef} type="file" accept="image/*" onChange={e => void photo(e.target.files?.[0])} />
   </main>
+}
+
+
+/** App lock (PIN on this device) + sign out of every other device. */
+function PrivacyPanel() {
+  const [lock, setLock] = useState(readLock())
+  const [pin, setPinV] = useState('')
+  const [pin2, setPin2] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function enable() {
+    if (!/^\d{4,6}$/.test(pin)) { toast.error('الرقم السري 4 إلى 6 أرقام'); return }
+    if (pin !== pin2) { toast.error('الرقمين مش متطابقين'); return }
+    await setPin(pin, lock?.delay ?? 30); setLock(readLock()); setPinV(''); setPin2(''); toast.success('اتفعّل قفل التطبيق')
+  }
+  async function others() {
+    if (!window.confirm('تسجّل خروج من كل الأجهزة التانية؟ جهازك ده هيفضل مفتوح.')) return
+    setBusy(true); const r = await supabase.auth.signOut({ scope: 'others' }); setBusy(false)
+    if (r.error) toast.error(r.error.message); else toast.success('اتسجّل الخروج من باقي الأجهزة')
+  }
+  return <>
+    <div className="acct-line"><span>قفل التطبيق (رقم سري على الجهاز ده)</span><b>{lock ? 'مفعّل' : 'مقفول'}</b></div>
+    {!lock && <>
+      <label className="acct-field">رقم سري جديد (4 إلى 6 أرقام)<input dir="ltr" inputMode="numeric" type="password" maxLength={6} autoComplete="off" value={pin} onChange={e => setPinV(e.target.value.replace(/\D/g, ''))} /></label>
+      <label className="acct-field">أكّد الرقم السري<input dir="ltr" inputMode="numeric" type="password" maxLength={6} autoComplete="off" value={pin2} onChange={e => setPin2(e.target.value.replace(/\D/g, ''))} /></label>
+      <button type="button" className="acct-save" onClick={() => void enable()}>تفعيل القفل</button>
+    </>}
+    {lock && <>
+      <label className="acct-field">يتقفل تاني بعد غياب
+        <select value={lock.delay} onChange={e => { setDelay(Number(e.target.value)); setLock(readLock()) }}>
+          <option value={0}>فوراً</option><option value={30}>30 ثانية</option><option value={120}>دقيقتين</option><option value={600}>10 دقايق</option>
+        </select></label>
+      <button type="button" className="acct-ghost" onClick={() => { if (window.confirm('تشيل قفل التطبيق؟')) { removeLock(); setLock(null) } }}>إلغاء القفل</button>
+    </>}
+    <hr style={{ opacity: .2, width: '100%' }} />
+    <div className="acct-line"><span>لو شكّيت إن حد دخل حسابك، اخرج من كل الأجهزة التانية.</span></div>
+    <button type="button" className="acct-danger" disabled={busy} onClick={() => void others()}>تسجيل الخروج من باقي الأجهزة</button>
+    <small className="subtle">القفل محفوظ على الجهاز ده بس، ومش بيحمي الحساب من دخوله من جهاز تاني.</small>
+  </>
+}
+
+
+/** Text size + chat wallpaper (own photo, blur, dimming, slow motion). Saved on this device. */
+function AppearancePanel() {
+  const a = useAppearance()
+  const [busy, setBusy] = useState(false)
+  async function pick(f?: File) {
+    if (!f) return
+    if (!f.type.startsWith('image/')) { toast.error('اختار صورة'); return }
+    setBusy(true)
+    try { const url = await photoToWallpaper(f); if (!setAppearance({ wallpaper: url })) toast.error('الصورة كبيرة على مساحة الجهاز، جرّب صورة تانية') }
+    catch { toast.error('تعذر قراءة الصورة') } finally { setBusy(false) }
+  }
+  return <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 14 }}>
+    <h4 style={{ margin: 0 }}>حجم الخط في المحادثات</h4>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><small>أ</small><input type="range" min={0.85} max={1.4} step={0.05} value={a.fontScale} onChange={e => setAppearance({ fontScale: Number(e.target.value) })} style={{ flex: 1 }} /><b style={{ fontSize: 20 }}>أ</b><small style={{ minWidth: 38 }}>{Math.round(a.fontScale * 100)}%</small></div>
+    <h4 style={{ margin: '8px 0 0' }}>خلفية المحادثة</h4>
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <label className="acct-save" style={{ cursor: 'pointer', display: 'inline-block', textAlign: 'center' }}>{busy ? 'جاري التجهيز…' : a.wallpaper ? 'تغيير الصورة' : 'اختيار صورة من الجهاز'}<input hidden type="file" accept="image/*" onChange={e => { void pick(e.target.files?.[0]); e.target.value = '' }} /></label>
+      {a.wallpaper && <button type="button" className="acct-ghost" onClick={() => setAppearance({ wallpaper: '' })}>إزالة الخلفية</button>}
+    </div>
+    {a.wallpaper && <>
+      <div style={{ height: 110, borderRadius: 16, overflow: 'hidden', position: 'relative' }}><div style={{ position: 'absolute', inset: -12, backgroundImage: `url(${a.wallpaper})`, backgroundSize: 'cover', backgroundPosition: 'center', filter: a.blur ? `blur(${a.blur}px)` : undefined }} /><div style={{ position: 'absolute', inset: 0, background: `rgba(0,0,0,${a.dim / 100})` }} /></div>
+      <label className="acct-field">ضبابية ({a.blur})<input type="range" min={0} max={16} value={a.blur} onChange={e => setAppearance({ blur: Number(e.target.value) })} /></label>
+      <label className="acct-field">تعتيم ({a.dim}%)<input type="range" min={0} max={70} value={a.dim} onChange={e => setAppearance({ dim: Number(e.target.value) })} /></label>
+      <label className="acct-field">حركة الخلفية
+        <select value={a.motion} onChange={e => setAppearance({ motion: e.target.value as 'none' | 'zoom' | 'tilt' })}>
+          <option value="none">ثابتة</option><option value="zoom">تكبير وتصغير بطيء</option><option value="tilt">تتحرك مع هز الموبايل</option>
+        </select></label>
+    </>}
+    <small className="subtle">محفوظة على الجهاز ده بس. حركة هز الموبايل بتشتغل على أغلب أجهزة أندرويد.</small>
+  </div>
+}
+
+
+type Blocked = { id: string; name: string; kind: string; status: string; suspended_until: string | null; status_note: string | null; is_owner: boolean; appeal_text: string | null }
+/** Suspended / deleted communities: members see "suspended, back soon"; the owner can send a review request. */
+function BlockedCommunities() {
+  const [rows, setRows] = useState<Blocked[] | null>(null)
+  const [text, setText] = useState<Record<string, string>>({})
+  const load = async () => {
+    const r = await (supabase as unknown as { rpc: (f: string) => PromiseLike<{ data: Blocked[] | null }> }).rpc('flux_my_blocked_communities')
+    setRows(r.data ?? [])
+  }
+  useEffect(() => { void load() }, [])
+  async function appeal(id: string) {
+    const r = await (supabase as unknown as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ error: { message: string } | null }> }).rpc('flux_community_appeal', { comm: id, txt: text[id] ?? '' })
+    if (r.error) { toast.error(r.error.message); return }
+    toast.success('اتبعت طلب المراجعة للإدارة'); void load()
+  }
+  if (!rows) return <p className="subtle">جاري التحميل…</p>
+  if (!rows.length) return <p className="subtle">مفيش مجتمعات معلّقة أو محذوفة.</p>
+  return <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{rows.map(c => <div key={c.id} className="acct-line" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+    <b>{c.name} <small style={{ opacity: .7 }}>· {c.kind === 'channel' ? 'قناة' : 'مجتمع'}</small></b>
+    {c.status === 'suspended'
+      ? <span>🕒 {c.status_note || 'المجموعة معلّقة وهترجع قريباً'}{c.suspended_until ? ` — ترجع بعد ${new Date(c.suspended_until).toLocaleDateString('ar')}` : ''}</span>
+      : <span>🗑️ اتحذف{c.status_note ? `: ${c.status_note}` : ''}</span>}
+    {c.is_owner && (c.appeal_text
+      ? <small className="subtle">طلب المراجعة اتبعت: «{c.appeal_text}». هتتراجع من الإدارة.</small>
+      : <><textarea rows={2} maxLength={1000} placeholder="اكتب ليه عايز الإدارة تراجع الطلب…" value={text[c.id] ?? ''} onChange={e => setText({ ...text, [c.id]: e.target.value })} /><button type="button" className="acct-save" onClick={() => void appeal(c.id)}>مراجعة الطلب</button></>)}
+  </div>)}</div>
 }
