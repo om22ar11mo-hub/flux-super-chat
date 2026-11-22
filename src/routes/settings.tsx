@@ -117,7 +117,7 @@ function SettingsPage() {
     {section === 'chats' && <Section id="chats" icon={MessageCircle} title={tr('acct_chats')}>
       <div className="acct-line"><span>{prefs.hidden.length} {tr('hidden_count')} · {prefs.archived.length} {tr('archived_count')}</span></div>
       <button type="button" className="acct-ghost" disabled={!prefs.hidden.length && !prefs.archived.length} onClick={() => { prefs.hidden.forEach(id => toggle('hidden', id, false)); prefs.archived.forEach(id => toggle('archived', id, false)); toast.success(tr('done')) }}><ArchiveRestore size={16} />{tr('restore_chats')}</button>
-    </Section>}
+      </Section>}
 
     {section === 'accounts' && <Section id="accounts" icon={Users} title="الحسابات"><AccountsList /></Section>}
 
