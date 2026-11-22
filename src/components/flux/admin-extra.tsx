@@ -171,7 +171,7 @@ function AdminSupportGuests() {
     <form className="admin-toolbar" onSubmit={e => { e.preventDefault(); void reply() }}>
       <div className="search-field"><input value={text} maxLength={2000} placeholder="اكتب الرد…" onChange={e => setText(e.target.value)} /></div>
       <Button disabled={busy || !text.trim()}>إرسال الرد</Button>
-    </form>
+      </form>
   </section>
 
   return <section dir="rtl">
