@@ -80,12 +80,28 @@ export function agoLabel(iso: string) {
   return 'أمس'
 }
 
+/** Shrinks big photos before upload (max 1600px, WebP): faster to send, open and store. GIF/SVG and small files stay as they are. */
+export async function compressImage(file: File, maxSide = 1600): Promise<File> {
+  try {
+    if (!file.type.startsWith('image/') || /gif|svg/.test(file.type) || file.size < 350 * 1024) return file
+    const bmp = await createImageBitmap(file)
+    const k = Math.min(1, maxSide / Math.max(bmp.width, bmp.height))
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(bmp.width * k)); c.height = Math.max(1, Math.round(bmp.height * k))
+    c.getContext('2d')?.drawImage(bmp, 0, 0, c.width, c.height)
+    bmp.close?.()
+    const blob: Blob | null = await new Promise(res => c.toBlob(b => res(b), 'image/webp', 0.82))
+    if (!blob || blob.type !== 'image/webp' || blob.size >= file.size) return file
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.webp', { type: 'image/webp' })
+  } catch { return file }
+}
+
 export async function uploadMedia(
-  file: File,
+  fileIn: File,
   userId: string,
   conversationId?: string,
   bucket = 'attachments'
 ): Promise<{ path: string | null; error?: string }> {
+  const file = await compressImage(fileIn, bucket === 'avatars' ? 512 : 1600)
   const safe = file.name.replace(/[^\w.\-]/g, '_').slice(-80) || 'file'
   const prefix = conversationId ? `${conversationId}/${userId}` : userId
   const path = `${prefix}/${crypto.randomUUID()}-${safe}`
