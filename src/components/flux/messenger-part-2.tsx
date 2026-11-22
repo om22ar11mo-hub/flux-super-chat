@@ -7,6 +7,7 @@ import { isMentionOf } from './msg-extras'
 import { startAccountSync } from '@/lib/flux/accounts'
 import { registerDevice, getDeviceKey } from '@/lib/flux/device'
 import { pendingMsgs } from '@/lib/flux/pending'
+import { markLoaded } from '@/lib/flux/loaded'
 import { Person, sbx, Conv, label, friendlyBody, Friendship, Status, Community, msgCols, isColErr, MSG_COLS_BASE, Msg, Reaction, markReadSrv } from './messenger-part-1'
 import type { Part1 } from './messenger-part-1'
 
@@ -98,6 +99,7 @@ export function useMessengerPart2(prev: Part1) {
       list.unshift({ id: saved.data, kind: 'direct', title: null, members: [uid], self: true, favorite: false, lastBody: 'أرسل رسائل لنفسك واحفظها هنا', lastAt: '', unread: 0 })
     }
     setConvs(list)
+    markLoaded()
     setFriendships((fr.data ?? []) as Friendship[])
     setStatuses((st.data ?? []) as Status[])
     try { localStorage.setItem('flux-cache:' + uid, JSON.stringify({ convs: list, people: map, communities: commList, statuses: st.data ?? [] })) } catch { /* storage full or unavailable */ }
@@ -151,7 +153,7 @@ export function useMessengerPart2(prev: Part1) {
  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Android back button closes the open chat instead of leaving the app
-  useEffect(() => {
+useEffect(() => {
     const st = window.history.state as { fluxChat?: boolean } | null
     if (selectedId) { if (!st?.fluxChat) window.history.pushState({ ...(st ?? {}), fluxChat: true }, '') }
     else if (st?.fluxChat) window.history.back()
