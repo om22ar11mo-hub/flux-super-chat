@@ -3,6 +3,8 @@ import { ChevronLeft, ChevronUp, ChevronDown, Search, Pin as PinIcon, Phone, Vid
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { usePinnedMessages } from '@/lib/flux/pins'
 import { ChatWallpaper } from './chat-wallpaper'
+import { supabase } from '@/integrations/supabase/client'
+import { msgCols, isColErr, MSG_COLS_BASE, type Msg } from './messenger-part-1'
 import { useTyping } from '@/lib/flux/typing'
 import { getOfflineState, getServerOfflineState, subscribeOffline } from '@/lib/flux/offline'
 import { isStickerBody, STORY_TOKEN, StoryRef, MentionText, MentionPicker } from './msg-extras'
@@ -17,12 +19,28 @@ import { dayKey, dayLabel, label, friendlyBody, MediaImage, MediaVideo, FileAtta
 
 /** Part 5 of 6: the open chat (messages, composer, header). */
 export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
-  const { selected, setSelectedId, setProfileFor, openModal, convName, convAvatar, startCall, tr, messagesAreaRef, handleScroll, setShowEmoji, setShowAttach, messages, user, reactions, lp, setActionFor, swipe, setReplyTo, people, avatars, setStickerFor, setLightbox, me, timeLabel, isRead, setReactionsFor, bottom, mentionIds, jumpMention, showDown, scrollDown, newBelow, replyTo, editing, setEditing, setInput, mentionQ, setMentionQ, taRef, showEmoji, sendSticker, showAttach, pickAttach, recSec, levels, stopRecording, isChannelReadOnly, fileRef, sendFile, input, sendText, startRecording, setShowAi } = m
+  const { selected, setSelectedId, setProfileFor, openModal, convName, convAvatar, startCall, tr, messagesAreaRef, handleScroll, setShowEmoji, setShowAttach, messages, user, reactions, lp, setActionFor, swipe, setReplyTo, people, avatars, setStickerFor, setLightbox, me, timeLabel, isRead, setReactionsFor, bottom, mentionIds, jumpMention, showDown, scrollDown, newBelow, replyTo, editing, setEditing, setInput, mentionQ, setMentionQ, taRef, showEmoji, sendSticker, showAttach, pickAttach, recSec, levels, stopRecording, isChannelReadOnly, fileRef, sendFile, input, sendText, startRecording, setShowAi, setMessages } = m
   const offlineSt = useSyncExternalStore(subscribeOffline, getOfflineState, getServerOfflineState)
   const typing = useTyping(selected?.id, user?.id)
   useEffect(() => { typing.send(input.trim() ? 'typing' : 'stop') }, [input]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { typing.send(recSec >= 0 ? 'recording' : (input.trim() ? 'typing' : 'stop')) }, [recSec >= 0]) // eslint-disable-line react-hooks/exhaustive-deps
   const pinnedIds = usePinnedMessages(user?.id, selected?.id)
+  const [olderDone, setOlderDone] = useState(false)
+  const [olderBusy, setOlderBusy] = useState(false)
+  useEffect(() => { setOlderDone(false) }, [selected?.id])
+  /** Pagination: the chat opens with the newest 200 messages; this loads 100 older ones at a time. */
+  async function loadOlder() {
+    const first = messages.find(x => !x.id.startsWith('temp-')); if (!first || !selected || olderBusy) return
+    setOlderBusy(true)
+    try {
+      const q = (cols: string) => supabase.from('messages').select(cols).eq('conversation_id', selected.id).lt('created_at', first.created_at).order('created_at', { ascending: false }).limit(100)
+      let r = await q(msgCols.value)
+      if (r.error && isColErr(r.error) && msgCols.value !== MSG_COLS_BASE) r = await q(MSG_COLS_BASE)
+      const older = ((r.data ?? []) as unknown as Msg[]).reverse()
+      if (older.length < 100) setOlderDone(true)
+      if (older.length) setMessages(ms => [...older.filter(o => !ms.some(x => x.id === o.id)), ...ms])
+    } finally { setOlderBusy(false) }
+  }
   const [findOpen, setFindOpen] = useState(false)
   const [findQ, setFindQ] = useState('')
   const [findAt, setFindAt] = useState(0)
@@ -78,6 +96,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
 
         <div className="messages-area" style={{ isolation: 'isolate' }} ref={messagesAreaRef} onScroll={handleScroll} onClick={() => { setShowEmoji(false); setShowAttach(false) }}>
           <ChatWallpaper />
+          {messages.length >= 200 && !olderDone && <button type="button" disabled={olderBusy} onClick={() => void loadOlder()} style={{ alignSelf: 'center', margin: '8px 0', padding: '8px 16px', borderRadius: 14, border: 0, background: 'var(--glass, rgba(127,127,127,.2))', color: 'inherit', cursor: 'pointer', flexShrink: 0 }}>{olderBusy ? 'جاري التحميل…' : 'تحميل رسائل أقدم'}</button>}
           {messages.map((m, mi) => {
             const isMe = m.sender_id === user.id
             const rList = reactions[m.id] ?? []
