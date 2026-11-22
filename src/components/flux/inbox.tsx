@@ -120,7 +120,7 @@ export function InboxList({ uid, rows, show }: { uid: string; rows: ListRow[]; s
 function BcMedia({ path, kind, name }: { path: string; kind: string; name: string }) {
   const url = useSignedUrl('announcements', path)
   if (!url) return <small style={{ display: 'block', opacity: .6 }}>جاري التحميل…</small>
-  if (kind === 'image') return <img src={url} alt={name} style={{ maxWidth: '100%', borderRadius: 10, display: 'block', marginBottom: 6 }} />
+  if (kind === 'image') return <img loading="lazy" decoding="async" src={url} alt={name} style={{ maxWidth: '100%', borderRadius: 10, display: 'block', marginBottom: 6 }} />
   if (kind === 'video') return <video src={url} controls playsInline style={{ maxWidth: '100%', borderRadius: 10, display: 'block', marginBottom: 6 }} />
   return <a href={url} target="_blank" rel="noopener noreferrer" style={{ display: 'block', marginBottom: 6, color: 'inherit', textDecoration: 'underline' }}>📎 {name}</a>
 }
@@ -214,4 +214,18 @@ export function SupportSheet({ uid, onClose }: { uid: string; onClose: () => voi
       <button type="button" className="fx-primary wide" disabled={busy || !text.trim()} onClick={() => void send()}>إرسال</button>
     </div>
   </Sheet>
+}
+
+/** Placeholder rows shown while the chat list loads for the first time (instead of a blank screen). */
+export function ChatListSkeleton() {
+  return <div aria-hidden style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '6px 12px' }}>
+    <style>{`@keyframes fxShimmer{0%{opacity:.35}50%{opacity:.7}100%{opacity:.35}}`}</style>
+    {[0, 1, 2, 3, 4, 5].map(i => <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 6px', animation: `fxShimmer 1.4s ease-in-out ${i * 0.08}s infinite` }}>
+      <span style={{ width: 48, height: 48, borderRadius: '50%', background: 'rgba(127,127,127,.28)', flexShrink: 0 }} />
+      <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <i style={{ height: 12, width: `${45 + (i * 9) % 35}%`, borderRadius: 6, background: 'rgba(127,127,127,.28)', display: 'block' }} />
+        <i style={{ height: 10, width: `${60 + (i * 13) % 30}%`, borderRadius: 6, background: 'rgba(127,127,127,.2)', display: 'block' }} />
+      </span>
+    </div>)}
+  </div>
 }
