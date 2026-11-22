@@ -1,6 +1,8 @@
 import { IconButton, Avatar, Logo } from './primitives'
-import { ChevronLeft, Phone, Video, MoreVertical, X, CheckCheck, Clock, ArrowDown, Radio, Smile, Plus, Send, Mic, Sparkles } from 'lucide-react'
-import { Fragment, useEffect, useSyncExternalStore } from 'react'
+import { ChevronLeft, ChevronUp, ChevronDown, Search, Pin as PinIcon, Phone, Video, MoreVertical, X, CheckCheck, Clock, ArrowDown, Radio, Smile, Plus, Send, Mic, Sparkles } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { usePinnedMessages } from '@/lib/flux/pins'
+import { ChatWallpaper } from './chat-wallpaper'
 import { useTyping } from '@/lib/flux/typing'
 import { getOfflineState, getServerOfflineState, subscribeOffline } from '@/lib/flux/offline'
 import { isStickerBody, STORY_TOKEN, StoryRef, MentionText, MentionPicker } from './msg-extras'
@@ -20,6 +22,21 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
   const typing = useTyping(selected?.id, user?.id)
   useEffect(() => { typing.send(input.trim() ? 'typing' : 'stop') }, [input]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { typing.send(recSec >= 0 ? 'recording' : (input.trim() ? 'typing' : 'stop')) }, [recSec >= 0]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pinnedIds = usePinnedMessages(user?.id, selected?.id)
+  const [findOpen, setFindOpen] = useState(false)
+  const [findQ, setFindQ] = useState('')
+  const [findAt, setFindAt] = useState(0)
+  const hits = useMemo(() => { const q = findQ.trim().toLowerCase(); return q.length < 1 ? [] : messages.filter(x => !x.deleted_at && x.kind === 'text' && x.body.toLowerCase().includes(q)).map(x => x.id) }, [findQ, messages])
+  const jumpTo = (id: string | undefined) => {
+    if (!id) return
+    const el = document.getElementById(`msg-${id}`); if (!el) return
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    el.style.transition = 'box-shadow .25s'; el.style.boxShadow = '0 0 0 3px var(--primary, #6d5dfc)'
+    window.setTimeout(() => { el.style.boxShadow = '' }, 1400)
+  }
+  useEffect(() => { setFindOpen(false); setFindQ(''); setFindAt(0) }, [selected?.id])
+  useEffect(() => { if (hits.length) { setFindAt(hits.length - 1); jumpTo(hits[hits.length - 1]) } }, [hits.length, findQ]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pinnedMsgs = pinnedIds.map(id => messages.find(x => x.id === id)).filter((x): x is NonNullable<typeof x> => !!x && !x.deleted_at)
   const typingIds = Object.keys(typing.others)
   const typingState = typingIds.some(id => typing.others[id] === 'recording') ? 'recording' : typingIds.length ? 'typing' : ''
   const typingWho = typingIds.length === 1 && selected?.kind !== 'direct' ? ((people[typingIds[0]!]?.display_name || people[typingIds[0]!]?.username || '') + ' ') : ''
@@ -41,12 +58,26 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
               <IconButton label="مكالمة صوتية" onClick={() => startCall(selected.peer?.id, 'audio')}><Phone /></IconButton>
               <IconButton label="مكالمة فيديو" onClick={() => startCall(selected.peer?.id, 'video')}><Video /></IconButton>
             </>}
+            <IconButton label="بحث في المحادثة" onClick={() => setFindOpen(o => !o)}><Search /></IconButton>
             <IconButton label="خيارات" onClick={() => openModal('chatinfo')}><MoreVertical /></IconButton>
             <IconButton label={tr('back')} className="desktop-close" onClick={() => setSelectedId(null)}><X /></IconButton>
           </div>
         </header>
+        {findOpen && <div dir="rtl" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'var(--glass, rgba(127,127,127,.14))' }}>
+          <Search size={16} style={{ opacity: .6 }} />
+          <input autoFocus value={findQ} onChange={e => setFindQ(e.target.value)} placeholder="ابحث في المحادثة…" style={{ flex: 1, background: 'transparent', border: 0, outline: 'none', color: 'inherit', fontSize: 15 }} />
+          <small style={{ opacity: .7, minWidth: 54, textAlign: 'center' }}>{findQ.trim() ? (hits.length ? `${findAt + 1} / ${hits.length}` : 'مفيش نتائج') : ''}</small>
+          <button type="button" aria-label="الأقدم" disabled={!hits.length} onClick={() => { const n = (findAt - 1 + hits.length) % hits.length; setFindAt(n); jumpTo(hits[n]) }} style={{ background: 'none', border: 0, color: 'inherit' }}><ChevronUp size={18} /></button>
+          <button type="button" aria-label="الأحدث" disabled={!hits.length} onClick={() => { const n = (findAt + 1) % hits.length; setFindAt(n); jumpTo(hits[n]) }} style={{ background: 'none', border: 0, color: 'inherit' }}><ChevronDown size={18} /></button>
+          <button type="button" aria-label="إغلاق البحث" onClick={() => { setFindOpen(false); setFindQ('') }} style={{ background: 'none', border: 0, color: 'inherit' }}><X size={18} /></button>
+        </div>}
+        {pinnedMsgs.length > 0 && <button type="button" dir="rtl" onClick={() => jumpTo(pinnedMsgs[pinnedMsgs.length - 1]!.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '8px 14px', border: 0, borderBottom: '1px solid rgba(127,127,127,.2)', background: 'var(--glass, rgba(127,127,127,.12))', color: 'inherit', textAlign: 'start', cursor: 'pointer' }}>
+          <PinIcon size={16} style={{ color: 'var(--primary, #6d5dfc)', flexShrink: 0 }} />
+          <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 12.5, color: 'var(--primary, #6d5dfc)' }}>رسالة مثبتة{pinnedMsgs.length > 1 ? ` (${pinnedMsgs.length})` : ''}</b><span style={{ display: 'block', fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: .85 }}>{friendlyBody(pinnedMsgs[pinnedMsgs.length - 1]!.body)}</span></span>
+        </button>}
 
-        <div className="messages-area" ref={messagesAreaRef} onScroll={handleScroll} onClick={() => { setShowEmoji(false); setShowAttach(false) }}>
+        <div className="messages-area" style={{ isolation: 'isolate' }} ref={messagesAreaRef} onScroll={handleScroll} onClick={() => { setShowEmoji(false); setShowAttach(false) }}>
+          <ChatWallpaper />
           {messages.map((m, mi) => {
             const isMe = m.sender_id === user.id
             const rList = reactions[m.id] ?? []
