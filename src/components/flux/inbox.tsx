@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Sheet } from './overlays'
+import { Logo } from './primitives'
 import { useSignedUrl } from '@/lib/flux/media'
 
 // support_* tables and broadcasts.audience are not in the generated types
@@ -100,7 +101,7 @@ export function InboxList({ uid, rows, show }: { uid: string; rows: ListRow[]; s
   if (show && threadId) extra.push({ key: 'inbox-support', at: lastSup?.created_at ?? '', node: <Button key="inbox-support" variant="ghost" className="contact-row no-select" onClick={() => { if (lastSup) putSeen(uid, 'sup', lastSup.created_at); setOpen('support') }}>
     <span className="setting-icon avatar-1"><Headset /></span>
     <div className="contact-copy">
-      <span className="contact-name">الدعم</span>
+      <span className="contact-name">FLUX Team <BadgeCheck size={14} style={{ color: '#2ea0ff' }} /></span>
       <span className="contact-excerpt">{lastSup ? lastSup.body : 'كلّم فريق الدعم'}</span>
     </div>
     <div className="contact-meta">{lastSup && <time>{dayLabel(lastSup.created_at)}</time>}{unreadSup > 0 && <b>{unreadSup}</b>}</div>
@@ -190,15 +191,21 @@ export function SupportSheet({ uid, onClose }: { uid: string; onClose: () => voi
     } finally { setBusy(false) }
   }
 
-  return <Sheet title="الدعم" onClose={onClose}>
+  const waitingReply = msgs.length > 0 && !msgs.some(m => m.from_admin)
+  return <Sheet title="FLUX Team" onClose={onClose}>
     <div dir="rtl">
-      {msgs.length === 0 && <p className="fx-vault-text">ابعت رسالتك وفريق الدعم هيرد عليك هنا.</p>}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+        <span style={{ display: 'grid', placeItems: 'center', width: 44, height: 44, borderRadius: 14, background: 'var(--primary, #6d5dfc)', color: '#fff' }}><Logo /></span>
+        <span style={{ display: 'flex', flexDirection: 'column' }}><b>FLUX Team <BadgeCheck size={16} style={{ color: '#2ea0ff', verticalAlign: 'middle' }} /></b><small style={{ opacity: .65 }}>الدعم الرسمي</small></span>
+      </div>
+      {msgs.length === 0 && <p className="fx-vault-text">ابعت رسالتك وفريق FLUX هيرد عليك هنا.</p>}
       <div style={listStyle}>
         {msgs.map(m => <div key={m.id} style={bubbleStyle(!m.from_admin)}>
-          {m.from_admin && <b style={{ display: 'block', fontSize: 12, opacity: .7 }}>فريق الدعم</b>}
+          {m.from_admin && <b style={{ display: 'block', fontSize: 12, opacity: .7 }}>FLUX Team ✔</b>}
           {m.body}
           <div style={{ fontSize: 11, opacity: .6, marginTop: 4 }}>{timeLabel(m.created_at)}</div>
         </div>)}
+        {waitingReply && <div style={bubbleStyle(false)}><b style={{ display: 'block', fontSize: 12, opacity: .7 }}>FLUX Team ✔</b>تم استلام رسالتك. سيتم مراجعة طلبك والرد عليك في أقرب وقت.</div>}
         <div ref={end} />
       </div>
       <div className="fx-pw">
