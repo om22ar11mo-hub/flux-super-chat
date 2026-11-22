@@ -12,6 +12,8 @@ import { ReportSheet } from './report-sheet'
 import { ProfileMenu } from './profile-menu'
 import { X } from 'lucide-react'
 import { CallOverlay } from './call'
+import { AppLock } from './app-lock'
+import { togglePinnedMessage, usePinnedMessages, MAX_PINNED_MESSAGES } from '@/lib/flux/pins'
 import { AccountGuard } from './account-guard'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -41,10 +43,12 @@ export function Messenger() {
 
 function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
   const { showAi, me, selected, convName, messages, user, people, setShowAi, tr, tab, convs, prefs, vault, setTab, setSelectedId, stickerFor, setStickerFor, setStickerEdit, stickerEdit, actionFor, reactions, adminConvs, setInfoFor, setActionFor, setReportFor, react, setReplyTo, copyMsg, startEdit, deleteForMe, deleteForAll, rowMenu, setRowMenu, openConv, togglePref, toggleFavorite, selectedId, setPendingHide, setVaultOpen, deleteChatForMe, modal, incoming, avatars, respondFriendship, loadData, setModal, friends, startDirectWith, openModal, busy, setFormValue, setFormExtra, setPicked, setBusy, convPaths, addMembers, removeMember, viewer, replyToStory, setViewer, setViewedIds, composer, setComposer, vaultOpen, pendingHide, convAvatar, infoFor, reactionsFor, setReactionsFor, reportFor, profileFor, setProfileFor, setLightbox, startCall, lightbox, statusFileRef, callState, signOut, isGoogleUserWithoutUsername, setSkipName, newUsername, setNewUsername, saveUsername, usernameErr, usernameBusy, dir } = m
+  const pinnedIds = usePinnedMessages(user?.id, selected?.id)
   if (!user) return <main className="messenger-page loading-page" dir="rtl"><Logo large /></main>
 
   return (
   <main className="messenger-page" dir={dir}>
+    <AppLock />
     <MessengerSidebar m={m} />
     <MessengerChat m={m} />
 {showAi && <AiPanel name={label(me ?? undefined)} context={selected ? `محادثة: ${convName(selected)}\n` + messages.slice(-20).filter(m => m.kind === 'text').map(m => `${m.sender_id === user.id ? 'أنا' : label(people[m.sender_id])}: ${m.body}`).join('\n') : 'محادثات FLUX'} onClose={() => setShowAi(false)} />}
@@ -54,11 +58,11 @@ function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
     {stickerFor?.attachment_path && <StickerActionSheet path={stickerFor.attachment_path} body={stickerFor.body} mine={stickerFor.sender_id === user.id} userId={user.id} onClose={() => setStickerFor(null)} onEdit={(file, author) => { setStickerFor(null); setStickerEdit({ file, author }) }} />}
     {stickerEdit && <StickerMaker userId={user.id} initialFile={stickerEdit.file} initialAuthor={stickerEdit.author} onClose={() => setStickerEdit(null)} onSaved={() => setStickerEdit(null)} />}
     {actionFor && <MessageMenu msg={actionFor} isMe={actionFor.sender_id === user.id} mineEmoji={reactions[actionFor.id]?.find(r => r.user_id === user.id)?.emoji} emojis={EMOJIS} canEdit={actionFor.sender_id === user.id && !actionFor.id.startsWith('temp-')}
-      canModerate={!!selected && selected.kind !== 'direct' && (selected.ownerId === user.id || adminConvs.has(selected.id))} onInfo={() => { setInfoFor(actionFor); setActionFor(null) }} onReport={() => { setReportFor({ type: 'message', id: actionFor.id, label: actionFor.body }); setActionFor(null) }} onClose={() => setActionFor(null)} onReact={e => void react(actionFor, e)} onReply={() => { setReplyTo(actionFor); setActionFor(null) }} onCopy={() => void copyMsg(actionFor)} onEdit={() => startEdit(actionFor)} onDeleteMe={() => void deleteForMe(actionFor)} onDeleteAll={() => void deleteForAll(actionFor)} />}
+      canModerate={!!selected && selected.kind !== 'direct' && (selected.ownerId === user.id || adminConvs.has(selected.id))} onInfo={() => { setInfoFor(actionFor); setActionFor(null) }} pinned={pinnedIds.includes(actionFor.id)} onPin={() => { if (!selected) return; const r = togglePinnedMessage(user.id, selected.id, actionFor.id); setActionFor(null); if (r === 'full') toast.error(`ما ينفعش تثبّت أكتر من ${MAX_PINNED_MESSAGES} رسائل في المحادثة. شيل تثبيت واحدة الأول`); else toast.success(r === 'pinned' ? 'اتثبتت الرسالة' : 'اتشال التثبيت') }} onReport={() => { setReportFor({ type: 'message', id: actionFor.id, label: actionFor.body }); setActionFor(null) }} onClose={() => setActionFor(null)} onReact={e => void react(actionFor, e)} onReply={() => { setReplyTo(actionFor); setActionFor(null) }} onCopy={() => void copyMsg(actionFor)} onEdit={() => startEdit(actionFor)} onDeleteMe={() => void deleteForMe(actionFor)} onDeleteAll={() => void deleteForAll(actionFor)} />}
 
     {rowMenu && <ChatRowMenu conv={rowMenu} name={convName(rowMenu)} selfId={user.id} people={people} pinned={prefs.pinned.includes(rowMenu.id)} muted={prefs.muted.includes(rowMenu.id)} archived={prefs.archived.includes(rowMenu.id)}
       onClose={() => setRowMenu(null)} onOpen={() => { const id = rowMenu.id; setRowMenu(null); void openConv(id) }}
-      onPin={() => { togglePref('pinned', rowMenu.id); setRowMenu(null) }} onMute={() => { togglePref('muted', rowMenu.id); setRowMenu(null) }} onArchive={() => { togglePref('archived', rowMenu.id); setRowMenu(null) }}
+      onPin={() => { if (!prefs.pinned.includes(rowMenu.id) && prefs.pinned.length >= 4) { toast.error('ما ينفعش تثبّت أكتر من 4 محادثات. شيل تثبيت واحدة الأول'); setRowMenu(null); return } togglePref('pinned', rowMenu.id); setRowMenu(null) }} onMute={() => { togglePref('muted', rowMenu.id); setRowMenu(null) }} onArchive={() => { togglePref('archived', rowMenu.id); setRowMenu(null) }}
       onFavorite={() => void toggleFavorite(rowMenu)} onHide={() => { const id = rowMenu.id; setRowMenu(null); if (vault.hasPassword) { void vault.hide(id); toast.success('اتخبّت. لفتحها اكتب الباسورد في خانة البحث', { duration: 8000 }); if (selectedId === id) setSelectedId(null) } else { setPendingHide(id); setVaultOpen(true) } }} onDelete={() => void deleteChatForMe(rowMenu)} />}
 
     {modal === 'addfriend' && <AddFriendModal incoming={incoming} people={people} avatars={avatars} onAccept={id => { const f = incoming.find(x => x.id === id); if (f) void respondFriendship(f, true) }} onReject={id => { const f = incoming.find(x => x.id === id); if (f) void respondFriendship(f, false) }} onChanged={() => void loadData()} onClose={() => setModal('')} />}
