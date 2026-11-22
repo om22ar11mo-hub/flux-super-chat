@@ -27,7 +27,7 @@ export function Logo({ large = false, mark = false }: { large?: boolean; mark?: 
 }
 
 export function Avatar({ name, color = 0, small = false, online = false, src }: { name: string; color?: number | undefined; small?: boolean; online?: boolean; src?: string | null | undefined }) {
-  return <span className={`flux-avatar avatar-${color % 5} ${small ? 'small' : ''}`}>{src ? <img src={src} alt={name} /> : name.slice(0, 1)}{online && <i />}</span>
+  return <span className={`flux-avatar avatar-${color % 5} ${small ? 'small' : ''}`}>{src ? <img loading="lazy" decoding="async" src={src} alt={name} /> : name.slice(0, 1)}{online && <i />}</span>
 }
 
 export function IconButton({ label, children, onClick, className = '' }: { label: string; children: ReactNode; onClick?: () => void; className?: string }) {
