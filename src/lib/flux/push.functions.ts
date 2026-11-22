@@ -102,6 +102,25 @@ export const notifyMessage = createServerFn({ method: 'POST' })
     return { sent }
   })
 
+/** Staff only: push a FLUX announcement (broadcast) or a support reply to the people's phones, even when the app is closed. */
+export const notifyStaff = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ kind: z.enum(['broadcast', 'support']), body: z.string().max(300), to: z.array(z.string().uuid()).max(600).optional() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const roles = await context.supabase.from('user_roles').select('role').eq('user_id', context.userId)
+    if (!(roles.data ?? []).length) return { sent: 0 }
+    const sb = await adminDb()
+    const cfg = await readVapid(sb)
+    if (!cfg) return { sent: 0 }
+    let q = sb.from('push_subscriptions').select('endpoint,p256dh,auth').limit(600)
+    if (data.to && data.to.length) q = q.in('user_id', data.to)
+    else if (data.kind === 'support') return { sent: 0 }
+    const sr = await q
+    const title = data.kind === 'broadcast' ? 'FLUX ✔' : 'فريق الدعم'
+    const sent = await pushTo(sb, cfg, (sr.data ?? []) as SubRow[], { title, body: data.body || 'رسالة جديدة', tag: `staff-${data.kind}`, url: '/', call: false }, { ttl: 86400, urgency: 'high' })
+    return { sent }
+  })
+
 /** Called by the caller's app when a call starts: wakes the other person's device. */
 export const notifyCall = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
