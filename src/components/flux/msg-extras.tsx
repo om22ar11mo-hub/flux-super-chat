@@ -119,7 +119,7 @@ export function StoryRef({ id }: { id: string }) {
   const url = useSignedUrl('statuses', st?.media_path ?? null)
   const box = { width: 64, height: 86, borderRadius: 10, overflow: 'hidden', flexShrink: 0, background: '#333', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, color: '#fff', textAlign: 'center' as const, padding: 4 }
   return <div dir="rtl" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: 6, marginBottom: 6, borderRadius: 10, background: 'rgba(127,127,127,.18)' }}>
-    {st?.media_kind === 'image' && url ? <img src={url} alt="" style={{ ...box, objectFit: 'cover' }} />
+    {st?.media_kind === 'image' && url ? <img loading="lazy" decoding="async" src={url} alt="" style={{ ...box, objectFit: 'cover' }} />
       : st?.media_kind === 'video' && url ? <video src={url} preload="metadata" muted style={{ ...box, objectFit: 'cover' }} />
       : <div style={box}>{st ? (st.body || 'حالة') : <Eye size={18} />}</div>}
     <small style={{ opacity: .8 }}>{st ? 'رد على حالة' : 'حالة انتهت'}</small>
