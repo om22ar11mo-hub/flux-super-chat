@@ -56,7 +56,6 @@ export function AdminPanel(){
   
   if(state==='loading')return <div className="admin-denied" dir="rtl"><Shield/><p>جارٍ التحقق…</p></div>
   if(state==='denied')return <div className="admin-denied" dir="rtl"><h1>404</h1><h2>الصفحة غير موجودة</h2><Button asChild><Link to="/">العودة إلى FLUX</Link></Button></div>
-  if(state==='mfa')return <div className="admin-auth" dir="rtl"><Shield className="confirmation-icon"/><h1>دخول الإدارة</h1><p className="subtle">أدخل رمز تطبيق المصادقة لحماية الوصول إلى الإدارة.</p>{qr&&<img src={qr} alt="رمز إعداد تطبيق المصادقة"/>}<label className="field">رمز التحقق (2FA)<input dir="ltr" value={code} inputMode="numeric" maxLength={6} onChange={e=>setCode(e.target.value.replace(/\D/g,''))}/></label><Button disabled={code.length!==6} onClick={()=>void verify()}>تسجيل الدخول</Button></div>
   if(!data)return null
   const PROV_AR:Record<string,string>={email:'إيميل وباسورد',google:'جوجل',apple:'آبل',phone:'هاتف'}
   const keyUsers:Record<string,Set<string>>={};data.devices.forEach(d=>{(keyUsers[d.device_key]??=new Set()).add(d.user_id)})
@@ -89,7 +88,7 @@ export function AdminPanel(){
       <div style={{display:'flex',alignItems:'center',gap:8}}><Smartphone/><b>{data.devices.find(d=>d.device_key===k)?.label||'جهاز'}</b><small dir="ltr" style={{opacity:.6}}>{k.slice(0,8)}…</small></div>
       {[...set].map(id=><div key={id} style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}><span style={{flex:1}}><b>{who(id)}</b> <span className={`status-badge ${statusOf(id)}`}>{STATUS_AR[statusOf(id)]??'نشط'}</span></span>
         {statusOf(id)==='banned'?<Button variant="outline" size="sm" onClick={()=>void action('unban',id)}>فك الحظر</Button>:<Button variant="destructive" size="sm" disabled={!canAdmin(data.role,'users')||id===data.team.find(t=>t.role==='general_manager')?.user_id} onClick={()=>void action('ban',id)}>حظر</Button>}</div>)}
-    </div>)}
+      </div>)}
     <h2>دخول من جهاز جديد (آخر {data.securityEvents.length})</h2>
     {!data.securityEvents.length&&<p className="subtle">مفيش تنبيهات حالياً.</p>}
     {data.securityEvents.map((e,i)=><div className="admin-content-row" key={e.user_id+e.created_at+i} style={{gap:8,flexWrap:'wrap'}}><span style={{flex:1}}><b>{who(e.user_id)}</b> دخل من جهاز جديد: {e.label||'جهاز'}<br/><small className="subtle">{new Date(e.created_at).toLocaleString('ar')}</small></span>{canAdmin(data.role,'users')&&<Button variant="outline" size="sm" onClick={()=>void forceLogout(e.user_id,who(e.user_id))}>إخراج من كل الأجهزة</Button>}</div>)}
