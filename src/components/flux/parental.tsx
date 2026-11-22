@@ -10,7 +10,7 @@ import { Sheet } from './overlays'
 const db = supabase as any
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'حصل خطأ، جرّب تاني')
 
-type Link = { id: string; parent_id: string; child_id: string; status: string; created_at: string; expires_at: string }
+type Link = { id: string; parent_id: string; child_id: string; status: string; created_at: string; expires_at: string; end_requested_by?: string | null; end_requested_at?: string | null }
 type Person = { id: string; username: string; display_name: string | null }
 const nameOf = (p?: Person) => (p ? `${p.display_name || p.username} (@${p.username})` : 'مستخدم')
 
@@ -24,7 +24,7 @@ export function ParentalPanel({ uid }: { uid: string }) {
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
-    const r = await db.from('parental_links').select('id,parent_id,child_id,status,created_at,expires_at').or(`parent_id.eq.${uid},child_id.eq.${uid}`).in('status', ['pending', 'active']).order('created_at', { ascending: false }).limit(50)
+    const r = await db.from('parental_links').select('id,parent_id,child_id,status,created_at,expires_at,end_requested_by,end_requested_at').or(`parent_id.eq.${uid},child_id.eq.${uid}`).in('status', ['pending', 'active']).order('created_at', { ascending: false }).limit(50)
     const rows = ((r.data ?? []) as Link[]).filter(l => l.status === 'active' || new Date(l.expires_at).getTime() > Date.now())
     setLinks(rows)
     const ids = [...new Set(rows.flatMap(l => [l.parent_id, l.child_id]).filter(i => i !== uid))]
@@ -50,9 +50,30 @@ export function ParentalPanel({ uid }: { uid: string }) {
     setBusy(true)
     try { await parentConfirm({ data: { code } }); toast.success('تم تفعيل الرقابة الأبوية على حسابك'); setCode(''); void load() } catch (e) { toast.error(msg(e)) } finally { setBusy(false) }
   }
-  async function end(id: string, ask: string) {
+  async function end(id: string, ask: string, action?: 'request' | 'approve' | 'decline' | 'cancel') {
     if (ask && !window.confirm(ask)) return
-    try { await parentEnd({ data: { id } }); void load() } catch (e) { toast.error(msg(e)) }
+    try {
+      const r = await parentEnd({ data: { id, ...(action ? { action } : {}) } })
+      if (r.state === 'requested') toast.success('اتبعت طلب الإنهاء. لازم الطرف التاني يوافق من جهازه')
+      void load()
+    } catch (e) { toast.error(msg(e)) }
+  }
+  const endFresh = (l: Link) => !!l.end_requested_by && !!l.end_requested_at && Date.now() - new Date(l.end_requested_at).getTime() < 24 * 3600_000
+  /** Active link row: ending needs a yes from the other phone. */
+  const linkRow = (l: Link, otherId: string) => {
+    const byMe = endFresh(l) && l.end_requested_by === uid
+    const byOther = endFresh(l) && !!l.end_requested_by && l.end_requested_by !== uid
+    return <div key={l.id} className="acct-line" style={{ flexWrap: 'wrap', gap: 8 }}>
+      <span style={{ flex: 1 }}>{nameOf(people[otherId])}</span>
+      {byOther ? <>
+        <small style={{ flexBasis: '100%', color: '#f59e0b' }}>⚠️ {nameOf(people[otherId])} طلب إنهاء الرقابة الأبوية</small>
+        <button type="button" className="fx-primary" onClick={() => void end(l.id, 'توافق على إنهاء الرقابة الأبوية؟', 'approve')}>موافقة</button>
+        <button type="button" className="fx-chip" onClick={() => void end(l.id, '', 'decline')}>رفض</button>
+      </> : byMe ? <>
+        <small style={{ flexBasis: '100%', opacity: .75 }}>⏳ في انتظار موافقة الطرف التاني من جهازه</small>
+        <button type="button" className="fx-chip" onClick={() => void end(l.id, '', 'cancel')}>إلغاء الطلب</button>
+      </> : <button type="button" aria-label="إنهاء الرقابة" onClick={() => void end(l.id, 'هتبعت طلب إنهاء الرقابة الأبوية، ولازم الطرف التاني يوافق من جهازه. متأكد؟', 'request')}><Trash2 size={15} /></button>}
+    </div>
   }
 
   const incoming = links.filter(l => l.child_id === uid && l.status === 'pending')
@@ -82,11 +103,9 @@ export function ParentalPanel({ uid }: { uid: string }) {
     </div>)}
 
     {children.length > 0 && <><h4 style={{ margin: '8px 0 0' }}>حسابات تحت إشرافك</h4>
-      {children.map(l => <div key={l.id} className="acct-line"><span>{nameOf(people[l.child_id])}</span>
-        <button type="button" aria-label="إنهاء الرقابة" onClick={() => void end(l.id, 'تنهي الرقابة الأبوية على الحساب ده؟')}><Trash2 size={15} /></button></div>)}</>}
+      {children.map(l => linkRow(l, l.child_id))}</>}
     {parents.length > 0 && <><h4 style={{ margin: '8px 0 0' }}>حسابك تحت إشراف</h4>
-      {parents.map(l => <div key={l.id} className="acct-line"><span>{nameOf(people[l.parent_id])}</span>
-        <button type="button" aria-label="إنهاء الرقابة" onClick={() => void end(l.id, 'تنهي الرقابة الأبوية على حسابك؟')}><Trash2 size={15} /></button></div>)}</>}
+      {parents.map(l => linkRow(l, l.parent_id))}</>}
   </div>
 }
 
