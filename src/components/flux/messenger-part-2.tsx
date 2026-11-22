@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useMemo } from 'react'
 import { supabase } from '@/integrations/supabase/client'
+import { toast } from 'sonner'
+import { applyTextScale, getAppearance } from '@/lib/flux/appearance'
 import { signedUrl } from '@/lib/flux/media'
 import { isMentionOf } from './msg-extras'
 import { startAccountSync } from '@/lib/flux/accounts'
-import { registerDevice } from '@/lib/flux/device'
+import { registerDevice, getDeviceKey } from '@/lib/flux/device'
 import { pendingMsgs } from '@/lib/flux/pending'
 import { Person, sbx, Conv, label, friendlyBody, Friendship, Status, Community, msgCols, isColErr, MSG_COLS_BASE, Msg, Reaction, markReadSrv } from './messenger-part-1'
 import type { Part1 } from './messenger-part-1'
@@ -19,6 +21,7 @@ export function useMessengerPart2(prev: Part1) {
     const uid = user.id
     const saved = savedRef.current ? { data: savedRef.current } : await supabase.rpc('start_flux_conversation', { peer: uid })
     if (saved.data) savedRef.current = saved.data as string
+    try { await (supabase as unknown as { rpc: (f: string) => PromiseLike<unknown> }).rpc('flux_expire_suspensions') } catch { /* v6 SQL not installed yet */ }
     const [mine, convRows, fr, comm, cm, st, cl, sv] = await Promise.all([
       supabase.from('conversation_members').select('conversation_id,favorite,last_read_at').eq('user_id', uid),
       supabase.from('conversations').select('id,title,kind,created_by'),
@@ -120,7 +123,18 @@ export function useMessengerPart2(prev: Part1) {
  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => startAccountSync(), [])
+  useEffect(() => { applyTextScale(getAppearance().fontScale) }, [])
   useEffect(() => { if (user?.id) void registerDevice() }, [user?.id])
+  // warn the other devices of this account when a new device signs in
+  useEffect(() => {
+    if (!user?.id) return
+    const ch = supabase.channel(`secev:${user.id}`).on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'security_events', filter: `user_id=eq.${user.id}` }, (p: { new: unknown }) => {
+      const e = p.new as { kind?: string; label?: string; device_key?: string }
+      if (e.kind !== 'new_device' || e.device_key === getDeviceKey()) return
+      toast.warning(`تم تسجيل دخول لحسابك من جهاز جديد: ${e.label || 'جهاز'}. لو مش أنت، افتح الإعدادات > الخصوصية واخرج من باقي الأجهزة وغيّر الباسورد.`, { duration: 15000 })
+    }).subscribe()
+    return () => { void supabase.removeChannel(ch) }
+  }, [user?.id])
 
 
   // the message box grows with the text (like WhatsApp), up to a limit
