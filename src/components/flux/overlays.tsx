@@ -119,8 +119,8 @@ export function PersonRow({ p, avatar, selected, onClick, extra }: { p: OPerson 
 /* ------------------------------------------------------------------ */
 /* Message menu                                                        */
 /* ------------------------------------------------------------------ */
-export function MessageMenu({ msg, isMe, canModerate, onReport, onInfo, mineEmoji, emojis, canEdit, onClose, onReact, onReply, onCopy, onEdit, onDeleteMe, onDeleteAll }: {
-  msg: { body: string; kind: string; deleted_at?: string | null }; isMe: boolean; canModerate?: boolean; onReport?: () => void; onInfo?: () => void; mineEmoji?: string | undefined; emojis: string[]; canEdit: boolean
+export function MessageMenu({ msg, isMe, canModerate, onReport, onInfo, onPin, pinned, mineEmoji, emojis, canEdit, onClose, onReact, onReply, onCopy, onEdit, onDeleteMe, onDeleteAll }: {
+  msg: { body: string; kind: string; deleted_at?: string | null }; isMe: boolean; canModerate?: boolean; onReport?: () => void; onInfo?: () => void; onPin?: () => void; pinned?: boolean; mineEmoji?: string | undefined; emojis: string[]; canEdit: boolean
   onClose: () => void; onReact: (e: string) => void; onReply: () => void; onCopy: () => void; onEdit: () => void; onDeleteMe: () => void; onDeleteAll: () => void
 }) {
   const { tr } = useI18n()
@@ -132,6 +132,7 @@ export function MessageMenu({ msg, isMe, canModerate, onReport, onInfo, mineEmoj
       <div className="fx-actions">
         {!deleted && <button type="button" className="fx-action" onClick={onReply}>{tr('reply')}<Reply size={17} /></button>}
         {!deleted && msg.kind === 'text' && <button type="button" className="fx-action" onClick={onCopy}>{tr('copy')}<Copy size={17} /></button>}
+        {onPin && !deleted && <button type="button" className="fx-action" onClick={onPin}>{pinned ? 'إلغاء التثبيت' : 'تثبيت'}<Pin size={17} /></button>}
         {canEdit && !deleted && msg.kind === 'text' && <button type="button" className="fx-action" onClick={onEdit}>{tr('edit')}<Pencil size={17} /></button>}
         <button type="button" className="fx-action danger" onClick={onDeleteMe}>حذف لدي<Trash2 size={17} /></button>
         {isMe && !deleted && onInfo && <button type="button" className="fx-action" onClick={onInfo}>التفاصيل<Info size={17} /></button>}
