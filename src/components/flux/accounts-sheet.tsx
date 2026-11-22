@@ -4,6 +4,7 @@ import { Check, Plus, Trash2, UserRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { Sheet } from './overlays'
+import { useIsChild } from '@/lib/flux/parental-state'
 import { MAX_ACCOUNTS, readAccounts, removeAccount, rememberCurrent, switchTo, type SavedAccount } from '@/lib/flux/accounts'
 
 /** Accounts on this device (up to 3). "Add account" opens its own page (/add-account) for login or sign-up. */
@@ -12,6 +13,7 @@ export function AccountsList() {
   const [list, setList] = useState<SavedAccount[]>(readAccounts())
   const [me, setMe] = useState('')
   const [busy, setBusy] = useState(false)
+  const isChild = useIsChild()
 
   useEffect(() => {
     void rememberCurrent().then(() => setList(readAccounts()))
@@ -34,7 +36,9 @@ export function AccountsList() {
         <button type="button" className="fx-chip" aria-label="إزالة" disabled={busy} onClick={() => { if (window.confirm('تشيل الحساب ده من الجهاز؟ (مش هيتحذف من FLUX)')) { removeAccount(a.id); setList(readAccounts()) } }}><Trash2 size={14} /></button>
       </>}
     </div>)}
-    {list.length < MAX_ACCOUNTS
+    {isChild
+      ? <small>حسابك تحت رقابة أبوية، فمش متاح تضيف حسابات تانية على الجهاز ده.</small>
+      : list.length < MAX_ACCOUNTS
       ? <button type="button" className="acct-save" onClick={() => { void rememberCurrent().then(() => navigate({ to: '/add-account' })) }}><Plus size={15} style={{ verticalAlign: 'middle' }} /> إضافة حساب</button>
       : <small>وصلت للحد الأقصى ({MAX_ACCOUNTS} حسابات). شيل حساب عشان تضيف غيره.</small>}
   </div>
