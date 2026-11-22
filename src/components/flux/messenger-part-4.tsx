@@ -2,7 +2,8 @@ import { Logo, IconButton, Avatar, AppMenu } from './primitives'
 import { Sparkles, Sun, Moon, Settings, Search, UserPlus, Plus, ChevronLeft, Lock, Bookmark, Radio, UsersRound, Pin, Star, CheckCheck, MessageCircle, ShieldCheck, Type, Camera, Phone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PushManager } from './push'
-import { InboxList } from './inbox'
+import { InboxList, ChatListSkeleton } from './inbox'
+import { useFirstLoadDone } from '@/lib/flux/loaded'
 import { IncomingBanner } from './incoming-banner'
 import { friendlyBody } from './messenger-part-1'
 import type { Part1 } from './messenger-part-1'
@@ -13,6 +14,7 @@ import { tabs, label, Empty } from './messenger-part-1'
 /** Part 4 of 6: the side rail and the chat list column. */
 export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
   const { tr, setTab, setSelectedId, tab, setShowAi, dark, toggle, menuAction, me, avatars, user, selected, openModal, incoming, convs, search, setSearch, filter, setFilter, prefs, setPendingHide, setVaultOpen, vault, filtered, selectedId, openConv, lp, setRowMenu, convName, convAvatar, timeLabel, myStatuses, setViewer, setComposer, statusFileRef, sortedStatusUsers, statusGroups, viewedIds, people, otherStatusUsers, communities, joinCommunity, calls, startCall } = m
+  const firstDone = useFirstLoadDone()
   if (!user) return null
   return <>
     <IncomingBanner muted={prefs.muted}
@@ -73,6 +75,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
             <span className="fx-ico"><Lock size={18} /></span>
             <span><b>المحادثات المخفية</b><small>{vault.hasPassword ? `${vault.hidden.length} محادثة · محمية بباسورد` : 'اعمل باسورد لإخفاء محادثاتك'}</small></span>
           </button>
+          {!firstDone && !filtered.length && <ChatListSkeleton />}
           <InboxList uid={user.id} show={filter === 'all' && !search.trim()} rows={filtered.map((c, i) => ({ key: c.id, at: c.self ? '9999' : (c.lastAt || ''), node: <Button variant="ghost" key={c.id} className={`contact-row no-select ${selectedId === c.id ? 'selected' : ''}`} onClick={() => openConv(c.id)} {...lp(() => setRowMenu(c))}>
             {c.self ? <span className="flux-avatar avatar-0 saved-avatar"><Bookmark /></span> : <Avatar name={convName(c)} color={i} src={convAvatar(c)} />}
             <div className="contact-copy">
