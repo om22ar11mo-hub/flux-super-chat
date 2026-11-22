@@ -232,6 +232,11 @@ export const parentRequest = createServerFn({ method: 'POST' })
         if (dup.data) throw new Error('الحساب ده مربوط بيك بالفعل')
         await sb.from('parental_links').delete().eq('parent_id', me).eq('child_id', child).eq('status', 'pending')
         await sb.from('parental_links').insert({ id, parent_id: me, child_id: child, code_hash: await h.codeHash(id, code), expires_at: expiresAt })
+        // wake the child's phone: a parental-control request is waiting for a code
+        const pr = await sb.from('profiles').select('display_name,username').eq('id', me).maybeSingle()
+        const who = pr.data?.display_name || pr.data?.username || 'شخص'
+        const { pushToUser } = await import('./push-user.server')
+        void pushToUser(sb, child, { title: 'طلب رقابة أبوية', body: `${who} عايز يراقب حسابك. لو مش ولي أمرك، ارفض الطلب.`, tag: 'flux-parental' })
       }
     }
     return { id, code, expiresAt }
@@ -259,13 +264,40 @@ export const parentConfirm = createServerFn({ method: 'POST' })
 /** Either side can decline a pending request or end an active link. */
 export const parentEnd = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), action: z.enum(['request', 'approve', 'decline', 'cancel']).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = await adminDb()
-    const r = await sb.from('parental_links').select('parent_id,child_id,status').eq('id', data.id).maybeSingle()
-    const row = r.data as { parent_id: string; child_id: string; status: string } | null
-    if (!row || (row.parent_id !== context.userId && row.child_id !== context.userId)) throw new Error('غير موجود')
-    const next = row.status === 'pending' ? (row.child_id === context.userId ? 'declined' : 'revoked') : 'revoked'
-    await sb.from('parental_links').update({ status: next, code_hash: null }).eq('id', data.id).in('status', ['pending', 'active'])
-    return { ok: true }
+    const me = context.userId
+    const r = await sb.from('parental_links').select('parent_id,child_id,status,end_requested_by,end_requested_at').eq('id', data.id).maybeSingle()
+    const row = r.data as { parent_id: string; child_id: string; status: string; end_requested_by: string | null; end_requested_at: string | null } | null
+    if (!row || (row.parent_id !== me && row.child_id !== me)) throw new Error('غير موجود')
+    // a request that is waiting for the code can be refused/cancelled at once
+    if (row.status === 'pending') {
+      const next = row.child_id === me ? 'declined' : 'revoked'
+      await sb.from('parental_links').update({ status: next, code_hash: null }).eq('id', data.id).eq('status', 'pending')
+      return { ok: true, state: 'ended' as const }
+    }
+    if (row.status !== 'active') return { ok: true, state: 'ended' as const }
+    // an active link ends only when the OTHER phone approves (a request older than 24h is forgotten)
+    const other = row.parent_id === me ? row.child_id : row.parent_id
+    const fresh = !!row.end_requested_at && Date.now() - new Date(row.end_requested_at).getTime() < 24 * 3600_000
+    const requestedBy = fresh ? row.end_requested_by : null
+    const action = data.action ?? (requestedBy && requestedBy !== me ? 'approve' : 'request')
+    if (action === 'request') {
+      if (requestedBy === me) return { ok: true, state: 'waiting' as const }
+      await sb.from('parental_links').update({ end_requested_by: me, end_requested_at: iso(Date.now()) }).eq('id', data.id).eq('status', 'active')
+      const pr = await sb.from('profiles').select('display_name,username').eq('id', me).maybeSingle()
+      const who = pr.data?.display_name || pr.data?.username || 'الطرف التاني'
+      const { pushToUser } = await import('./push-user.server')
+      void pushToUser(sb, other, { title: 'طلب إنهاء الرقابة الأبوية', body: `${who} طلب إنهاء الرقابة الأبوية. افتح الإعدادات للموافقة أو الرفض.`, tag: 'flux-parental-end' })
+      return { ok: true, state: 'requested' as const }
+    }
+    if (action === 'approve') {
+      if (!requestedBy || requestedBy === me) throw new Error('مفيش طلب إنهاء من الطرف التاني')
+      await sb.from('parental_links').update({ status: 'revoked', code_hash: null, end_requested_by: null, end_requested_at: null }).eq('id', data.id).eq('status', 'active')
+      return { ok: true, state: 'ended' as const }
+    }
+    // decline (other side) / cancel (requester)
+    await sb.from('parental_links').update({ end_requested_by: null, end_requested_at: null }).eq('id', data.id).eq('status', 'active')
+    return { ok: true, state: 'kept' as const }
   })
