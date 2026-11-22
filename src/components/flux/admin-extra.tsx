@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { Button } from '@/components/ui/button'
 import { bubbleStyle, listStyle, type SMsg } from './inbox'
+import { notifyStaff } from '@/lib/flux/push.functions'
 import { adminGuestMessages, adminGuestReply, adminGuestThreads, type GuestThread } from '@/lib/flux/guest-support.functions'
 
 // support_* tables and broadcasts.audience are not in the generated types
@@ -91,6 +92,7 @@ function AdminSupportUsers() {
     const r = await db.from('support_messages').insert({ thread_id: sel, sender_id: me, from_admin: true, body })
     setBusy(false)
     if (r.error) { toast.error('تعذر الإرسال'); return }
+    { const to = threads.find(t => t.id === sel)?.user_id; if (to) void notifyStaff({ data: { kind: 'support', body: body.slice(0, 300), to: [to] } }).catch(() => undefined) }
     setText(''); void loadMsgs(sel)
   }
 
@@ -237,6 +239,7 @@ export function AdminBroadcast() {
       }
       const r = await db.rpc('flux_admin_broadcast', { body_text: body, audience_ids: mode === 'all' ? null : picked, m_path, m_kind, m_name })
       if (r.error) { toast.error(r.error.message || 'تعذر الإرسال'); return }
+      void notifyStaff({ data: { kind: 'broadcast', body: (body || (m_kind === 'image' ? '📷 صورة' : m_kind === 'video' ? '🎬 فيديو' : '📎 مرفق')).slice(0, 300), ...(mode === 'all' ? {} : { to: picked }) } }).catch(() => undefined)
       toast.success(mode === 'all' ? 'اتبعتت لكل المستخدمين' : `اتبعتت لـ ${picked.length}`)
       setText(''); setPicked([]); setQ(''); setFile(null); void loadHist()
     } finally { setBusy(false) }
