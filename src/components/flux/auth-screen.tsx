@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { supabase } from '@/integrations/supabase/client'
 import { lovable } from '@/integrations/lovable/index'
 import { usernameSchema, passwordSchema } from '@/lib/flux/rules'
+import { emailProblem } from '@/lib/flux/email-policy'
 import { Logo, useTheme, AppMenu } from './primitives'
 import { LinkDeviceSheet } from './device-link'
 import { ParentalLoginSheet } from './parental'
@@ -55,6 +56,8 @@ export function AuthScreen() {
       passwordSchema.parse(password)
 
       if (isSignUp) {
+        const bad = emailProblem(email)
+        if (bad) throw new Error(bad)
         const cleanUsername = usernameSchema.parse(username.replace(/^@/, ''))
         const taken = await supabase.rpc('flux_username_taken', { name: cleanUsername })
         if (taken.data) {
