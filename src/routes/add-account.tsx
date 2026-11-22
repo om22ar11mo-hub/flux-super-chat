@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { MAX_ACCOUNTS, addAccount, readAccounts, rememberCurrent } from '@/lib/flux/accounts'
 import { passwordSchema, usernameSchema } from '@/lib/flux/rules'
+import { useIsChild } from '@/lib/flux/parental-state'
 
 export const Route = createFileRoute('/add-account')({
   head: () => ({ meta: [{ title: 'إضافة حساب — FLUX' }, { name: 'robots', content: 'noindex' }] }),
@@ -27,7 +28,8 @@ function AddAccountPage() {
     })()
   }, [navigate])
 
-  const full = count >= MAX_ACCOUNTS
+  const isChild = useIsChild()
+  const full = count >= MAX_ACCOUNTS || isChild === true
 
   async function login() {
     if (busy || !email.trim() || !pw) return
@@ -62,7 +64,8 @@ function AddAccountPage() {
       <button type="button" className={mode === 'login' ? 'acct-save' : 'acct-ghost'} style={{ flex: 1 }} onClick={() => { setMode('login'); setSent(false) }}><LogIn size={15} style={{ verticalAlign: 'middle' }} /> تسجيل الدخول</button>
       <button type="button" className={mode === 'signup' ? 'acct-save' : 'acct-ghost'} style={{ flex: 1 }} onClick={() => { setMode('signup'); setSent(false) }}><UserPlus size={15} style={{ verticalAlign: 'middle' }} /> إنشاء حساب</button>
     </div>
-    {full && <p className="subtle">وصلت للحد الأقصى ({MAX_ACCOUNTS} حسابات). شيل حساب من صفحة الحسابات الأول.</p>}
+    {isChild && <p className="subtle">حسابك تحت رقابة أبوية، فمش متاح تضيف حسابات تانية.</p>}
+    {!isChild && full && <p className="subtle">وصلت للحد الأقصى ({MAX_ACCOUNTS} حسابات). شيل حساب من صفحة الحسابات الأول.</p>}
     {sent ? <section className="acct-card"><div className="acct-body"><p>بعتنا رسالة تأكيد على <b dir="ltr">{email}</b>. أكّد الإيميل، وبعدها ارجع هنا واختار «تسجيل الدخول» عشان الحساب يتضاف.</p></div></section>
       : <section className="acct-card"><div className="acct-body">
         {mode === 'signup' && <label className="acct-field">اسم المستخدم<input dir="ltr" autoComplete="off" value={username} maxLength={24} onChange={e => setUsername(e.target.value)} /></label>}
