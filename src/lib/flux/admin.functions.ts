@@ -54,6 +54,8 @@ export const adminData = createServerFn({method:'GET'}).middleware([requireSupab
  const devices=(devRaw?.data??[]) as {user_id:string;device_key:string;label:string|null;last_seen:string}[]
  const modeRaw=role==='general_manager'?await loose(supabaseAdmin).from('admin_auth_mode').select('user_id,mode'):null
  const modes=(modeRaw?.data??[]) as {user_id:string;mode:'mfa'|'password'}[]
+ const evRaw=canAdmin(role,'users')?await loose(supabaseAdmin).from('security_events').select('user_id,kind,label,created_at').order('created_at',{ascending:false}).limit(60):null
+ const securityEvents=(evRaw?.data??[]) as {user_id:string;kind:string;label:string|null;created_at:string}[]
  let officialId:string|null=null;let officialStories:{id:string;body:string|null;media_kind:string|null;bg:string|null;created_at:string;expires_at:string;views:{viewer_id:string;viewed_at:string}[]}[]=[]
  if(canAdmin(role,'notifications')){
   const oc=await loose(supabaseAdmin).from('app_config').select('value').eq('key','official_user_id').maybeSingle()
@@ -65,7 +67,7 @@ export const adminData = createServerFn({method:'GET'}).middleware([requireSupab
    officialStories=(st.data??[]).map(x=>({...x,views:(vw.data??[]).filter(v=>v.status_id===x.id).map(v=>({viewer_id:v.viewer_id,viewed_at:v.viewed_at}))}))
   }
  }
- return {role,mode:access.mode,isMain:isMain(context as unknown as Ctx),devices,modes,officialId,officialStories,messageDays,kinds,aiLogs,users:users?.data??[],reports:reports?.data??[],communities:communities?.data??[],logs:logs?.data??[],team:team?.data??[],counts:counts.map(c=>c.count??0)}
+ return {role,mode:access.mode,isMain:isMain(context as unknown as Ctx),securityEvents,devices,modes,officialId,officialStories,messageDays,kinds,aiLogs,users:users?.data??[],reports:reports?.data??[],communities:communities?.data??[],logs:logs?.data??[],team:team?.data??[],counts:counts.map(c=>c.count??0)}
 })
 
 export const adminAction=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({action:z.enum(['ban','freeze','unban','restrict','dismiss','suspend','remove','broadcast']),id:z.string().uuid().optional(),body:z.string().trim().max(2000).optional()}).parse(data)).handler(async({context,data})=>{
@@ -185,5 +187,47 @@ export const adminAddMember=createServerFn({method:'POST'}).middleware([requireS
   if(!u.data)throw new Error('المستخدم غير موجود')
   const r=await (context.supabase as unknown as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<{ error: { message: string } | null }> }).rpc('flux_admin_add_member',{comm:data.community,target:u.data.id})
   if(r.error)throw new Error(r.error.message)
+  return {ok:true}
+})
+
+/** Ends every login of one account on all its devices (the person has to sign in again). */
+export const adminForceLogout=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({id:z.string().uuid()}).parse(data)).handler(async({context,data})=>{
+  const access=await adminAccess(context as unknown as Ctx)
+  if(!access||!canAdmin(access.role,'users'))throw new Error('Not found')
+  if(data.id===context.userId)throw new Error('لا يمكنك تنفيذ ذلك على حسابك من هنا')
+  const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
+  const r=await loose(supabaseAdmin).rpc('flux_force_logout',{target:data.id})
+  if(r.error)throw new Error(r.error.message)
+  await supabaseAdmin.from('audit_log').insert({actor_id:context.userId,action:'force_logout',target_id:data.id} as never)
+  return {ok:true}
+})
+
+/** Community lifecycle: suspend (with optional days + note), lift, delete, restore, delete for good. */
+export const adminCommunity=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({
+  id:z.string().uuid(),
+  action:z.enum(['suspend','unsuspend','remove','restore','purge']),
+  days:z.number().int().min(1).max(365).optional(),
+  note:z.string().trim().max(300).optional(),
+}).parse(data)).handler(async({context,data})=>{
+  const access=await adminAccess(context as unknown as Ctx)
+  if(!access||!canAdmin(access.role,'communities'))throw new Error('Not found')
+  const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
+  const db=loose(supabaseAdmin)
+  const cur=await db.from('communities').select('id,status').eq('id',data.id).maybeSingle()
+  if(!cur.data)throw new Error('المجتمع غير موجود')
+  let r
+  if(data.action==='suspend'){
+    const until=data.days?new Date(Date.now()+data.days*86400000).toISOString():null
+    r=await db.from('communities').update({status:'suspended',suspended_until:until,status_note:data.note??null,appeal_text:null,appeal_at:null}).eq('id',data.id)
+  }else if(data.action==='unsuspend'||data.action==='restore'){
+    r=await db.from('communities').update({status:'active',suspended_until:null,status_note:null,appeal_text:null,appeal_at:null}).eq('id',data.id)
+  }else if(data.action==='remove'){
+    r=await db.from('communities').update({status:'deleted',suspended_until:null,status_note:data.note??null,appeal_text:null,appeal_at:null}).eq('id',data.id)
+  }else{
+    if(cur.data.status!=='deleted')throw new Error('الحذف النهائي للمجتمعات المحذوفة فقط')
+    r=await db.from('communities').delete().eq('id',data.id)
+  }
+  if(r.error)throw new Error(r.error.message)
+  await supabaseAdmin.from('audit_log').insert({actor_id:context.userId,action:`community_${data.action}`,target_id:data.id,details:{days:data.days??null,note:data.note??null}} as never)
   return {ok:true}
 })
