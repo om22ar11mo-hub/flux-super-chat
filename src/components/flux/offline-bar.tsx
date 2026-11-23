@@ -17,7 +17,10 @@ export function OfflineBar() {
     const onSent = (e: Event) => {
       const d = (e as CustomEvent<{ sent: number; failed: number }>).detail
       if (d.sent) toast.success(d.sent === 1 ? 'تم إرسال العنصر المعلّق' : `تم إرسال ${d.sent} عناصر كانت معلّقة`)
-      if (d.failed) toast.error(d.failed === 1 ? 'تعذّر إرسال عنصر معلّق' : `تعذّر إرسال ${d.failed} عناصر معلّقة`)
+      if (d.failed) {
+        const why = getOfflineState().lastError
+        toast.error((d.failed === 1 ? 'تعذّر إرسال عنصر معلّق' : `تعذّر إرسال ${d.failed} عناصر معلّقة`) + (why ? ` (السبب: ${why})` : ''), { duration: 9000 })
+      }
     }
     window.addEventListener(OUTBOX_SENT_EVENT, onSent)
     const { data } = supabase.auth.onAuthStateChange(event => { if (event === 'SIGNED_OUT') void clearOfflineCache() })
