@@ -26,9 +26,13 @@ async function lookup(sb: Loose, contact: string): Promise<Reg> {
   if (!c) return NOT_REG
   let id: string | null = null
   if (c.includes('@')) {
-    const lu = await sb.auth.admin.listUsers({ page: 1, perPage: 1000 })
-    const hit = ((lu.data?.users ?? []) as { id: string; email?: string }[]).find(u => (u.email ?? '').toLowerCase() === c.toLowerCase())
-    id = hit?.id ?? null
+    // one page holds at most 1000 accounts, so read page by page until the email is found
+    for (let page = 1; page <= 50 && !id; page++) {
+      const lu = await sb.auth.admin.listUsers({ page, perPage: 1000 })
+      const batch = (lu.data?.users ?? []) as { id: string; email?: string }[]
+      id = batch.find(u => (u.email ?? '').toLowerCase() === c.toLowerCase())?.id ?? null
+      if (batch.length < 1000) break
+    }
   } else {
     const p = await sb.from('profiles').select('id').eq('username', c.toLowerCase()).maybeSingle()
     id = (p.data?.id as string | undefined) ?? null
