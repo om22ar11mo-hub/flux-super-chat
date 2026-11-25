@@ -13,7 +13,7 @@ import { FxLoading } from './fx-ui'
 /* ------------------------------------------------------------------ */
 /* Shared lightweight types (structurally compatible with messenger)   */
 /* ------------------------------------------------------------------ */
-export interface OPerson { id: string; username: string; display_name: string | null; avatar_url?: string | null; public_id?: string }
+export interface OPerson { id: string; username: string; display_name: string | null; avatar_url?: string | null; public_id?: string; verified?: boolean | null | undefined }
 export interface OConv { id: string; kind: string; members: string[]; favorite: boolean; lastBody: string; verified?: boolean | undefined; self?: boolean | undefined; channel?: boolean | undefined; ownerId?: string | undefined; communityId?: string | undefined }
 export interface OStatus { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string }
 
@@ -112,7 +112,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
 }
 
 export function PersonRow({ p, avatar, selected, onClick, extra }: { p: OPerson | undefined; avatar?: string | undefined; selected?: boolean; onClick?: () => void; extra?: ReactNode }) {
-  const body = <><Avatar name={pname(p)} src={avatar} small /><span className="grow"><span>{pname(p)}</span><small dir="ltr">@{p?.username ?? ''}</small></span>{selected !== undefined && (selected ? <span className="fx-chip ok"><Check size={13} /></span> : null)}{extra}</>
+  const body = <><Avatar name={pname(p)} src={avatar} small /><span className="grow"><VName name={pname(p)} verified={p?.verified} size={16} /><small dir="ltr" style={{ display: 'block' }}>@{p?.username ?? ''}</small></span>{selected !== undefined && (selected ? <span className="fx-chip ok"><Check size={13} /></span> : null)}{extra}</>
   return onClick
     ? <button type="button" className={`fx-row clickable ${selected ? 'on' : ''}`} onClick={onClick}>{body}</button>
     : <div className="fx-row">{body}</div>
@@ -180,7 +180,7 @@ function PeekList({ conv, selfId, people }: { conv: OConv; selfId: string; peopl
       return <div key={m.id} style={{ display: 'contents' }}>
         {newDay && <span className="fx-pday">{peekDay(m.created_at)}</span>}
         <div className={`fx-pb ${mine ? 'out' : 'in'}`}>
-          {group && !mine && (!prev || prev.sender_id !== m.sender_id || newDay) && <b>{pname(people[m.sender_id])}</b>}
+          {group && !mine && (!prev || prev.sender_id !== m.sender_id || newDay) && <b><VName name={pname(people[m.sender_id])} verified={people[m.sender_id]?.verified} size={13} /></b>}
           {peekText(m)}
           <time>{peekTime(m.created_at)}</time>
         </div>
@@ -226,6 +226,20 @@ export function AddFriendModal({ incoming, people, avatars, onAccept, onReject, 
 }) {
   const { tr } = useI18n()
   const [h, setH] = useState(''); const [busy, setBusy] = useState(false)
+  const [found, setFound] = useState<OPerson | null>(null)
+  useEffect(() => {
+    const handle = h.trim().replace(/^@/, '').toLowerCase()
+    if (!/^[a-z0-9_]{3,24}$/.test(handle)) { setFound(null); return }
+    let alive = true
+    const t = window.setTimeout(async () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const db = supabase as any
+      let r = await db.from('profiles').select('id,username,display_name,avatar_url,public_id,verified').eq('username', handle).maybeSingle()
+      if (r.error) r = await db.from('profiles').select('id,username,display_name,avatar_url,public_id').eq('username', handle).maybeSingle()
+      if (alive) setFound(!r.error && r.data ? (r.data as OPerson) : null)
+    }, 350)
+    return () => { alive = false; window.clearTimeout(t) }
+  }, [h])
   async function add() {
     const handle = h.trim().replace(/^@/, ''); if (!handle || busy) return
     setBusy(true)
@@ -237,6 +251,7 @@ export function AddFriendModal({ incoming, people, avatars, onAccept, onReject, 
   return <Sheet title={tr('add_friend')} onClose={onClose}>
     <div className="fx-field">
       <input autoFocus dir="ltr" value={h} onChange={e => setH(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void add() }} placeholder={tr('username_or_id')} />
+      {found && <div className="fx-found"><small>ده الحساب اللي هتبعتله طلب صداقة:</small><PersonRow p={found} /></div>}
       <button type="button" className="fx-primary" disabled={busy || !h.trim()} onClick={() => void add()}><UserPlus size={16} />{tr('add_friend')}</button>
     </div>
     {incoming.length > 0 && <>
