@@ -1,6 +1,15 @@
 import { z } from 'zod'
 
 export const usernameSchema = z.string().trim().toLowerCase().regex(/^[a-z0-9_]{3,24}$/, 'اسم المستخدم من 3 إلى 24 حرفاً إنجليزياً أو رقماً أو _')
+
+/** Names that imitate FLUX / the official badge (check marks, "flux", "official", "رسمي" ...) are reserved. Same rule as the database trigger. */
+export function isReservedName(t: string): boolean {
+  const s = t.toLowerCase().replace(/[\s_.·•|:-]+/g, '')
+  return /[✔✓✅☑🔵🔷]/.test(t) || /(flux|فلكس|فلاكس|official|رسمي|موثق|verified)/.test(s)
+}
+/** For new accounts: the normal rule plus the reserved-name rule. */
+export const newUsernameSchema = usernameSchema.refine(v => !isReservedName(v), 'اسم المستخدم ده محجوز (FLUX / رسمي). اختار اسم تاني')
+
 export const passwordSchema = z.string().min(8, 'كلمة المرور 8 أحرف على الأقل').max(128)
 export const otpSchema = z.string().regex(/^\d{6}$/, 'أدخل رمزاً من 6 أرقام')
 export const REPORT_MESSAGE_LIMIT = 50
@@ -13,7 +22,7 @@ export const adminPermissions = {
   support: ['reports', 'support', 'appearance'],
   content: ['reports', 'users', 'devices', 'communities', 'support', 'appearance'],
   operations: ['overview', 'users', 'devices', 'reports', 'communities', 'notifications', 'official', 'support', 'ai', 'analytics', 'appearance'],
-  general_manager: ['overview', 'users', 'devices', 'reports', 'communities', 'notifications', 'official', 'support', 'ai', 'analytics', 'appearance', 'team', 'audit']
+  general_manager: ['overview', 'users', 'devices', 'reports', 'communities', 'notifications', 'official', 'support', 'ai', 'analytics', 'appearance', 'team', 'audit', 'verify']
 } as const
 
 export function canAdmin(role: string, section: string) {
