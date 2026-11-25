@@ -6,6 +6,8 @@ import { ChatWallpaper } from './chat-wallpaper'
 import { supabase } from '@/integrations/supabase/client'
 import { msgCols, isColErr, MSG_COLS_BASE, type Msg } from './messenger-part-1'
 import { useTyping } from '@/lib/flux/typing'
+import { VName } from './verified'
+import { Equalizer, TypingDots } from './fx-ui'
 import { getOfflineState, getServerOfflineState, subscribeOffline } from '@/lib/flux/offline'
 import { isStickerBody, STORY_TOKEN, StoryRef, MentionText, MentionPicker } from './msg-extras'
 import { VoiceBubble, RecorderBar } from './voice'
@@ -67,7 +69,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
           <div className="chat-partner">
             <button type="button" aria-label="الملف الشخصي" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }} onClick={() => { if (selected.peer) setProfileFor(selected.peer.id); else openModal('chatinfo') }}><Avatar name={convName(selected)} src={convAvatar(selected)} /></button>
             <div>
-              <h2>{convName(selected)}</h2>
+              <h2><VName name={convName(selected)} verified={selected.verified} size={19} /></h2>
               <p className="chat-status">{typingState ? <span style={{ color: 'var(--primary, #6d5dfc)', fontWeight: 600 }}>{typingWho}{typingState === 'recording' ? 'بيسجّل رسالة صوتية…' : 'بيكتب…'}</span> : selected.kind === 'direct' ? (selected.peer?.username ? `@${selected.peer.username}` : 'متصل') : `${selected.members.length} عضو`}</p>
             </div>
           </div>
@@ -135,10 +137,9 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
             </Fragment>
           })}
           {typingState && <div dir="rtl" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '6px 12px', padding: '9px 14px', borderRadius: 18, width: 'fit-content', background: 'var(--glass, rgba(127,127,127,.16))' }}>
-            <style>{`@keyframes fxDot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-5px);opacity:1}}@keyframes fxMic{0%,100%{opacity:.5}50%{opacity:1}}`}</style>
             {typingState === 'recording'
-              ? <><Mic size={16} style={{ color: '#ef4444', animation: 'fxMic 1s ease-in-out infinite' }} /><small>{typingWho}بيسجّل…</small></>
-              : <span style={{ display: 'inline-flex', gap: 4 }}>{[0, 1, 2].map(i => <i key={i} style={{ width: 7, height: 7, borderRadius: '50%', background: 'currentColor', display: 'block', animation: `fxDot 1.2s ease-in-out ${i * 0.18}s infinite` }} />)}</span>}
+              ? <><Mic size={15} style={{ color: '#ef4444' }} /><Equalizer /><small>{typingWho}بيسجّل…</small></>
+              : <TypingDots />}
           </div>}
           <div ref={bottom} />
           {mentionIds.length > 0 && <button type="button" className="fx-down show" style={{ bottom: 64 }} aria-label="الإشارات" onClick={jumpMention}><b>{mentionIds.length}</b>@</button>}
