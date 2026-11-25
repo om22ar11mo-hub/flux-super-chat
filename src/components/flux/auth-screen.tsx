@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { supabase } from '@/integrations/supabase/client'
 import { lovable } from '@/integrations/lovable/index'
-import { usernameSchema, passwordSchema } from '@/lib/flux/rules'
+import { newUsernameSchema, passwordSchema } from '@/lib/flux/rules'
 import { emailProblem } from '@/lib/flux/email-policy'
 import { Logo, useTheme, AppMenu } from './primitives'
 import { LinkDeviceSheet } from './device-link'
@@ -58,7 +58,7 @@ export function AuthScreen() {
       if (isSignUp) {
         const bad = emailProblem(email)
         if (bad) throw new Error(bad)
-        const cleanUsername = usernameSchema.parse(username.replace(/^@/, ''))
+        const cleanUsername = newUsernameSchema.parse(username.replace(/^@/, ''))
         const taken = await supabase.rpc('flux_username_taken', { name: cleanUsername })
         if (taken.data) {
           throw new Error('اسم المستخدم مستخدم بالفعل، اختر اسماً آخر')
