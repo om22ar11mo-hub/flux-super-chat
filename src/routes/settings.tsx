@@ -9,7 +9,10 @@ import { supabase } from '@/integrations/supabase/client'
 import { Avatar } from '@/components/flux/primitives'
 import { ThemePicker } from '@/components/flux/theme'
 import { useChatPrefs } from '@/components/flux/overlays'
-import { usernameSchema } from '@/lib/flux/rules'
+import { usernameSchema, isReservedName } from '@/lib/flux/rules'
+import { usePrivacy } from '@/lib/flux/privacy'
+import type { PhotoVis } from '@/lib/flux/privacy'
+import { FxSwitch, FxLoading } from '@/components/flux/fx-ui'
 import { signedUrl } from '@/lib/flux/media'
 import { useI18n } from '@/lib/flux/i18n'
 import { SupportSheet } from '@/components/flux/inbox'
@@ -54,6 +57,9 @@ function SettingsPage() {
     setBusy(true)
     try {
       const username = usernameSchema.parse(p.username.replace(/^@/, ''))
+      const cur = await supabase.from('profiles').select('username,display_name').eq('id', uid).maybeSingle()
+      if (isReservedName(username) && username !== cur.data?.username) throw new Error('اسم المستخدم ده محجوز (FLUX / رسمي). اختار اسم تاني')
+      if (isReservedName(p.display_name) && p.display_name !== cur.data?.display_name) throw new Error('الاسم ده محجوز (FLUX / رسمي / علامة التوثيق). اختار اسم تاني')
       const r = await supabase.from('profiles').update({ display_name: p.display_name, username, bio: p.bio }).eq('id', uid)
       if (r.error) throw new Error(r.error.message.includes('duplicate') ? 'اسم المستخدم مستخدم بالفعل' : r.error.message)
       toast.success(tr('saved'))
@@ -135,7 +141,7 @@ function SettingsPage() {
     </Section>}
 
     {section === 'privacy' && <Section id="privacy" icon={ShieldCheck} title="الخصوصية والأمان">
-      <PrivacyPanel />
+      <PrivacyPanel uid={uid} />
     </Section>}
 
     {section === 'communities' && <Section id="communities" icon={Users} title="المجتمعات المعلّقة والمحذوفة"><BlockedCommunities /></Section>}
@@ -151,7 +157,8 @@ function SettingsPage() {
 
 
 /** App lock (PIN on this device) + sign out of every other device. */
-function PrivacyPanel() {
+function PrivacyPanel({ uid }: { uid: string }) {
+  const { p: priv, update, loaded } = usePrivacy(uid)
   const [lock, setLock] = useState(readLock())
   const [pin, setPinV] = useState('')
   const [pin2, setPin2] = useState('')
@@ -167,7 +174,27 @@ function PrivacyPanel() {
     setBusy(true); const r = await supabase.auth.signOut({ scope: 'others' }); setBusy(false)
     if (r.error) toast.error(r.error.message); else toast.success('اتسجّل الخروج من باقي الأجهزة')
   }
+  async function setReceipts(v: boolean) {
+    const ok = await update({ read_receipts: v })
+    if (ok) toast.success(v ? 'إيصالات القراءة شغّالة' : 'إيصالات القراءة اتقفلت'); else toast.error('تعذر الحفظ. اتأكد إنك شغّلت ملف flux_v9.sql')
+  }
+  async function setPhoto(v: PhotoVis) {
+    const ok = await update({ photo_visibility: v })
+    if (ok) toast.success('اتحفظ'); else toast.error('تعذر الحفظ. اتأكد إنك شغّلت ملف flux_v9.sql')
+  }
+  const photoOpts: { id: PhotoVis; label: string }[] = [{ id: 'everyone', label: 'الكل' }, { id: 'contacts', label: 'أصدقائي' }, { id: 'nobody', label: 'لا أحد' }]
   return <>
+    {!loaded && uid && <FxLoading text="" size={30} />}
+    <div className="fx-switch-row">
+      <span><b>إيصالات القراءة</b><small>لو قفلتها محدش هيعرف إنك قرأت رسالته (الصح الأزرق)، وإنت كمان مش هتشوف بتاعتهم. عدّاد الرسائل الجديدة عندك بيفضل شغّال.</small></span>
+      <FxSwitch on={priv.read_receipts} label="إيصالات القراءة" onChange={v => void setReceipts(v)} />
+    </div>
+    <div className="fx-switch-row" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+      <span><b>مين يشوف صورتي الشخصية</b><small>اللي مش مسموح له بيشوف الحرف الأول من اسمك بدل صورتك.</small></span>
+      <div className="fx-seg" role="radiogroup" aria-label="مين يشوف صورتي">
+        {photoOpts.map(o => <button key={o.id} type="button" role="radio" aria-checked={priv.photo_visibility === o.id} className={priv.photo_visibility === o.id ? 'on' : ''} onClick={() => void setPhoto(o.id)}>{o.label}</button>)}
+      </div>
+    </div>
     <div className="acct-line"><span>قفل التطبيق (رقم سري على الجهاز ده)</span><b>{lock ? 'مفعّل' : 'مقفول'}</b></div>
     {!lock && <>
       <label className="acct-field">رقم سري جديد (4 إلى 6 أرقام)<input dir="ltr" inputMode="numeric" type="password" maxLength={6} autoComplete="off" value={pin} onChange={e => setPinV(e.target.value.replace(/\D/g, ''))} /></label>
@@ -237,7 +264,7 @@ function BlockedCommunities() {
     if (r.error) { toast.error(r.error.message); return }
     toast.success('اتبعت طلب المراجعة للإدارة'); void load()
   }
-  if (!rows) return <p className="subtle">جاري التحميل…</p>
+  if (!rows) return <FxLoading />
   if (!rows.length) return <p className="subtle">مفيش مجتمعات معلّقة أو محذوفة.</p>
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{rows.map(c => <div key={c.id} className="acct-line" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
     <b>{c.name} <small style={{ opacity: .7 }}>· {c.kind === 'channel' ? 'قناة' : 'مجتمع'}</small></b>
