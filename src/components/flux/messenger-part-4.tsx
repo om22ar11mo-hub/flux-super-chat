@@ -6,6 +6,10 @@ import { InboxList, ChatListSkeleton } from './inbox'
 import { useFirstLoadDone } from '@/lib/flux/loaded'
 import { IncomingBanner } from './incoming-banner'
 import { friendlyBody } from './messenger-part-1'
+import type { Conv } from './messenger-part-1'
+import type { PointerEvent as RPointerEvent } from 'react'
+import { VName, OfficialAvatar } from './verified'
+import { useOfficialId } from '@/lib/flux/official'
 import type { Part1 } from './messenger-part-1'
 import type { Part2 } from './messenger-part-2'
 import type { Part3 } from './messenger-part-3'
@@ -13,7 +17,13 @@ import { tabs, label, Empty } from './messenger-part-1'
 
 /** Part 4 of 6: the side rail and the chat list column. */
 export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
-  const { tr, setTab, setSelectedId, tab, setShowAi, dark, toggle, menuAction, me, avatars, user, selected, openModal, incoming, convs, search, setSearch, filter, setFilter, prefs, setPendingHide, setVaultOpen, vault, filtered, selectedId, openConv, lp, setRowMenu, convName, convAvatar, timeLabel, myStatuses, setViewer, setComposer, statusFileRef, sortedStatusUsers, statusGroups, viewedIds, people, otherStatusUsers, communities, joinCommunity, calls, startCall } = m
+  const { tr, setTab, setSelectedId, tab, setShowAi, dark, toggle, menuAction, me, avatars, user, selected, openModal, incoming, convs, search, setSearch, filter, setFilter, prefs, setPendingHide, setVaultOpen, vault, filtered, selectedId, openConv, lp, setRowMenu, convName, convAvatar, timeLabel, myStatuses, setViewer, setComposer, statusFileRef, sortedStatusUsers, statusGroups, viewedIds, people, otherStatusUsers, communities, joinCommunity, calls, startCall, setProfileFor } = m
+  const officialId = useOfficialId()
+  // long-press on a photo: a DM opens that person's menu (photo, name, call, info); a group opens the chat menu
+  const avLp = (c: Conv) => {
+    const h = lp(() => { if (c.peer) setProfileFor(c.peer.id); else setRowMenu(c) })
+    return { ...h, onPointerDown: (e: RPointerEvent) => { e.stopPropagation(); h.onPointerDown(e) } }
+  }
   const firstDone = useFirstLoadDone()
   if (!user) return null
   return <>
@@ -77,9 +87,9 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
           </button>
           {!firstDone && !filtered.length && <ChatListSkeleton />}
           <InboxList uid={user.id} show={filter === 'all' && !search.trim()} rows={filtered.map((c, i) => ({ key: c.id, at: c.self ? '9999' : (c.lastAt || ''), node: <Button variant="ghost" key={c.id} className={`contact-row no-select ${selectedId === c.id ? 'selected' : ''}`} onClick={() => openConv(c.id)} {...lp(() => setRowMenu(c))}>
-            {c.self ? <span className="flux-avatar avatar-0 saved-avatar"><Bookmark /></span> : <Avatar name={convName(c)} color={i} src={convAvatar(c)} />}
+            {c.self ? <span className="flux-avatar avatar-0 saved-avatar"><Bookmark /></span> : <span className="fx-avlp" {...avLp(c)}><Avatar name={convName(c)} color={i} src={convAvatar(c)} /></span>}
             <div className="contact-copy">
-              <span className="contact-name">{convName(c)}{c.kind === 'group' && (c.channel ? <Radio size={13} /> : <UsersRound size={13} />)}</span>
+              <span className="contact-name"><VName name={convName(c)} verified={c.verified} />{c.kind === 'group' && (c.channel ? <Radio size={13} /> : <UsersRound size={13} />)}</span>
               <span className="contact-excerpt">{c.lastBody}</span>
             </div>
             <div className="contact-meta">
@@ -104,8 +114,8 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
           <h2 className="list-label">آخر الحالات</h2>
           {sortedStatusUsers.map(id => { const lst = statusGroups[id]!; const firstUnseen = lst.findIndex(x => !viewedIds.has(x.id)); const allSeen = firstUnseen < 0
             return <Button variant="ghost" className="contact-row" key={id} onClick={() => setViewer({ list: lst, index: allSeen ? 0 : firstUnseen })}>
-              <div className={`status-ring ${allSeen ? 'seen' : ''}`}><Avatar name={label(people[id])} src={avatars[id]} /></div>
-              <div className="contact-copy"><span className="contact-name">{label(people[id])}</span><p className="contact-excerpt">{timeLabel(lst[lst.length - 1]!.created_at)} · {lst.length} حالة</p></div>
+              <div className={`status-ring ${allSeen ? 'seen' : ''} ${id === officialId || people[id]?.verified ? 'official' : ''}`}>{id === officialId ? <OfficialAvatar size={48} /> : <Avatar name={label(people[id])} src={avatars[id]} />}</div>
+              <div className="contact-copy"><span className="contact-name"><VName name={id === officialId ? 'FLUX' : label(people[id])} verified={id === officialId || !!people[id]?.verified} /></span><p className="contact-excerpt">{timeLabel(lst[lst.length - 1]!.created_at)} · {lst.length} حالة</p></div>
             </Button> })}
           {!otherStatusUsers.length && <p className="fx-empty">مفيش حالات جديدة دلوقتي.</p>}
           <div className="section-row"><h2 className="list-label">{tr('channels')}</h2><IconButton label={tr('create_channel')} onClick={() => openModal('channel')}><Plus /></IconButton></div>
