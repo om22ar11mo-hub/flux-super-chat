@@ -165,17 +165,18 @@ export const adminOfficial=createServerFn({method:'POST'}).middleware([requireSu
   if(officialId){const ok=await supabaseAdmin.from('profiles').select('id').eq('id',officialId).maybeSingle();if(!ok.data)officialId=''}
   if(!officialId){
     const rand=crypto.randomUUID()
-    let made=await supabaseAdmin.auth.admin.createUser({email:`flux-official-${rand.slice(0,8)}@flux-official.invalid`,password:crypto.randomUUID()+crypto.randomUUID(),email_confirm:true,user_metadata:{username:'flux',display_name:'FLUX ✔'}})
-    if(made.error||!made.data.user)made=await supabaseAdmin.auth.admin.createUser({email:`flux-official-${rand.slice(0,8)}@flux-official.invalid`,password:crypto.randomUUID()+crypto.randomUUID(),email_confirm:true,user_metadata:{username:'flux_official',display_name:'FLUX ✔'}})
-    if(made.error||!made.data.user)made=await supabaseAdmin.auth.admin.createUser({email:`flux-official-${rand.slice(0,8)}@example.com`,password:crypto.randomUUID()+crypto.randomUUID(),email_confirm:true,user_metadata:{username:'flux_official',display_name:'FLUX ✔'}})
+    let made=await supabaseAdmin.auth.admin.createUser({email:`flux-official-${rand.slice(0,8)}@flux-official.invalid`,password:crypto.randomUUID()+crypto.randomUUID(),email_confirm:true,app_metadata:{official:true},user_metadata:{username:'flux',display_name:'FLUX'}})
+    if(made.error||!made.data.user)made=await supabaseAdmin.auth.admin.createUser({email:`flux-official-${rand.slice(0,8)}@flux-official.invalid`,password:crypto.randomUUID()+crypto.randomUUID(),email_confirm:true,app_metadata:{official:true},user_metadata:{username:'flux_official',display_name:'FLUX'}})
+    if(made.error||!made.data.user)made=await supabaseAdmin.auth.admin.createUser({email:`flux-official-${rand.slice(0,8)}@example.com`,password:crypto.randomUUID()+crypto.randomUUID(),email_confirm:true,app_metadata:{official:true},user_metadata:{username:'flux_official',display_name:'FLUX'}})
     if(made.error||!made.data.user)throw new Error(made.error?.message??'تعذر إنشاء الحساب الرسمي')
     officialId=made.data.user.id
     const pr=await supabaseAdmin.from('profiles').select('id').eq('id',officialId).maybeSingle()
-    if(!pr.data){const ins=await supabaseAdmin.from('profiles').insert({id:officialId,username:'flux_official',display_name:'FLUX ✔'} as never);if(ins.error)throw new Error(ins.error.message)}
-    await supabaseAdmin.from('profiles').update({display_name:'FLUX ✔'}).eq('id',officialId)
+    if(!pr.data){const ins=await supabaseAdmin.from('profiles').insert({id:officialId,username:'flux_official',display_name:'FLUX'} as never);if(ins.error)throw new Error(ins.error.message)}
     const up=await db.from('app_config').upsert({key:'official_user_id',value:officialId})
     if(up.error)throw new Error(up.error.message)
   }
+  // the real badge comes from the verified flag (never from a tick typed in the name); runs every time so an older account is upgraded too
+  await loose(supabaseAdmin).from('profiles').update({display_name:'FLUX',verified:true}).eq('id',officialId)
   if(data.action==='ensure')return {ok:true,officialId}
   if(data.action==='post'){
     if(!data.body&&!data.media_path)throw new Error('اكتب نص الستوري أو اختر صورة/فيديو')
@@ -245,3 +246,40 @@ export const adminCommunity=createServerFn({method:'POST'}).middleware([requireS
   await supabaseAdmin.from('audit_log').insert({actor_id:context.userId,action:`community_${data.action}`,target_id:data.id,details:{days:data.days??null,note:data.note??null}} as never)
   return {ok:true}
 })
+
+/** Verify / un-verify a person, group, channel or community (main admin only). Search and list are included. */
+export const adminVerify = createServerFn({ method: 'POST' })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({
+    action: z.enum(['list', 'search', 'set']),
+    q: z.string().trim().max(60).optional(),
+    kind: z.enum(['user', 'conversation']).optional(),
+    id: z.string().uuid().optional(),
+    value: z.boolean().optional()
+  }).parse(d))
+  .handler(async ({ data, context }) => {
+    const access = await adminAccess(context as unknown as Ctx)
+    if (!access || !canAdmin(access.role, 'verify')) throw new Error('Not found')
+    const { supabaseAdmin } = await import('@/integrations/supabase/client.server')
+    const db = loose(supabaseAdmin)
+    const cols = { users: 'id,username,display_name,public_id,verified', convs: 'id,title,kind,verified' }
+    if (data.action === 'set') {
+      if (!data.kind || !data.id || typeof data.value !== 'boolean') throw new Error('بيانات ناقصة')
+      const r = await db.from(data.kind === 'user' ? 'profiles' : 'conversations').update({ verified: data.value }).eq('id', data.id)
+      if (r.error) throw new Error(r.error.message.includes('verified') ? 'شغّل ملف flux_v9.sql الأول' : r.error.message)
+      await db.from('audit_log').insert({ actor_id: context.userId, action: data.value ? 'verify' : 'unverify', target_id: data.id, details: { kind: data.kind } })
+      return { ok: true }
+    }
+    if (data.action === 'list') {
+      const u = await db.from('profiles').select(cols.users).eq('verified', true).order('username').limit(200)
+      const g = await db.from('conversations').select(cols.convs).eq('verified', true).limit(200)
+      if (u.error) throw new Error('شغّل ملف flux_v9.sql الأول')
+      return { users: (u.data ?? []) as Row[], groups: (g.data ?? []) as Row[] }
+    }
+    const q = (data.q ?? '').replace(/[^\p{L}\p{N}_@.\- ]/gu, '').replace(/^@/, '').trim()
+    if (q.length < 2) return { users: [] as Row[], groups: [] as Row[] }
+    const u = await db.from('profiles').select(cols.users).or(`username.ilike.%${q}%,display_name.ilike.%${q}%,public_id.eq.${q}`).limit(25)
+    const g = await db.from('conversations').select(cols.convs).neq('kind', 'direct').ilike('title', `%${q}%`).limit(25)
+    return { users: (u.data ?? []) as Row[], groups: (g.data ?? []) as Row[] }
+  })
+type Row = { id: string; username?: string; display_name?: string | null; public_id?: string | null; title?: string | null; kind?: string; verified?: boolean }
