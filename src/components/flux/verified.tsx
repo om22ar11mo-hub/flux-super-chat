@@ -21,3 +21,11 @@ export function OfficialAvatar({ small = false, size }: { small?: boolean; size?
   const s = size ?? (small ? 38 : 50)
   return <span className="fx-official-av" style={{ width: s, height: s }} aria-hidden><Logo mark /></span>
 }
+
+/** The colored FLUX mark on a glass tile + the word: the brand block at the top of the chat list (replaces the bare logo). */
+export function BrandLogo({ compact = false }: { compact?: boolean }) {
+  return <span className="fx-brand" dir="ltr">
+    <span className="fx-brand-tile" aria-hidden><Logo mark /></span>
+    {!compact && <b className="fx-brand-w">FLUX</b>}
+  </span>
+}
