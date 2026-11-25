@@ -251,7 +251,7 @@ export const adminCommunity=createServerFn({method:'POST'}).middleware([requireS
 export const adminVerify = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({
-    action: z.enum(['list', 'search', 'set']),
+    action: z.enum(['list', 'search', 'groups', 'set']),
     q: z.string().trim().max(60).optional(),
     kind: z.enum(['user', 'conversation']).optional(),
     id: z.string().uuid().optional(),
@@ -276,10 +276,13 @@ export const adminVerify = createServerFn({ method: 'POST' })
       if (u.error) throw new Error('شغّل ملف flux_v9.sql الأول')
       return { users: (u.data ?? []) as Row[], groups: (g.data ?? []) as Row[] }
     }
+    if (data.action === 'groups') {
+      const g = await db.from('conversations').select(cols.convs).neq('kind', 'direct').order('title').limit(300)
+      return { users: [] as Row[], groups: (g.data ?? []) as Row[] }
+    }
     const q = (data.q ?? '').replace(/[^\p{L}\p{N}_@.\- ]/gu, '').replace(/^@/, '').trim()
     if (q.length < 2) return { users: [] as Row[], groups: [] as Row[] }
     const u = await db.from('profiles').select(cols.users).or(`username.ilike.%${q}%,display_name.ilike.%${q}%,public_id.eq.${q}`).limit(25)
-    const g = await db.from('conversations').select(cols.convs).neq('kind', 'direct').ilike('title', `%${q}%`).limit(25)
-    return { users: (u.data ?? []) as Row[], groups: (g.data ?? []) as Row[] }
+    return { users: (u.data ?? []) as Row[], groups: [] as Row[] }
   })
 type Row = { id: string; username?: string; display_name?: string | null; public_id?: string | null; title?: string | null; kind?: string; verified?: boolean }
