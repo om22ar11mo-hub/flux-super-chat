@@ -95,15 +95,40 @@ export async function compressImage(file: File, maxSide = 1600): Promise<File> {
   } catch { return file }
 }
 
+/** Upload with real progress (XHR to a signed upload URL). Returns false when it could not be done this way, so the caller falls back. */
+async function uploadWithProgress(bucket: string, path: string, file: File, onProgress: (pct: number) => void): Promise<boolean> {
+  try {
+    const signed = await supabase.storage.from(bucket).createSignedUploadUrl(path)
+    if (signed.error || !signed.data?.signedUrl) return false
+    return await new Promise<boolean>(resolve => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('PUT', signed.data.signedUrl)
+      xhr.upload.onprogress = e => { if (e.lengthComputable && e.total > 0) onProgress((e.loaded / e.total) * 100) }
+      xhr.onload = () => resolve(xhr.status >= 200 && xhr.status < 300)
+      xhr.onerror = () => resolve(false)
+      xhr.onabort = () => resolve(false)
+      const body = new FormData()
+      body.append('cacheControl', '31536000')
+      body.append('', file)
+      xhr.send(body)
+    })
+  } catch { return false }
+}
+
 export async function uploadMedia(
   fileIn: File,
   userId: string,
   conversationId?: string,
-  bucket = 'attachments'
+  bucket = 'attachments',
+  onProgress?: (pct: number) => void
 ): Promise<{ path: string | null; error?: string }> {
   const file = await compressImage(fileIn, bucket === 'avatars' ? 512 : 1600)
   const safe = file.name.replace(/[^\w.\-]/g, '_').slice(-80) || 'file'
   const prefix = conversationId ? `${conversationId}/${userId}` : userId
+  if (onProgress) {
+    const p1 = `${prefix}/${crypto.randomUUID()}-${safe}`
+    if (await uploadWithProgress(bucket, p1, file, onProgress)) { onProgress(100); return { path: p1 } }
+  }
   const path = `${prefix}/${crypto.randomUUID()}-${safe}`
   const { error } = await supabase.storage.from(bucket).upload(path, file, {
     contentType: file.type || 'application/octet-stream',
