@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Lock, LockOpen, Mail, TriangleAlert } from 'lucide-react'
 import { checkPin, readLock, wipeLocalData } from '@/lib/flux/applock'
 import { supabase } from '@/integrations/supabase/client'
@@ -8,11 +8,23 @@ import { supabase } from '@/integrations/supabase/client'
  * in both light and dark mode. When the last digit is typed the dots ripple like a wave, gather, spin, and then either
  * the app opens at once (right PIN, no message) or the dots turn into a red X (wrong PIN).
  */
-type Anim = '' | 'wave' | 'gather' | 'spin' | 'vanish'
+type Anim = '' | 'wave' | 'gather' | 'spin' | 'vanish' | 'ring'
 type Sheet = null | 'warn' | 'sending' | 'done' | 'err'
 const MAX_FAILS = 5
 const PITCH = 29 // dot width 13 + gap 16
 const RING = 18
+
+/** One glass key. It keeps its own pressed state, so pressing it never re-renders the other keys or the dots. */
+const Key = memo(function Key({ k, onKey }: { k: string; onKey: (k: string) => void }) {
+  const [down, setDown] = useState(false)
+  const up = () => setDown(false)
+  return <button type="button" className={`fxk ${down ? 'down' : ''}`} aria-label={k}
+    onPointerDown={e => { if (e.pointerType === 'mouse' && e.button !== 0) return; setDown(true); onKey(k) }}
+    onPointerUp={up} onPointerLeave={up} onPointerCancel={up}
+    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onKey(k) } }}>
+    <i className="fxk-sh" /><i className="fxk-bg" /><i className="fxk-fill" /><i className="fxk-rim" /><span>{k}</span>
+  </button>
+})
 
 export function AppLock() {
   const [locked, setLocked] = useState(() => !!readLock())
@@ -23,7 +35,6 @@ export function AppLock() {
   const [busy, setBusy] = useState(false)
   const [bad, setBad] = useState(false)
   const [opening, setOpening] = useState(false)
-  const [down, setDown] = useState('')
   const [sheet, setSheet] = useState<Sheet>(null)
   const [email, setEmail] = useState('')
   const fails = useRef(0)
@@ -32,7 +43,7 @@ export function AppLock() {
   const later = (ms: number, f: () => void) => { timers.current.push(window.setTimeout(f, ms)) }
   useEffect(() => () => { timers.current.forEach(clearTimeout) }, [])
 
-  const known = readLock()?.len ?? 0 // 0 = an older lock that never saved its length
+  const [known, setKnown] = useState(() => readLock()?.len ?? 0) // 0 = an older lock that never saved its length
   const slots = known || Math.max(4, pin.length)
 
   useEffect(() => {
@@ -40,7 +51,7 @@ export function AppLock() {
       const l = readLock()
       if (!l) return
       if (document.visibilityState === 'hidden') hiddenAt.current = Date.now()
-      else if (hiddenAt.current && Date.now() - hiddenAt.current > l.delay * 1000) { setPin(''); setMsg(''); setAnim(''); setBad(false); setOpening(false); setBusy(false); setLocked(true) }
+      else if (hiddenAt.current && Date.now() - hiddenAt.current > l.delay * 1000) { setKnown(l.len ?? 0); setPin(''); setMsg(''); setAnim(''); setBad(false); setOpening(false); setBusy(false); setLocked(true) }
     }
     document.addEventListener('visibilitychange', onVis)
     return () => document.removeEventListener('visibilitychange', onVis)
@@ -50,11 +61,17 @@ export function AppLock() {
   const finish = useCallback((ok: boolean, count: number) => {
     setBusy(true)
     setAnim('wave')
-    later(300 + count * 40, () => setAnim('gather'))
-    later(300 + count * 40 + 230, () => setAnim('spin'))
-    later(300 + count * 40 + 230 + 340, () => {
+    const t1 = 220 + count * 30, t2 = t1 + 170, t3 = t2 + 280
+    later(t1, () => setAnim('gather'))
+    later(t2, () => setAnim('spin'))
+    later(t3, () => {
+      if (ok) {
+        // the merged orb turns into a ring that draws itself, then a check mark, then the app opens
+        fails.current = 0; setAnim('ring')
+        later(430, () => { setOpening(true); later(360, () => { setLocked(false); setPin(''); setAnim(''); setOpening(false); setBusy(false) }) })
+        return
+      }
       setAnim('vanish')
-      if (ok) { fails.current = 0; setOpening(true); later(480, () => { setLocked(false); setPin(''); setAnim(''); setOpening(false); setBusy(false) }); return }
       fails.current += 1
       setBad(true)
       try { navigator.vibrate?.(140) } catch { /* not supported */ }
@@ -63,6 +80,8 @@ export function AppLock() {
     })
   }, [])
 
+  const pressRef = useRef<(d: string) => void>(() => {})
+  const onKey = useCallback((d: string) => pressRef.current(d), [])
   async function press(d: string) {
     if (busy || wait > 0 || sheet) return
     const max = known || 6
@@ -74,6 +93,7 @@ export function AppLock() {
     if (next.length >= 4 && (await checkPin(next))) { finish(true, next.length); return }
     if (next.length === 6) finish(false, 6)
   }
+  pressRef.current = d => { void press(d) }
   const back = () => { if (!busy && pin.length) setPin(p => p.slice(0, -1)) }
 
   async function startReset() {
@@ -104,22 +124,22 @@ export function AppLock() {
       <h3>أدخل الرقم السري</h3>
       <p className={`fxl-msg ${bad || wait > 0 ? 'bad' : ''}`} aria-live="polite">{hint}</p>
       <div className="fxl-stage">
-        <div className={`fxl-sp ${anim === 'wave' ? 'wave' : ''} ${anim === 'gather' || anim === 'spin' || anim === 'vanish' ? 'gather' : ''} ${anim === 'spin' || anim === 'vanish' ? 'spin' : ''} ${anim === 'vanish' ? 'vanish' : ''}`}>
+        <div className={`fxl-sp ${anim === 'wave' ? 'wave' : ''} ${anim === 'gather' || anim === 'spin' || anim === 'vanish' || anim === 'ring' ? 'gather' : ''} ${anim === 'spin' || anim === 'vanish' || anim === 'ring' ? 'spin' : ''} ${anim === 'vanish' || anim === 'ring' ? 'vanish' : ''}`}>
           {Array.from({ length: slots }, (_, i) => {
             const a = (i * 2 * Math.PI) / slots - Math.PI / 2
-            return <span key={i} className={`fxl-dot ${i < pin.length ? 'on' : ''}`} style={{ animationDelay: `${i * 40}ms`, ['--gx' as string]: `${RING * Math.cos(a) - (i - c) * PITCH}px`, ['--gy' as string]: `${RING * Math.sin(a)}px` }} />
+            return <span key={i} className={`fxl-dot ${i < pin.length ? 'on' : ''}`} style={{ animationDelay: `${i * 30}ms`, ['--gx' as string]: `${RING * Math.cos(a) - (i - c) * PITCH}px`, ['--gy' as string]: `${RING * Math.sin(a)}px` }} />
           })}
         </div>
         <span className={`fxl-x ${bad ? 'show' : ''}`}><i /><i /></span>
+        <svg className={`fxl-ring ${anim === 'ring' ? 'show' : ''}`} viewBox="0 0 64 64" aria-hidden>
+          <defs><linearGradient id="fxlrg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="var(--primary, #7c6df2)" /><stop offset="1" stopColor="#ff5fa0" /></linearGradient></defs>
+          <circle className="rg" cx="32" cy="32" r="26" pathLength={100} />
+          <path className="ck" d="M20 33.5l8 8 16-17" pathLength={100} />
+        </svg>
         <span className={`fxl-burst ${opening ? 'go' : ''}`} />
       </div>
       <div className="fxl-pad">
-        {keys.map((k, i) => k === ''
-          ? <span key={i} className="fxl-gap" />
-          : <button key={i} type="button" className={`fxk ${down === k ? 'down' : ''}`} aria-label={k} onClick={() => void press(k)}
-              onPointerDown={() => setDown(k)} onPointerUp={() => setDown('')} onPointerLeave={() => setDown('')} onPointerCancel={() => setDown('')}>
-              <i className="fxk-sh" /><i className="fxk-bg" /><i className="fxk-rim" /><span>{k}</span>
-            </button>)}
+        {keys.map((k, i) => k === '' ? <span key={i} className="fxl-gap" /> : <Key key={i} k={k} onKey={onKey} />)}
       </div>
       <div className="fxl-bar">
         <button type="button" className="fxl-tx" onClick={() => { if (!busy) setSheet('warn') }}>نسيت؟</button>
