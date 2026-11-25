@@ -1,6 +1,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { BadgeCheck, Headset } from 'lucide-react'
+import { Headset } from 'lucide-react'
+import { VerifiedBadge, OfficialAvatar } from './verified'
+import { DotGridWave } from './fx-ui'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { Button } from '@/components/ui/button'
@@ -91,9 +93,9 @@ export function InboxList({ uid, rows, show }: { uid: string; rows: ListRow[]; s
 
   const extra: ListRow[] = []
   if (show && lastBc) extra.push({ key: 'inbox-flux', at: lastBc.created_at, node: <Button key="inbox-flux" variant="ghost" className="contact-row no-select" onClick={() => { putSeen(uid, 'bc', lastBc.created_at); void db.from('broadcast_reads').upsert(bcs.map(b => ({ broadcast_id: b.id, user_id: uid })), { onConflict: 'broadcast_id,user_id', ignoreDuplicates: true }); setOpen('flux') }}>
-    <span className="setting-icon avatar-0"><BadgeCheck /></span>
+    <OfficialAvatar size={50} />
     <div className="contact-copy">
-      <span className="contact-name">FLUX <BadgeCheck size={14} style={{ color: '#2ea0ff' }} /></span>
+      <span className="contact-name"><span className="fx-vname"><span className="fx-vname-t">FLUX</span><VerifiedBadge size={18} /></span></span>
       <span className="contact-excerpt">{lastBc.body}</span>
     </div>
     <div className="contact-meta"><time>{dayLabel(lastBc.created_at)}</time>{unreadBc > 0 && <b>{unreadBc}</b>}</div>
@@ -101,7 +103,7 @@ export function InboxList({ uid, rows, show }: { uid: string; rows: ListRow[]; s
   if (show && threadId) extra.push({ key: 'inbox-support', at: lastSup?.created_at ?? '', node: <Button key="inbox-support" variant="ghost" className="contact-row no-select" onClick={() => { if (lastSup) putSeen(uid, 'sup', lastSup.created_at); setOpen('support') }}>
     <span className="setting-icon avatar-1"><Headset /></span>
     <div className="contact-copy">
-      <span className="contact-name">FLUX Team <BadgeCheck size={14} style={{ color: '#2ea0ff' }} /></span>
+      <span className="contact-name"><span className="fx-vname"><span className="fx-vname-t">FLUX Team</span><VerifiedBadge size={18} /></span></span>
       <span className="contact-excerpt">{lastSup ? lastSup.body : 'كلّم فريق الدعم'}</span>
     </div>
     <div className="contact-meta">{lastSup && <time>{dayLabel(lastSup.created_at)}</time>}{unreadSup > 0 && <b>{unreadSup}</b>}</div>
@@ -119,7 +121,7 @@ export function InboxList({ uid, rows, show }: { uid: string; rows: ListRow[]; s
 /** Image / video / file attached to an announcement. */
 function BcMedia({ path, kind, name }: { path: string; kind: string; name: string }) {
   const url = useSignedUrl('announcements', path)
-  if (!url) return <small style={{ display: 'block', opacity: .6 }}>جاري التحميل…</small>
+  if (!url) return <span style={{ display: 'inline-block', padding: 6 }}><DotGridWave size={28} /></span>
   if (kind === 'image') return <img loading="lazy" decoding="async" src={url} alt={name} style={{ maxWidth: '100%', borderRadius: 10, display: 'block', marginBottom: 6 }} />
   if (kind === 'video') return <video src={url} controls playsInline style={{ maxWidth: '100%', borderRadius: 10, display: 'block', marginBottom: 6 }} />
   return <a href={url} target="_blank" rel="noopener noreferrer" style={{ display: 'block', marginBottom: 6, color: 'inherit', textDecoration: 'underline' }}>📎 {name}</a>
@@ -196,7 +198,7 @@ export function SupportSheet({ uid, onClose }: { uid: string; onClose: () => voi
     <div dir="rtl">
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
         <span style={{ display: 'grid', placeItems: 'center', width: 44, height: 44, borderRadius: 14, background: 'var(--primary, #6d5dfc)', color: '#fff' }}><Logo /></span>
-        <span style={{ display: 'flex', flexDirection: 'column' }}><b>FLUX Team <BadgeCheck size={16} style={{ color: '#2ea0ff', verticalAlign: 'middle' }} /></b><small style={{ opacity: .65 }}>الدعم الرسمي</small></span>
+        <span style={{ display: 'flex', flexDirection: 'column' }}><b className="fx-vname"><span className="fx-vname-t">FLUX Team</span><VerifiedBadge size={19} /></b><small style={{ opacity: .65 }}>الدعم الرسمي</small></span>
       </div>
       {msgs.length === 0 && <p className="fx-vault-text">ابعت رسالتك وفريق FLUX هيرد عليك هنا.</p>}
       <div style={listStyle}>
