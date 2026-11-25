@@ -7,12 +7,14 @@ import { supabase } from '@/integrations/supabase/client'
 import { signedUrl } from '@/lib/flux/media'
 import { Avatar } from './primitives'
 import { useI18n } from '@/lib/flux/i18n'
+import { VName } from './verified'
+import { FxLoading } from './fx-ui'
 
 /* ------------------------------------------------------------------ */
 /* Shared lightweight types (structurally compatible with messenger)   */
 /* ------------------------------------------------------------------ */
 export interface OPerson { id: string; username: string; display_name: string | null; avatar_url?: string | null; public_id?: string }
-export interface OConv { id: string; kind: string; members: string[]; favorite: boolean; lastBody: string; self?: boolean | undefined; channel?: boolean | undefined; ownerId?: string | undefined; communityId?: string | undefined }
+export interface OConv { id: string; kind: string; members: string[]; favorite: boolean; lastBody: string; verified?: boolean | undefined; self?: boolean | undefined; channel?: boolean | undefined; ownerId?: string | undefined; communityId?: string | undefined }
 export interface OStatus { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string }
 
 const pname = (p?: OPerson) => (p ? p.display_name || p.username : 'مستخدم')
@@ -146,7 +148,49 @@ export function MessageMenu({ msg, isMe, canModerate, onReport, onInfo, onPin, p
 /* ------------------------------------------------------------------ */
 /* Chat row menu (long press on a conversation)                        */
 /* ------------------------------------------------------------------ */
-export function ChatRowMenu({ conv, name, pinned, muted, archived, onClose, onOpen, onPin, onMute, onArchive, onFavorite, onHide, onDelete }: {
+/** iPhone-style peek: the last messages of a chat, scrollable, without opening it (nothing is marked as read). */
+type PeekMsg = { id: string; sender_id: string; body: string; kind: string; created_at: string; deleted_at?: string | null }
+const peekText = (m: PeekMsg) => m.deleted_at ? 'اتمسحت الرسالة دي'
+  : m.kind === 'text' ? m.body.replace(/⟦story:[0-9a-f-]{36}⟧\n?/, '↩️ رد على حالة: ')
+  : m.body.startsWith('⟦sticker⟧') ? '🏷️ ملصق'
+  : m.kind === 'image' ? '📷 صورة' : m.kind === 'video' ? '🎬 فيديو' : m.kind === 'voice' ? '🎤 رسالة صوتية' : `📎 ${m.body}`
+const peekTime = (iso: string) => new Date(iso).toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' })
+const peekDay = (iso: string) => new Date(iso).toLocaleDateString('ar', { weekday: 'long', day: 'numeric', month: 'short' })
+
+function PeekList({ conv, selfId, people }: { conv: OConv; selfId: string; people: Record<string, OPerson> }) {
+  const [rows, setRows] = useState<PeekMsg[] | null>(null)
+  const end = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      const r = await supabase.from('messages').select('id,sender_id,body,kind,created_at,deleted_at').eq('conversation_id', conv.id).order('created_at', { ascending: false }).limit(40)
+      if (alive) setRows(((r.data ?? []) as unknown as PeekMsg[]).reverse())
+    })()
+    return () => { alive = false }
+  }, [conv.id])
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [rows])
+  if (rows === null) return <div className="fx-peeklist"><FxLoading size={34} text="" /></div>
+  if (!rows.length) return <div className="fx-peeklist"><small style={{ textAlign: 'center', opacity: .6 }}>مفيش رسائل لسه.</small></div>
+  const group = conv.kind !== 'direct'
+  return <div className="fx-peeklist" dir="rtl">
+    {rows.map((m, i) => {
+      const prev = rows[i - 1]
+      const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(m.created_at).toDateString()
+      const mine = m.sender_id === selfId
+      return <div key={m.id} style={{ display: 'contents' }}>
+        {newDay && <span className="fx-pday">{peekDay(m.created_at)}</span>}
+        <div className={`fx-pb ${mine ? 'out' : 'in'}`}>
+          {group && !mine && (!prev || prev.sender_id !== m.sender_id || newDay) && <b>{pname(people[m.sender_id])}</b>}
+          {peekText(m)}
+          <time>{peekTime(m.created_at)}</time>
+        </div>
+      </div>
+    })}
+    <div ref={end} />
+  </div>
+}
+
+export function ChatRowMenu({ conv, name, selfId, people, pinned, muted, archived, onClose, onOpen, onPin, onMute, onArchive, onFavorite, onHide, onDelete }: {
   conv: OConv; name: string; selfId: string; people: Record<string, OPerson>
   pinned: boolean; muted: boolean; archived: boolean
   onClose: () => void; onOpen: () => void; onPin: () => void; onMute: () => void; onArchive: () => void; onFavorite: () => void; onHide: () => void; onDelete: () => void
@@ -154,10 +198,13 @@ export function ChatRowMenu({ conv, name, pinned, muted, archived, onClose, onOp
   const { tr } = useI18n()
   return <Backdrop onClose={onClose}>
     <div className="fx-row-menu">
-      <button type="button" className="fx-peek" onClick={onOpen}>
-        <div className="fx-peek-head"><b>{name}</b></div>
-        <div className="fx-peek-body"><div className="fx-bubble in">{conv.lastBody || '…'}</div></div>
-      </button>
+      <div className="fx-peekcard">
+        <header>
+          <span className="grow"><b><VName name={name} verified={conv.verified} size={17} /></b><small>معاينة · الرسائل مش بتتعلّم كمقروءة</small></span>
+          <button type="button" className="fx-open" onClick={onOpen}>فتح</button>
+        </header>
+        <PeekList conv={conv} selfId={selfId} people={people} />
+      </div>
       <div className="fx-actions">
         <button type="button" className="fx-action" onClick={onPin}>{pinned ? tr('unpin') : tr('pin')}<Pin size={17} /></button>
         <button type="button" className="fx-action" onClick={onMute}>{muted ? tr('unmute') : tr('mute')}{muted ? <Bell size={17} /> : <BellOff size={17} />}</button>
