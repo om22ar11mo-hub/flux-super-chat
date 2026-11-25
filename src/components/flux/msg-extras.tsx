@@ -4,6 +4,8 @@ import { supabase } from '@/integrations/supabase/client'
 import { useSignedUrl } from '@/lib/flux/media'
 import { Avatar } from './primitives'
 import { Sheet } from './overlays'
+import { readReceiptsOn } from '@/lib/flux/privacy'
+import { FxLoading } from './fx-ui'
 
 type P = { id: string; username: string;  display_name?: string | null }
 const nm = (p?: P) => (p ? p.display_name || p.username : 'مستخدم')
@@ -58,9 +60,14 @@ export function MessageInfoSheet({ msg, convId, memberIds, communityId, selfId, 
   useEffect(() => {
     let alive = true
     void (async () => {
-      const r = await supabase.from('conversation_members').select('user_id,last_read_at').eq('conversation_id', convId)
+      // what others may see is receipt_read_at (v9 SQL); without the column the old last_read_at is used
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const sbx = supabase as any
+      let r = await sbx.from('conversation_members').select('user_id,receipt_read_at').eq('conversation_id', convId)
+      const viaReceipt = !r.error
+      if (!viaReceipt) r = await sbx.from('conversation_members').select('user_id,last_read_at').eq('conversation_id', convId)
       const byId = new Map<string, string | null>()
-      for (const x of (r.data ?? []) as { user_id: string; last_read_at: string | null }[]) byId.set(x.user_id, x.last_read_at)
+      for (const x of (r.data ?? []) as { user_id: string; receipt_read_at?: string | null; last_read_at?: string | null }[]) byId.set(x.user_id, (viaReceipt ? x.receipt_read_at : x.last_read_at) ?? null)
       // everyone the chat knows as a member (rooms / communities too) who has no read-row yet counts as "not seen"
       for (const id of memberIds ?? []) if (!byId.has(id)) byId.set(id, null)
       if (communityId) {
@@ -82,14 +89,15 @@ export function MessageInfoSheet({ msg, convId, memberIds, communityId, selfId, 
   return <Sheet title="تفاصيل الرسالة" onClose={onClose}>
     <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <small>اتبعتت: {fmt(msg.created_at)}</small>
-      {rows === null && <p className="fx-vault-text">جاري التحميل…</p>}
-      {rows !== null && <>
+      {rows === null && <FxLoading />}
+      {rows !== null && !readReceiptsOn(selfId) && <p className="fx-vault-text">إيصالات القراءة مقفولة عندك، فمش هتشوف مين شاف الرسالة. تقدر تفتحها من الإعدادات ← الخصوصية.</p>}
+      {rows !== null && readReceiptsOn(selfId) && <>
         <h4 className="fx-label" style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#2ea0ff' }}><CheckCheck size={16} /> شافها ({read.length})</h4>
         {read.length === 0 && <small style={{ opacity: .6 }}>لسه محدش شافها.</small>}
         {read.map(r => row(r, true))}
         <h4 className="fx-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Check size={16} /> لسه ما شافهاش ({unread.length})</h4>
         {unread.map(r => row(r, false))}
-        <small style={{ opacity: .6 }}>«شافها» معناها فتح المحادثة بعد وقت إرسال الرسالة.</small>
+        <small style={{ opacity: .6 }}>«شافها» معناها فتح المحادثة بعد وقت إرسال الرسالة. اللي قافلين إيصالات القراءة بيظهروا «لسه» حتى لو قرأوا.</small>
       </>}
     </div>
   </Sheet>
