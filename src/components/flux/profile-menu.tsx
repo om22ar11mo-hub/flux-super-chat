@@ -1,15 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Phone, Video, MessageCircle, Image as ImageIcon, Pencil, Info, Flag } from 'lucide-react'
+import { Phone, Video, MessageCircle, Image as ImageIcon, Pencil, Info, Flag, Copy } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { Avatar } from './primitives'
 import { Sheet } from './overlays'
 import { ReportSheet } from './report-sheet'
+import { VName, VerifiedBadge, OfficialAvatar } from './verified'
+import { copyText } from './fx-ui'
+import { useOfficialId } from '@/lib/flux/official'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any
 
-type P = { id: string; username: string; display_name?: string | null; public_id?: string | null }
+type P = { id: string; username: string; display_name?: string | null; public_id?: string | null; verified?: boolean | null | undefined }
 
 /** Tap on someone's photo: view photo, call, message, info, and give them your own private name. */
 export function ProfileMenu({ person, avatar, isSelf, onClose, onViewPhoto, onCall, onMessage, onRenamed }: {
@@ -22,6 +25,9 @@ export function ProfileMenu({ person, avatar, isSelf, onClose, onViewPhoto, onCa
   const [name, setName] = useState(person.display_name || person.username)
   const [busy, setBusy] = useState(false)
   const [reporting, setReporting] = useState(false)
+  const officialId = useOfficialId()
+  const official = person.id === officialId
+  const verified = official || !!person.verified
 
   useEffect(() => {
     let alive = true
@@ -46,8 +52,9 @@ export function ProfileMenu({ person, avatar, isSelf, onClose, onViewPhoto, onCa
   return <Sheet title={person.display_name || person.username} onClose={onClose}>
     <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'stretch' }}>
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-        <Avatar name={person.display_name || person.username} src={avatar} />
-        <b>{person.display_name || person.username}</b>
+        {official ? <OfficialAvatar size={84} /> : <Avatar name={person.display_name || person.username} src={avatar} />}
+        <b style={{ fontSize: 17 }}><VName name={official ? 'FLUX' : (person.display_name || person.username)} verified={verified} size={21} /></b>
+        {verified && <span className="fx-official-chip"><VerifiedBadge size={13} /> {official ? 'حساب رسمي' : 'حساب موثّق'}</span>}
         <small dir="ltr">@{person.username}</small>
       </div>
       {avatar && btn(<ImageIcon size={18} />, 'عرض الصورة', () => { onViewPhoto(avatar); onClose() })}
@@ -56,8 +63,8 @@ export function ProfileMenu({ person, avatar, isSelf, onClose, onViewPhoto, onCa
       {!isSelf && btn(<Video size={18} />, 'مكالمة فيديو', () => { onCall('video'); onClose() })}
       {btn(<Info size={18} />, showInfo ? 'إخفاء المعلومات' : 'معلومات', () => setShowInfo(s => !s))}
       {showInfo && <div className="fx-vault-text">
-        <p>اسم المستخدم: <b dir="ltr">@{person.username}</b> (ثابت)</p>
-        {person.public_id && <p>المعرّف: <b dir="ltr">{person.public_id}</b></p>}
+        <p className="fx-copyline">اسم المستخدم: <b dir="ltr">@{person.username}</b> (ثابت) <button type="button" aria-label="نسخ اسم المستخدم" onClick={() => void copyText('@' + person.username, 'اتنسخ اسم المستخدم')}><Copy size={15} /></button></p>
+        {person.public_id && <p className="fx-copyline">المعرّف: <b dir="ltr">{person.public_id}</b> <button type="button" aria-label="نسخ المعرّف" onClick={() => void copyText(person.public_id ?? '', 'اتنسخ المعرّف')}><Copy size={15} /></button></p>}
         <p>{bio ? bio : 'مفيش نبذة.'}</p>
       </div>}
       {!isSelf && btn(<Pencil size={18} />, 'تغيير الاسم عندي', () => setEditing(e => !e))}
