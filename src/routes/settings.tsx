@@ -10,7 +10,8 @@ import { Avatar } from '@/components/flux/primitives'
 import { ThemePicker } from '@/components/flux/theme'
 import { useChatPrefs } from '@/components/flux/overlays'
 import { usernameSchema, isReservedName } from '@/lib/flux/rules'
-import { usePrivacy } from '@/lib/flux/privacy'
+import { usePrivacy, fetchVerified } from '@/lib/flux/privacy'
+import { VName, VerifiedBadge } from '@/components/flux/verified'
 import type { PhotoVis } from '@/lib/flux/privacy'
 import { FxSwitch, FxLoading } from '@/components/flux/fx-ui'
 import { signedUrl } from '@/lib/flux/media'
@@ -51,7 +52,9 @@ function SettingsPage() {
   const [busy, setBusy] = useState(false)
   const [supportOpen, setSupportOpen] = useState(false)
   const [p, setP] = useState({ display_name: '', username: '', bio: '', public_id: '', avatar: '' })
+  const [verified, setVerified] = useState(false)
   useEffect(() => { void (async () => { const { data } = await supabase.auth.getUser(); if (!data.user) { void navigate({ to: '/auth' }); return } setUid(data.user.id); setEmail(data.user.email ?? ''); setCreated(data.user.created_at); const r = await supabase.from('profiles').select('*').eq('id', data.user.id).single(); if (r.data) setP({ display_name: r.data.display_name, username: r.data.username, bio: r.data.bio, public_id: r.data.public_id, avatar: await signedUrl('avatars', r.data.avatar_url) }) })() }, [navigate])
+  useEffect(() => { if (uid) void fetchVerified(uid).then(setVerified) }, [uid])
 
   async function save() {
     setBusy(true)
@@ -80,7 +83,8 @@ function SettingsPage() {
 
   const hero = <section className="acct-hero">
     <button type="button" className="acct-avatar" onClick={() => fileRef.current?.click()} aria-label={tr('change_photo')}><Avatar name={p.display_name || p.username || 'F'} src={p.avatar} /><i><Camera size={15} /></i></button>
-    <h2>{p.display_name || p.username}</h2>
+    <h2><VName name={p.display_name || p.username} verified={verified} size={22} /></h2>
+    {verified && <span className="fx-official-chip" style={{ alignSelf: 'center' }}><VerifiedBadge size={13} /> حسابك موثّق</span>}
     <p dir="ltr">@{p.username}</p>
   </section>
 
