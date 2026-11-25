@@ -15,9 +15,9 @@ import { useFluxCall } from './call'
 import { useVault } from './vault'
 import { toast } from 'sonner'
 
-export type Person = { id: string; username: string; display_name: string | null; avatar_url: string | null; public_id: string }
+export type Person = { id: string; username: string; display_name: string | null; avatar_url: string | null; public_id: string; verified?: boolean | null | undefined }
 
-export type Conv = { id: string; kind: string; title: string | null; members: string[]; self?: boolean; peer?: Person | undefined; favorite: boolean; lastBody: string; lastAt: string; unread: number; mentions?: number; lastRead?: string | undefined; communityId?: string | undefined; channel?: boolean; ownerId?: string | undefined }
+export type Conv = { id: string; kind: string; title: string | null; members: string[]; self?: boolean; peer?: Person | undefined; favorite: boolean; lastBody: string; lastAt: string; unread: number; mentions?: number; lastRead?: string | undefined; communityId?: string | undefined; channel?: boolean; ownerId?: string | undefined; verified?: boolean | undefined }
 
 export type Msg = { id: string; body: string; kind: string; attachment_path: string | null; sender_id: string; created_at: string; reply_to: string | null; deleted_at: string | null; updated_at?: string | null; conversation_id?: string; _k?: string; _local?: string }
 
