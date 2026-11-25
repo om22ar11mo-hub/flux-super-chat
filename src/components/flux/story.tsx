@@ -3,13 +3,16 @@ import { X, Eye, Volume2, VolumeX, Type, Image as ImageIcon, Send, Clock, Loader
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { signedUrl, useSignedUrl, agoLabel, uploadMedia } from '@/lib/flux/media'
+import { startUpload, setUploadPct, endUpload } from '@/lib/flux/uploads'
+import { InfinityTrail, LikeBurst } from './fx-ui'
+import { VerifiedBadge, VName, OfficialAvatar } from './verified'
 import { Avatar } from './primitives'
 import { VideoTrimmer } from './trimmer'
 import { Sheet } from './overlays'
 import { useOfficialId } from '@/lib/flux/official'
 
 export interface SStatus { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string; expires_at?: string | null; bg?: string | null; audience_mode?: string | null; audience_ids?: string[] | null; allow_repost?: boolean | null; reposted_from?: string | null }
-interface SPerson { id: string; username: string; display_name: string | null }
+interface SPerson { id: string; username: string; display_name: string | null; verified?: boolean | null | undefined }
 const pname = (p?: SPerson) => (p ? p.display_name || p.username : 'مستخدم')
 
 export const STORY_BGS = [
@@ -244,8 +247,8 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
     <div className="fx-story-stage">
       <div className="fx-story-bars">{list.map((_, k) => <i key={k}><b style={{ width: k < i ? '100%' : k === i ? `${p * 100}%` : '0%' }} /></i>)}</div>
       <div className="fx-story-head">
-        <Avatar name={pname(person)} src={avatars[s.user_id]} small />
-        <div className="fx-story-who"><b>{mine ? 'حالتي' : pname(person)}</b><small>{s.reposted_from ? '↻ ريبوست · ' : ''}{agoLabel(s.created_at)}{left !== null && ` · تنتهي بعد ${left || 1} س`}</small></div>
+        {isOfficial ? <OfficialAvatar size={40} /> : <Avatar name={pname(person)} src={avatars[s.user_id]} small />}
+        <div className="fx-story-who"><b>{mine ? 'حالتي' : <VName name={isOfficial ? 'FLUX' : pname(person)} verified={isOfficial || !!person?.verified} size={19} />}</b><small>{isOfficial && <span className="fx-official-chip"><VerifiedBadge size={12} /> حساب رسمي</span>}{isOfficial ? ' ' : ''}{s.reposted_from ? '↻ ريبوست · ' : ''}{agoLabel(s.created_at)}{left !== null && ` · تنتهي بعد ${left || 1} س`}</small></div>
         {!mine && s.allow_repost !== false && <button type="button" aria-label="إعادة نشر" onClick={() => void repost()}><Repeat2 size={20} /></button>}
         {!mine && onReport && <button type="button" aria-label="إبلاغ" onClick={() => { onReport(s); onClose() }}><Flag size={19} /></button>}
         {mine && <button type="button" aria-label="خيارات" onClick={() => setMenu(true)}><MoreVertical size={20} /></button>}
@@ -260,7 +263,7 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
           onLoadedData={() => { setReady(true) }} onPlaying={() => setBuffering(false)} onWaiting={() => setBuffering(true)}
           onTimeUpdate={e => { const v = e.currentTarget; if (v.duration) { elapsed.current = v.currentTime * 1000; setP(v.currentTime / v.duration) } }}
           onEnded={goNext} />}
-        {(buffering && s.media_path) && <div className="fx-story-spin"><Loader2 className="spin" size={34} /></div>}
+        {(buffering && s.media_path) && <div className="fx-story-spin"><InfinityTrail size={72} /></div>}
         {!s.media_path && <p className="fx-story-text">{s.body}</p>}
         {s.media_path && s.body !== '📷' && s.body !== '🎬' && <p className="fx-story-caption">{s.body}</p>}
         {holding && <span className="fx-story-paused">مُوقّف مؤقتاً</span>}
@@ -273,7 +276,7 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
           style={{ flex: 1, minWidth: 0, background: 'transparent', border: 0, outline: 'none', color: '#fff', fontSize: 15 }} />
         {replyText.trim() && <button type="button" aria-label="إرسال" disabled={sending} onClick={() => void sendReply()} style={{ background: 'none', border: 0, color: '#fff', cursor: 'pointer', display: 'flex' }}><Send size={20} /></button>}
       </div>}
-      {!mine && !isOfficial && <button type="button" aria-label="إعجاب" onClick={() => void toggleLike()} style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)', insetInlineEnd: 16, zIndex: 5, width: 48, height: 48, borderRadius: '50%', border: 0, background: 'rgba(0,0,0,.45)', color: liked ? '#ff3b5c' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><Heart size={26} fill={liked ? '#ff3b5c' : 'none'} /></button>}
+      {!mine && !isOfficial && <button type="button" aria-label="إعجاب" onClick={() => void toggleLike()} style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)', insetInlineEnd: 16, zIndex: 5, width: 48, height: 48, borderRadius: '50%', border: 0, background: 'rgba(0,0,0,.45)', color: liked ? '#ff3b5c' : '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><LikeBurst fire={liked}><Heart size={26} fill={liked ? '#ff3b5c' : 'none'} /></LikeBurst></button>}
       {panel && <div className="fx-story-panel" onClick={() => setPanel(false)}>
         <div onClick={e => e.stopPropagation()}>
           <header><b><Eye size={15} /> المشاهدات ({viewers.length})</b><button type="button" aria-label="إغلاق" onClick={() => setPanel(false)}><X size={18} /></button></header>
@@ -345,13 +348,13 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
     }
     const job = { file, kind, body: text.trim(), bgv: String(bg), aud, allowRepost }
     try { localStorage.setItem(AUD_KEY, JSON.stringify(aud)) } catch { /* ignore */ }
-    const tid = toast.loading('جاري رفع حالتك… تقدر تكمل استخدام التطبيق عادي')
+    const upId = startUpload(job.file ? (job.kind === 'video' ? 'جاري رفع الفيديو' : 'جاري رفع الصورة') : 'جاري نشر حالتك')
     onClose() // the composer closes now; the upload keeps running in the background
     void (async () => {
       try {
         let media_path: string | null = null; let media_kind: 'image' | 'video' | null = null
         if (job.file && job.kind) {
-          const up = await uploadMedia(job.file, me, undefined, 'statuses')
+          const up = await uploadMedia(job.file, me, undefined, 'statuses', pct => setUploadPct(upId, pct))
           if (!up.path) throw new Error(`فشل الرفع: ${up.error ?? ''}`)
           media_path = up.path; media_kind = job.kind
         }
@@ -359,8 +362,8 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
         const extra = { ...(job.aud.mode === 'all' ? {} : { audience_mode: job.aud.mode, audience_ids: job.aud.ids }), ...(job.allowRepost ? {} : { allow_repost: false }) }
         const r = await supabase.from('statuses').insert({ user_id: me, body, media_path, media_kind, bg: job.file ? null : job.bgv, ...extra } as never)
         if (r.error) throw new Error(r.error.message)
-        toast.success('تم نشر حالتك — هتختفي بعد 24 ساعة', { id: tid }); onPosted()
-      } catch (e) { toast.error(e instanceof Error ? e.message : 'حصل خطأ', { id: tid }) }
+        endUpload(upId, true); toast.success('تم نشر حالتك — هتختفي بعد 24 ساعة'); onPosted()
+      } catch (e) { const msg = e instanceof Error ? e.message : 'حصل خطأ'; endUpload(upId, false, msg); toast.error(msg) }
     })()
   }
 
