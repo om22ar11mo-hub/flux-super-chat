@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { uploadMedia, useSignedUrl } from '@/lib/flux/media'
 import { Avatar } from './primitives'
+import { VName } from './verified'
 import { Sheet } from './overlays'
 import { ReportSheet } from './report-sheet'
 
@@ -11,7 +12,7 @@ import { ReportSheet } from './report-sheet'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any
 
-type P = { id: string; username: string; display_name?: string | null}
+type P = { id: string; username: string; display_name?: string | null; verified?: boolean | null | undefined }
 type Role = 'member' | 'admin'
 const nm = (p?: P) => (p ? p.display_name || p.username : 'مستخدم')
 
@@ -105,7 +106,7 @@ export function ChatManage({ conv, selfId, people, friends, avatars, photoPath, 
         const owner = id === conv.ownerId; const adm = roles[id] === 'admin'
         return <div key={id} className="fx-row" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Avatar name={nm(people[id])} src={avatars[id]} small />
-          <span className="grow"><span>{nm(people[id])}{id === selfId ? ' (أنت)' : ''}</span>
+          <span className="grow"><span><VName name={nm(people[id])} verified={people[id]?.verified} size={16} />{id === selfId ? ' (أنت)' : ''}</span>
             <small style={{ display: 'block' }}>{owner ? 'المالك' : adm ? 'مشرف' : ''}</small></span>
           {owner && <Crown size={16} />}
           {isOwner && !owner && <>
