@@ -10,6 +10,7 @@ import { pendingMsgs } from '@/lib/flux/pending'
 import { markLoaded } from '@/lib/flux/loaded'
 import { Person, sbx, Conv, label, friendlyBody, Friendship, Status, Community, msgCols, isColErr, MSG_COLS_BASE, Msg, Reaction, markReadSrv } from './messenger-part-1'
 import type { Part1 } from './messenger-part-1'
+import { readReceiptsOn, syncPrivacy } from '@/lib/flux/privacy'
 
 /** Messenger logic, part 2 of 3. */
 export function useMessengerPart2(prev: Part1) {
@@ -20,6 +21,7 @@ export function useMessengerPart2(prev: Part1) {
   const loadData = useCallback(async () => {
     if (!user) return
     const uid = user.id
+    void syncPrivacy(uid)
     const saved = savedRef.current ? { data: savedRef.current } : await supabase.rpc('start_flux_conversation', { peer: uid })
     if (saved.data) savedRef.current = saved.data as string
     try { await (supabase as unknown as { rpc: (f: string) => PromiseLike<unknown> }).rpc('flux_expire_suspensions') } catch { /* v6 SQL not installed yet */ }
@@ -46,12 +48,16 @@ export function useMessengerPart2(prev: Part1) {
     st.data?.forEach(s => personIds.add(s.user_id))
     cl.data?.forEach(c => { personIds.add(c.caller_id); personIds.add(c.recipient_id) })
 
-    const profs = await supabase.from('profiles').select('id,username,display_name,avatar_url,public_id').in('id', [...personIds])
+    // `verified` comes from the v9 SQL; until it is installed the plain list is used
+    let profs = await sbx.from('profiles').select('id,username,display_name,avatar_url,public_id,verified').in('id', [...personIds])
+    if (profs.error) profs = await sbx.from('profiles').select('id,username,display_name,avatar_url,public_id').in('id', [...personIds])
+    const vc = await sbx.from('conversations').select('id').eq('verified', true)
+    const vconv = new Set<string>(((vc.data ?? []) as { id: string }[]).map(x => x.id))
     const map: Record<string, Person> = {}
     const nk = await sbx.from('contact_names').select('contact_id,name').eq('owner_id', uid)
     const nick: Record<string, string> = {}
     ;((nk.data ?? []) as { contact_id: string; name: string }[]).forEach(x => { nick[x.contact_id] = x.name })
-    profs.data?.forEach(p => { map[p.id] = nick[p.id] && p.id !== uid ? { ...p, display_name: nick[p.id]! } : p })
+    ;((profs.data ?? []) as Person[]).forEach(p => { map[p.id] = nick[p.id] && p.id !== uid ? { ...p, display_name: nick[p.id]! } : p })
     setPeople(prev => JSON.stringify(prev) === JSON.stringify(map) ? prev : map)
     setMe(prev => (prev && JSON.stringify(prev) === JSON.stringify(map[uid]) ? prev : map[uid] ?? null))
 
@@ -91,7 +97,8 @@ export function useMessengerPart2(prev: Part1) {
         lastRead: myRow?.last_read_at ?? undefined,
         communityId: community?.id,
         channel: community?.kind === 'channel',
-        ownerId: community?.owner_id ?? (c as { created_by?: string }).created_by
+        ownerId: community?.owner_id ?? (c as { created_by?: string }).created_by,
+        verified: vconv.has(c.id) || !!(peerId && c.kind === 'direct' && map[peerId]?.verified)
       }
     }).sort((a, b) => (b.self ? 1 : 0) - (a.self ? 1 : 0) || b.lastAt.localeCompare(a.lastAt))
 
@@ -175,7 +182,10 @@ useEffect(() => {
       supabase.from('message_hidden').select('message_id').in('message_id', ids),
       supabase.from('message_reactions').select('message_id,user_id,emoji').in('message_id', ids)
     ]) : [{ data: [] as { message_id: string }[] }, { data: [] as Reaction[] }]
-    const rm = await supabase.from('conversation_members').select('user_id,last_read_at').eq('conversation_id', cid)
+    // what others may see: receipt_read_at (v9 SQL). Without that column the old last_read_at is used.
+    let rm: { data: { user_id: string; receipt_read_at?: string | null; last_read_at?: string | null }[] | null; error?: unknown } = await sbx.from('conversation_members').select('user_id,receipt_read_at').eq('conversation_id', cid)
+    const viaReceipt = !rm.error
+    if (!viaReceipt) rm = await sbx.from('conversation_members').select('user_id,last_read_at').eq('conversation_id', cid)
     if (selectedRef.current !== cid) return
     const hidden = new Set((h.data ?? []).map(x => x.message_id))
     const g: Record<string, Reaction[]> = {}
@@ -183,7 +193,8 @@ useEffect(() => {
     const waiting = [...pendingMsgs.values()].filter(m => m.conversation_id === cid && !list.some(x => x.id === m.id))
     setMessages([...list.filter(m => !hidden.has(m.id)), ...waiting])
     setReactions(g)
-    setReads((rm.data ?? []).filter(x => x.user_id !== selfId.current).map(x => x.last_read_at ?? ''))
+    // receipts off = you do not see anyone's "seen" either (same rule as WhatsApp)
+    setReads(selfId.current && !readReceiptsOn(selfId.current) ? [] : (rm.data ?? []).filter(x => x.user_id !== selfId.current).map(x => (viaReceipt ? x.receipt_read_at : x.last_read_at) ?? ''))
   }, [])
 
 
