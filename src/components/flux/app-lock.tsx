@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Lock, LockOpen, Mail, TriangleAlert } from 'lucide-react'
-import { checkPin, readLock, wipeLocalData } from '@/lib/flux/applock'
+import { checkPin, readLock, rememberLen, wipeLocalData } from '@/lib/flux/applock'
 import { supabase } from '@/integrations/supabase/client'
 
 /**
@@ -44,7 +44,7 @@ export function AppLock() {
   useEffect(() => () => { timers.current.forEach(clearTimeout) }, [])
 
   const [known, setKnown] = useState(() => readLock()?.len ?? 0) // 0 = an older lock that never saved its length
-  const slots = known || Math.max(4, pin.length)
+  const slots = known || 6
 
   useEffect(() => {
     const onVis = () => {
@@ -67,8 +67,8 @@ export function AppLock() {
     later(t3, () => {
       if (ok) {
         // the merged orb turns into a ring that draws itself, then a check mark, then the app opens
-        fails.current = 0; setAnim('ring')
-        later(430, () => { setOpening(true); later(360, () => { setLocked(false); setPin(''); setAnim(''); setOpening(false); setBusy(false) }) })
+        fails.current = 0; setAnim('ring'); rememberLen(count)
+        later(430, () => { setOpening(true); later(260, () => { setLocked(false); setPin(''); setAnim(''); setOpening(false); setBusy(false) }) })
         return
       }
       setAnim('vanish')
@@ -136,7 +136,6 @@ export function AppLock() {
           <circle className="rg" cx="32" cy="32" r="26" pathLength={100} />
           <path className="ck" d="M20 33.5l8 8 16-17" pathLength={100} />
         </svg>
-        <span className={`fxl-burst ${opening ? 'go' : ''}`} />
       </div>
       <div className="fxl-pad">
         {keys.map((k, i) => k === '' ? <span key={i} className="fxl-gap" /> : <Key key={i} k={k} onKey={onKey} />)}
