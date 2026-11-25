@@ -29,3 +29,10 @@ export async function wipeLocalData(): Promise<void> {
   } catch { /* ignore */ }
   try { const names = await caches.keys(); await Promise.all(names.filter(n => /flux-(data|api|media)/.test(n)).map(n => caches.delete(n))) } catch { /* ignore */ }
 }
+
+/** An older lock never saved its length: after the first successful unlock we keep it, so next time the screen shows the right number of circles. */
+export function rememberLen(n: number) {
+  const l = readLock()
+  if (!l || l.len) return
+  try { localStorage.setItem(KEY, JSON.stringify({ ...l, len: n })) } catch { /* storage unavailable */ }
+}
