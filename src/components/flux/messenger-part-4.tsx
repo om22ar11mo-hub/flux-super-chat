@@ -1,4 +1,4 @@
-import { Logo, IconButton, Avatar, AppMenu } from './primitives'
+import { IconButton, Avatar, AppMenu } from './primitives'
 import { Sparkles, Sun, Moon, Settings, Search, UserPlus, Plus, ChevronLeft, Lock, Bookmark, Radio, UsersRound, Pin, Star, CheckCheck, MessageCircle, ShieldCheck, Type, Camera, Phone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PushManager } from './push'
@@ -8,7 +8,7 @@ import { IncomingBanner } from './incoming-banner'
 import { friendlyBody } from './messenger-part-1'
 import type { Conv } from './messenger-part-1'
 import type { PointerEvent as RPointerEvent } from 'react'
-import { VName, OfficialAvatar } from './verified'
+import { VName, OfficialAvatar, BrandLogo } from './verified'
 import { useOfficialId } from '@/lib/flux/official'
 import type { Part1 } from './messenger-part-1'
 import type { Part2 } from './messenger-part-2'
@@ -38,7 +38,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
       }}
       onOpen={d => { if (d.kind === 'chat' && d.convId) openConv(d.convId) }} />
 <div className="desktop-rail">
-      <Logo />
+      <BrandLogo compact />
       <div className="rail-tabs">
         {tabs.map(t => <IconButton key={t.id} label={tr('tab_' + t.id)} onClick={() => { setTab(t.id); setSelectedId(null) }} className={tab === t.id ? 'active' : ''}><t.icon /></IconButton>)}
       </div>
@@ -53,7 +53,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
     <aside className={`conversation-sidebar ${selected ? 'has-selection' : ''}`}>
       <header className="sidebar-header">
         <div className="sidebar-brand">
-          <Logo />
+          <BrandLogo />
           <div className="header-actions">
             <IconButton label="مساعد FLUX AI" onClick={() => setShowAi(true)} className="ai-sparkle-btn"><Sparkles /></IconButton>
             <IconButton label="بحث" onClick={() => { setTab('chats'); setTimeout(() => document.getElementById('chat-search')?.focus(), 0) }}><Search /></IconButton>
