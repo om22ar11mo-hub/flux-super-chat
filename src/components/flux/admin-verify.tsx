@@ -17,6 +17,9 @@ export function VerifyPanel() {
   const [found, setFound] = useState<Res | null>(null)
   const [done, setDone] = useState<Res | null>(null)
   const [busy, setBusy] = useState(false)
+  const [shown, setShown] = useState(false)
+  const [all, setAll] = useState<Row[] | null>(null)
+  const [gq, setGq] = useState('')
   const [err, setErr] = useState('')
   const seq = useRef(0)
 
@@ -35,12 +38,20 @@ export function VerifyPanel() {
     return () => window.clearTimeout(t)
   }, [q, call])
 
+  async function toggleGroups() {
+    if (shown) { setShown(false); return }
+    setShown(true)
+    if (all) return
+    try { const r = await call({ data: { action: 'groups' } }) as Res; setAll(r.groups) } catch (e) { toast.error(e instanceof Error ? e.message : 'حصل خطأ'); setShown(false) }
+  }
+
   async function set(kind: 'user' | 'conversation', id: string, value: boolean) {
     try {
       await call({ data: { action: 'set', kind, id, value } })
       toast.success(value ? 'اتوثّق ✔' : 'اتشالت علامة التوثيق')
       const flip = (rows: Row[]) => rows.map(r => r.id === id ? { ...r, verified: value } : r)
       setFound(f => f && { users: flip(f.users), groups: flip(f.groups) })
+      setAll(a => a && flip(a))
       void loadList()
     } catch (e) { toast.error(e instanceof Error ? e.message : 'حصل خطأ') }
   }
@@ -57,12 +68,26 @@ export function VerifyPanel() {
   return <div className="admin-two-col" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
     <div className="admin-caption"><ShieldCheck size={18} /> التوثيق: العلامة الزرقاء بتظهر جنب الاسم في كل حتة. محدش يقدر يكتبها بنفسه، وإنت بس اللي بتدّيها.</div>
     {err && <div className="admin-caption" style={{ color: '#ef4444' }}>{err}</div>}
-    <div className="admin-toolbar"><Search size={16} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="ابحث باسم أو @username أو معرّف أو اسم جروب" style={{ flex: 1, background: 'transparent', border: 0, color: 'inherit', outline: 'none' }} /></div>
+    <div className="admin-toolbar"><Search size={16} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="ابحث عن شخص: الاسم أو @username أو المعرّف" style={{ flex: 1, background: 'transparent', border: 0, color: 'inherit', outline: 'none' }} /></div>
     {busy && <FxLoading text="" size={30} />}
     {found && <div className="admin-table">
-      {found.users.length === 0 && found.groups.length === 0 && <small>مفيش نتيجة.</small>}
-      {found.users.map(person)}{found.groups.map(group)}
+      {found.users.length === 0 && <small>مفيش نتيجة.</small>}
+      {found.users.map(person)}
     </div>}
+    <div>
+      <div className="admin-toolbar" style={{ justifyContent: 'space-between' }}>
+        <span className="admin-caption" style={{ margin: 0 }}>المجتمعات والجروبات والقنوات</span>
+        <button type="button" className="fx-chip" onClick={() => void toggleGroups()}>{shown ? 'إخفاء' : 'إظهار'}</button>
+      </div>
+      {shown && !all && <FxLoading />}
+      {shown && all && <>
+        <div className="admin-toolbar"><Search size={16} /><input value={gq} onChange={e => setGq(e.target.value)} placeholder="فلتر بالاسم (اختياري)" style={{ flex: 1, background: 'transparent', border: 0, color: 'inherit', outline: 'none' }} /></div>
+        <div className="admin-table">
+          {all.filter(r => !gq.trim() || (r.title ?? '').toLowerCase().includes(gq.trim().toLowerCase())).map(group)}
+          {all.length === 0 && <small>مفيش مجتمعات لسه.</small>}
+        </div>
+      </>}
+    </div>
     <div>
       <div className="admin-caption">الموثّقين حالياً</div>
       {!done && !err && <FxLoading />}
