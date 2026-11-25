@@ -54,3 +54,9 @@ export function usePrivacy(uid: string) {
   }, [uid, p])
   return { p, update, loaded }
 }
+
+/** Is this account verified (blue badge)? False until the v9 SQL is installed. */
+export async function fetchVerified(uid: string): Promise<boolean> {
+  const r = await db.from('profiles').select('verified').eq('id', uid).maybeSingle()
+  return !r.error && !!r.data?.verified
+}
