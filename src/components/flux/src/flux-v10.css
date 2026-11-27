@@ -1,0 +1,24 @@
+/* =====================================================================
+   FLUX v10: no pinch-zoom, WhatsApp-side bubbles, no browser image menu
+   ===================================================================== */
+
+/* 1) ممنوع التكبير بإصبعين: التمرير بس */
+html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior: none; }
+input, textarea, select { font-size: max(16px, 1em); } /* iOS مش بيعمل zoom عند الكتابة */
+
+/* 2) الصور: مفيش قايمة "تنزيل / فتح في كروم" عند الضغط المطوّل */
+img, video, canvas, picture { -webkit-touch-callout: none !important; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+img { -webkit-touch-callout: none !important; }
+
+/* 3) الشات زي واتساب: رسالتي ناحية اليمين، ورسالة الطرف التاني ناحية الشمال (واجهة RTL) */
+html[data-theme] .message-bubble.outgoing {
+  margin-inline-start: 0; margin-inline-end: auto;
+  border-start-end-radius: 20px; border-start-start-radius: 6px;
+}
+html[data-theme] .message-bubble.incoming {
+  margin-inline-end: 0; margin-inline-start: auto;
+  border-start-start-radius: 20px; border-start-end-radius: 6px;
+}
+/* لو الواجهة إنجليزي (LTR) نفس القاعدة: رسالتي يمين */
+html[dir='ltr'][data-theme] .message-bubble.outgoing { margin-inline-start: auto; margin-inline-end: 0; border-start-start-radius: 20px; border-start-end-radius: 6px; }
+html[dir='ltr'][data-theme] .message-bubble.incoming { margin-inline-end: auto; margin-inline-start: 0; border-start-end-radius: 20px; border-start-start-radius: 6px; }
