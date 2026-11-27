@@ -102,7 +102,7 @@ function SettingsPage() {
         <Row icon={Monitor} title="ربط جهاز" hint="حتى 4 أجهزة" onClick={() => open('devices')} />
         <Row icon={ShieldCheck} title="الرقابة الأبوية" hint="ربط حساب ولي الأمر" onClick={() => open('parental')} />
         <Row icon={ShieldCheck} title="الخصوصية والأمان" hint="قفل التطبيق وتسجيل الخروج من الأجهزة" onClick={() => open('privacy')} />
-        <Row icon={Users} title="المجتمعات المعلّقة والمحذوفة" hint="حالتها وطلب المراجعة" onClick={() => open('communities')} />
+        <Row icon={Users} title="الرومات المعلّقة والمحذوفة" hint="حالتها وطلب المراجعة" onClick={() => open('communities')} />
         <Row icon={Headset} title="الدعم" hint="كلّم فريق FLUX" onClick={() => open('support')} />
         <Row icon={LogOut} title={tr('acct_security')} hint={tr('sign_out')} onClick={() => open('security')} tone="danger" />
       </div>
@@ -148,7 +148,7 @@ function SettingsPage() {
       <PrivacyPanel uid={uid} />
     </Section>}
 
-    {section === 'communities' && <Section id="communities" icon={Users} title="المجتمعات المعلّقة والمحذوفة"><BlockedCommunities /></Section>}
+    {section === 'communities' && <Section id="communities" icon={Users} title="الرومات المعلّقة والمحذوفة"><BlockedCommunities /></Section>}
 
     {section === 'security' && <Section id="security" icon={ShieldCheck} title={tr('acct_security')}>
       <button type="button" className="acct-danger" onClick={async () => { await supabase.auth.signOut(); void navigate({ to: '/auth' }) }}><LogOut size={16} />{tr('sign_out')}</button>
@@ -269,9 +269,9 @@ function BlockedCommunities() {
     toast.success('اتبعت طلب المراجعة للإدارة'); void load()
   }
   if (!rows) return <FxLoading />
-  if (!rows.length) return <p className="subtle">مفيش مجتمعات معلّقة أو محذوفة.</p>
+  if (!rows.length) return <p className="subtle">مفيش رومات معلّقة أو محذوفة.</p>
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>{rows.map(c => <div key={c.id} className="acct-line" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
-    <b>{c.name} <small style={{ opacity: .7 }}>· {c.kind === 'channel' ? 'قناة' : 'مجتمع'}</small></b>
+    <b>{c.name} <small style={{ opacity: .7 }}>· {c.kind === 'channel' ? 'قناة' : 'روم'}</small></b>
     {c.status === 'suspended'
       ? <span>🕒 {c.status_note || 'المجموعة معلّقة وهترجع قريباً'}{c.suspended_until ? ` — ترجع بعد ${new Date(c.suspended_until).toLocaleDateString('ar')}` : ''}</span>
       : <span>🗑️ اتحذف{c.status_note ? `: ${c.status_note}` : ''}</span>}
