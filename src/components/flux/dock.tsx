@@ -10,6 +10,25 @@ import { FxLoading } from './fx-ui'
 type Item = { id: string; label: string; icon: LucideIcon }
 const HOLD = 300
 
+/** Styles for the AI mark and for sliding between tabs. They live here so this one file is the whole change. */
+const DOCK_CSS = `
+.fx-dock .fx-dock-btn.ai { background: radial-gradient(circle at 30% 20%, #2b1d6e, #140c3a 72%) !important; border-color: rgba(255,255,255,.16) !important; box-shadow: 0 6px 18px rgba(150,80,255,.35) !important; }
+.fx-dock .fx-aimark { width: 74%; height: 74%; display: block; filter: drop-shadow(0 0 6px rgba(255,110,160,.55)); }
+.fx-dock.scrubbing .fx-dock-btn { transition: none !important; }
+`
+
+/** The FLUX "F" with an AI sparkle: the logo of the assistant button. */
+function AiMark() {
+  return <svg className="fx-aimark" viewBox="0 0 48 48" aria-hidden="true">
+    <defs>
+      <linearGradient id="fxai-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffb45c" /><stop offset=".55" stopColor="#ff5f8f" /><stop offset="1" stopColor="#b44cff" /></linearGradient>
+    </defs>
+    <circle cx="24" cy="24" r="20.5" fill="none" stroke="url(#fxai-g)" strokeWidth="3.4" />
+    <path d="M17.5 14.5h13.2v4.1h-8.5v4.2h7.1v4h-7.1v7.2h-4.7z" fill="url(#fxai-g)" />
+    <path d="M35.2 8.2l1.35 3.15 3.15 1.35-3.15 1.35-1.35 3.15-1.35-3.15-3.15-1.35 3.15-1.35z" fill="#fff" />
+  </svg>
+}
+
 /**
  * Bottom dock (mobile): the tabs, the FLUX AI orb and the profile picture, as separate glass circles.
  *  - tap a circle: opens it            - hold a circle, slide to another one and let go: switches to it (like iOS)
@@ -22,9 +41,8 @@ export function Dock({ items, active, badge, onChange, onAi, meId, meName, meSrc
 }) {
   const navigate = useNavigate()
   const nav = useRef<HTMLElement>(null)
-  const st = useRef({ id: '', mode: '' as '' | 'scrub' | 'acc', x: 0, y: 0, moved: false, timer: 0 })
+  const st = useRef({ id: '', cur: '', mode: '' as '' | 'scrub' | 'acc', x: 0, y: 0, moved: false, timer: 0 })
   const [hover, setHover] = useState('')
-  const [lens, setLens] = useState<{ left: number; width: number } | null>(null)
   const [accOpen, setAccOpen] = useState(false)
   const [accHover, setAccHover] = useState('')
   const [accs, setAccs] = useState<SavedAccount[]>([])
@@ -33,10 +51,6 @@ export function Dock({ items, active, badge, onChange, onAi, meId, meName, meSrc
   const buzz = () => { try { navigator.vibrate?.(10) } catch { /* not supported */ } }
   const dkAt = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-dk]')?.dataset['dk'] ?? ''
   const accAt = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-acc]')?.dataset['acc'] ?? ''
-  const lensFor = (id: string) => {
-    const b = nav.current?.querySelector<HTMLElement>(`[data-dk="${id}"]`)
-    return b ? { left: b.offsetLeft, width: b.offsetWidth } : null
-  }
 
   function openAccounts() {
     const list = readAccounts()
@@ -65,7 +79,7 @@ export function Dock({ items, active, badge, onChange, onAi, meId, meName, meSrc
   const end = (cancel: boolean) => {
     const s = st.current
     window.clearTimeout(s.timer)
-    if (s.mode === 'scrub') { if (!cancel && hover) pick(hover); setHover(''); setLens(null) }
+    if (s.mode === 'scrub') { if (!cancel && hover === 'ai') pick('ai'); setHover(''); nav.current?.classList.remove('scrubbing') }
     else if (s.mode === 'acc') { if (!cancel && accHover) void chooseAccount(accHover); setAccOpen(false); setAccHover('') }
     else if (!cancel && s.id && !s.moved) pick(s.id)
     s.id = ''; s.mode = ''
@@ -80,7 +94,7 @@ export function Dock({ items, active, badge, onChange, onAi, meId, meName, meSrc
       s.id = id; s.mode = ''; s.moved = false; s.x = e.clientX; s.y = e.clientY
       nav.current?.setPointerCapture(e.pointerId)
       s.timer = window.setTimeout(() => {
-        if (id === 'me') { s.mode = 'acc'; openAccounts() } else { s.mode = 'scrub'; setHover(id); setLens(lensFor(id)) }
+        if (id === 'me') { s.mode = 'acc'; openAccounts() } else { s.mode = 'scrub'; s.cur = id; setHover(id === 'ai' ? 'ai' : ''); nav.current?.classList.add('scrubbing') }
         buzz()
       }, id === 'me' ? 350 : HOLD)
     }}
@@ -90,19 +104,23 @@ export function Dock({ items, active, badge, onChange, onAi, meId, meName, meSrc
       if (Math.abs(e.clientX - s.x) > 10 || Math.abs(e.clientY - s.y) > 10) s.moved = true
       if (s.mode === 'scrub') {
         const id = dkAt(e.clientX, e.clientY)
-        if (id && id !== 'me' && id !== hover) { setHover(id); setLens(lensFor(id)); buzz() }
+        if (id && id !== 'me' && id !== s.cur) {
+          s.cur = id; buzz()
+          if (id === 'ai') setHover('ai')            // the AI panel opens when you let go
+          else { setHover(''); onChange(id) }        // a tab opens the moment the finger reaches it
+        }
       } else if (s.mode === 'acc') {
         const a = accAt(e.clientX, e.clientY)
         if (a !== accHover) { setAccHover(a); if (a) buzz() }
       } else if (s.moved) window.clearTimeout(s.timer) // sliding before the hold finished is not a long press
     }}
     onPointerUp={() => end(false)} onPointerCancel={() => end(true)}>
-    {lens && <span className="fx-lens2" style={{ left: lens.left, width: lens.width }} />}
     {items.map(it => <button type="button" key={it.id} data-dk={it.id} aria-label={it.label} title={it.label}
       className={`fx-dock-btn ${active === it.id ? 'active' : ''} ${hover === it.id ? 'hover' : ''}`} onClick={e => { if (e.detail === 0) onChange(it.id) }}>
       <it.icon size={22} />{!!badge?.[it.id] && <b>{badge[it.id]}</b>}
     </button>)}
-    {onAi && <button type="button" data-dk="ai" aria-label="FLUX AI" title="FLUX AI" className={`fx-dock-btn ai ${hover === 'ai' ? 'hover' : ''}`} onClick={e => { if (e.detail === 0) onAi() }}><span className="fx-orb" /></button>}
+    <style>{DOCK_CSS}</style>
+    {onAi && <button type="button" data-dk="ai" aria-label="FLUX AI" title="FLUX AI" className={`fx-dock-btn ai ${hover === 'ai' ? 'hover' : ''}`} onClick={e => { if (e.detail === 0) onAi() }}><AiMark /></button>}
     <button type="button" data-dk="me" aria-label="حسابي" title="حسابي" className="fx-dock-btn me" onClick={e => { if (e.detail === 0) void navigate({ to: '/settings' }) }}>
       <span className="fx-meav">{meSrc ? <img src={meSrc} alt="" draggable={false} /> : (meName || '؟').trim().charAt(0).toUpperCase()}</span>
     </button>
