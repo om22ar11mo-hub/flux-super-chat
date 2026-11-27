@@ -210,47 +210,55 @@ export const lockDisable = createServerFn({ method: 'POST' })
 /* Parental supervision                                                */
 /* ------------------------------------------------------------------ */
 
-/** Parent side: asks to supervise an existing account. The code is shown on the parent's screen; the child confirms by typing it on their own account. */
+/** Parental link request. `as:'parent'` = I am the parent and ask to supervise the account I typed; `as:'child'` = I am the child and ask the account I typed to become my parent.
+ *  The code lives only 30 seconds and is shown on the INITIATOR's screen (as digits and as a QR); the other side types it or scans it. */
+const PARENTAL_CODE_TTL_MS = 30_000
 export const parentRequest = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ identifier: z.string().trim().min(1).max(255) }).parse(d))
+  .inputValidator((d: unknown) => z.object({ identifier: z.string().trim().min(1).max(255), as: z.enum(['parent', 'child']).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = await adminDb(); const h = await import('./pairing.server')
     const me = context.userId
+    const asChild = data.as === 'child'
     await assertActive(sb, me)
     void sb.rpc('flux_purge_pairings')
-    const recent = await sb.from('parental_links').select('id', { count: 'exact', head: true }).eq('parent_id', me).gte('created_at', iso(Date.now() - 10 * 60_000))
-    if ((recent.count ?? 0) >= 5) throw new Error('طلبات كتير. استنى شوية وجرّب تاني')
-    const id = crypto.randomUUID(); const code = h.randomCode(); const expiresAt = iso(Date.now() + 10 * 60_000)
+    const recent = await sb.from('parental_links').select('id', { count: 'exact', head: true }).or(`parent_id.eq.${me},child_id.eq.${me}`).gte('created_at', iso(Date.now() - 10 * 60_000))
+    if ((recent.count ?? 0) >= 12) throw new Error('طلبات كتير. استنى شوية وجرّب تاني')
+    const id = crypto.randomUUID(); const code = h.randomCode(); const expiresAt = iso(Date.now() + PARENTAL_CODE_TTL_MS)
     const t = await sb.rpc('flux_user_by_identifier', { ident: data.identifier })
-    const child = typeof t.data === 'string' ? t.data : null
+    const other = typeof t.data === 'string' ? t.data : null
     // Same answer whether or not the account exists; nothing is created for yourself / inactive accounts.
-    if (child && child !== me) {
-      const p = await sb.from('profiles').select('status').eq('id', child).maybeSingle()
+    if (other && other !== me) {
+      const p = await sb.from('profiles').select('status').eq('id', other).maybeSingle()
       if (p.data && ACTIVE.includes(p.data.status)) {
-        const dup = await sb.from('parental_links').select('id').eq('parent_id', me).eq('child_id', child).eq('status', 'active').maybeSingle()
-        if (dup.data) throw new Error('الحساب ده مربوط بيك بالفعل')
-        await sb.from('parental_links').delete().eq('parent_id', me).eq('child_id', child).eq('status', 'pending')
-        await sb.from('parental_links').insert({ id, parent_id: me, child_id: child, code_hash: await h.codeHash(id, code), expires_at: expiresAt })
-        // wake the child's phone: a parental-control request is waiting for a code
+        const parent = asChild ? other : me; const child = asChild ? me : other
+        const dup = await sb.from('parental_links').select('id').eq('parent_id', parent).eq('child_id', child).eq('status', 'active').maybeSingle()
+        if (dup.data) throw new Error('الحسابين مربوطين ببعض بالفعل')
+        await sb.from('parental_links').delete().eq('parent_id', parent).eq('child_id', child).eq('status', 'pending')
+        await sb.from('parental_links').insert({ id, parent_id: parent, child_id: child, initiated_by: me, code_hash: await h.codeHash(id, code), expires_at: expiresAt })
         const pr = await sb.from('profiles').select('display_name,username').eq('id', me).maybeSingle()
         const who = pr.data?.display_name || pr.data?.username || 'شخص'
         const { pushToUser } = await import('./push-user.server')
-        void pushToUser(sb, child, { title: 'طلب رقابة أبوية', body: `${who} عايز يراقب حسابك. لو مش ولي أمرك، ارفض الطلب.`, tag: 'flux-parental' })
+        void pushToUser(sb, other, asChild
+          ? { title: 'طلب ربط ولي أمر', body: `${who} عايز يضيفك كولي أمر على حسابه. لو مش هو اللي طلب، تجاهل الطلب.`, tag: 'flux-parental' }
+          : { title: 'طلب رقابة أبوية', body: `${who} عايز يراقب حسابك. لو مش ولي أمرك، تجاهل الطلب.`, tag: 'flux-parental' })
       }
     }
     return { id, code, expiresAt }
   })
 
-/** Child side: confirms by typing the code that the parent sees. */
+/** The OTHER side (not the one who asked) confirms by typing/scanning the code shown on the requester's screen. */
 export const parentConfirm = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ code: z.string().regex(/^\d{6}$/) }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = await adminDb(); const h = await import('./pairing.server')
-    const rows = await sb.from('parental_links').select('id,parent_id,code_hash,attempts').eq('child_id', context.userId).eq('status', 'pending').gt('expires_at', iso(Date.now())).limit(5)
-    const list = (rows.data ?? []) as { id: string; parent_id: string; code_hash: string; attempts: number }[]
-    if (!list.length) throw new Error('مفيش طلب رقابة أبوية شغال على حسابك')
+    const me = context.userId
+    const rows = await sb.from('parental_links').select('id,parent_id,child_id,initiated_by,code_hash,attempts').or(`parent_id.eq.${me},child_id.eq.${me}`).eq('status', 'pending').gt('expires_at', iso(Date.now())).limit(10)
+    type R = { id: string; parent_id: string; child_id: string; initiated_by: string | null; code_hash: string; attempts: number }
+    // a row created before the initiated_by column existed was always started by the parent
+    const list = ((rows.data ?? []) as R[]).filter(r => (r.initiated_by ?? r.parent_id) !== me)
+    if (!list.length) throw new Error('مفيش طلب شغال دلوقتي. يمكن الكود خلّص (مدته 30 ثانية)')
     for (const r of list) {
       if (!h.safeEqual(r.code_hash, await h.codeHash(r.id, data.code))) continue
       const up = await sb.from('parental_links').update({ status: 'active', code_hash: null, activated_at: iso(Date.now()) }).eq('id', r.id).eq('status', 'pending').select('id')
@@ -268,12 +276,12 @@ export const parentEnd = createServerFn({ method: 'POST' })
   .handler(async ({ data, context }) => {
     const sb = await adminDb()
     const me = context.userId
-    const r = await sb.from('parental_links').select('parent_id,child_id,status,end_requested_by,end_requested_at').eq('id', data.id).maybeSingle()
-    const row = r.data as { parent_id: string; child_id: string; status: string; end_requested_by: string | null; end_requested_at: string | null } | null
+    const r = await sb.from('parental_links').select('parent_id,child_id,status,initiated_by,end_requested_by,end_requested_at').eq('id', data.id).maybeSingle()
+    const row = r.data as { parent_id: string; child_id: string; status: string; initiated_by?: string | null; end_requested_by: string | null; end_requested_at: string | null } | null
     if (!row || (row.parent_id !== me && row.child_id !== me)) throw new Error('غير موجود')
     // a request that is waiting for the code can be refused/cancelled at once
     if (row.status === 'pending') {
-      const next = row.child_id === me ? 'declined' : 'revoked'
+      const next = (row.initiated_by ?? row.parent_id) === me ? 'revoked' : 'declined'
       await sb.from('parental_links').update({ status: next, code_hash: null }).eq('id', data.id).eq('status', 'pending')
       return { ok: true, state: 'ended' as const }
     }
@@ -289,7 +297,7 @@ export const parentEnd = createServerFn({ method: 'POST' })
       const pr = await sb.from('profiles').select('display_name,username').eq('id', me).maybeSingle()
       const who = pr.data?.display_name || pr.data?.username || 'الطرف التاني'
       const { pushToUser } = await import('./push-user.server')
-      void pushToUser(sb, other, { title: 'طلب إنهاء الرقابة الأبوية', body: `${who} طلب إنهاء الرقابة الأبوية. افتح الإعدادات للموافقة أو الرفض.`, tag: 'flux-parental-end' })
+void pushToUser(sb, other, { title: 'طلب إنهاء الرقابة الأبوية', body: `${who} طلب إنهاء الرقابة الأبوية. افتح الإعدادات للموافقة أو الرفض.`, tag: 'flux-parental-end' })
       return { ok: true, state: 'requested' as const }
     }
     if (action === 'approve') {
