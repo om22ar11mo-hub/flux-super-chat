@@ -16,6 +16,7 @@ import messengerCss from "../components/flux/src/flux-messenger.css?url";
 import themeModesCss from "../theme-modes.css?url";
 import v3Css from "../components/flux/src/flux-v3.css?url";
 import v9Css from "../components/flux/src/flux-v9.css?url";
+import v10Css from "../components/flux/src/flux-v10.css?url";
 import adminCss from "../admin.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from '@/components/ui/sonner';
@@ -87,7 +88,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" },
       { name: "theme-color", content: "#185d77" },
       { name: "mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
@@ -106,13 +107,14 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "stylesheet", href: themeModesCss },
       { rel: "stylesheet", href: v3Css },
       { rel: "stylesheet", href: v9Css },
+      { rel: "stylesheet", href: v10Css },
       { rel: "stylesheet", href: adminCss },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
       { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
       { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;500;600;700;800&display=swap' },
     ],
-    scripts: [{ children: "(function(){try{var v=localStorage.getItem('flux-theme');var ok={purple:1,orange:1,clay:1,light:1,yellow:1};var id=ok[v]?v:(v==='dark'?'purple':v==='light'?'light':(matchMedia('(prefers-color-scheme: dark)').matches?'purple':'light'));var d=document.documentElement;d.dataset.theme=id;if(id==='purple'||id==='orange')d.classList.add('dark')}catch(e){}})()" }],
+    scripts: [{ children: "(function(){try{var v=localStorage.getItem('flux-theme');var ok={purple:1,orange:1,clay:1,light:1,yellow:1};var id=ok[v]?v:(v==='dark'?'purple':v==='light'?'light':(matchMedia('(prefers-color-scheme: dark)').matches?'purple':'light'));var d=document.documentElement;d.dataset.theme=id;if(id==='purple'||id==='orange')d.classList.add('dark')}catch(e){}})();(function(){try{var o={passive:false};['gesturestart','gesturechange','gestureend'].forEach(function(n){document.addEventListener(n,function(e){e.preventDefault()},o)});document.addEventListener('touchmove',function(e){if(e.touches&&e.touches.length>1)e.preventDefault()},o);document.addEventListener('wheel',function(e){if(e.ctrlKey)e.preventDefault()},o);document.addEventListener('keydown',function(e){if((e.ctrlKey||e.metaKey)&&(e.key==='+'||e.key==='-'||e.key==='='||e.key==='0'))e.preventDefault()});document.addEventListener('contextmenu',function(e){var t=e.target;if(t&&t.closest&&t.closest('img,video,canvas,picture,a[href]')&&!t.closest('input,textarea,.fx-selectable'))e.preventDefault()});document.addEventListener('dragstart',function(e){var t=e.target;if(t&&t.tagName==='IMG')e.preventDefault()})}catch(e){}})()" }],
   }),
   shellComponent: RootShell,
   component: RootComponent,
