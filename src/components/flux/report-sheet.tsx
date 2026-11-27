@@ -8,7 +8,7 @@ import { Sheet } from './overlays'
 const db = supabase as any
 
 export type ReportType = 'user' | 'message' | 'community' | 'story'
-const TITLE: Record<ReportType, string> = { user: 'الإبلاغ عن مستخدم', message: 'الإبلاغ عن رسالة', community: 'الإبلاغ عن مجتمع', story: 'الإبلاغ عن حالة' }
+const TITLE: Record<ReportType, string> = { user: 'الإبلاغ عن مستخدم', message: 'الإبلاغ عن رسالة', community: 'الإبلاغ عن روم', story: 'الإبلاغ عن حالة' }
 const REASONS = ['محتوى مسيء أو تحرش', 'سبام أو إعلانات', 'انتحال شخصية', 'محتوى غير لائق', 'سبب آخر']
 
 /** One report form for users, messages, communities and stories. The admin sees it in the reports section. */
