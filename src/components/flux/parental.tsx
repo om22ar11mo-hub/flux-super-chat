@@ -1,31 +1,44 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ShieldCheck, UserRound, Trash2 } from 'lucide-react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { ShieldCheck, UserRound, Trash2, Camera } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { parentRequest, parentConfirm, parentEnd } from '@/lib/flux/pairing.functions'
 import { Sheet } from './overlays'
+import { QrScanner } from './device-link'
+import { qrSvg } from '@/lib/flux/qr'
 
 // parental_links is not in the generated types
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'حصل خطأ، جرّب تاني')
 
-type Link = { id: string; parent_id: string; child_id: string; status: string; created_at: string; expires_at: string; end_requested_by?: string | null; end_requested_at?: string | null }
+type Link = { id: string; parent_id: string; child_id: string; initiated_by?: string | null; status: string; created_at: string; expires_at: string; end_requested_by?: string | null; end_requested_at?: string | null }
 type Person = { id: string; username: string; display_name: string | null }
 const nameOf = (p?: Person) => (p ? `${p.display_name || p.username} (@${p.username})` : 'مستخدم')
 
-/** Settings > الرقابة الأبوية: the parent asks, the child confirms with a code shown on the parent's screen. */
+const PREFIX = 'flux-parental:'
+const QrBox = memo(function QrBox({ text }: { text: string }) {
+  const qr = useMemo(() => qrSvg(text, 'M'), [text])
+  return <svg viewBox={`0 0 ${qr.size} ${qr.size}`} width={200} height={200} role="img" aria-label="QR الرقابة الأبوية" style={{ borderRadius: 12, background: '#fff' }} shapeRendering="crispEdges">
+    <rect width={qr.size} height={qr.size} fill="#fff" /><path d={qr.d} fill="#000" />
+  </svg>
+})
+
+/** Settings > الرقابة الأبوية. Either side can start: the starter sees a 30-second code + QR, the other side scans it or types it. */
 export function ParentalPanel({ uid }: { uid: string }) {
   const [links, setLinks] = useState<Link[]>([])
   const [people, setPeople] = useState<Record<string, Person>>({})
+  const [role, setRole] = useState<'parent' | 'child'>('parent')
   const [ident, setIdent] = useState('')
-  const [sent, setSent] = useState<{ id: string; code: string; expiresAt: string } | null>(null)
+  const [sent, setSent] = useState<{ id: string; code: string; expiresAt: string; ident: string; role: 'parent' | 'child' } | null>(null)
   const [code, setCode] = useState('')
+  const [scan, setScan] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
 
   const load = useCallback(async () => {
-    const r = await db.from('parental_links').select('id,parent_id,child_id,status,created_at,expires_at,end_requested_by,end_requested_at').or(`parent_id.eq.${uid},child_id.eq.${uid}`).in('status', ['pending', 'active']).order('created_at', { ascending: false }).limit(50)
-    const rows = ((r.data ?? []) as Link[]).filter(l => l.status === 'active' || new Date(l.expires_at).getTime() > Date.now())
+    const r = await db.from('parental_links').select('id,parent_id,child_id,initiated_by,status,created_at,expires_at,end_requested_by,end_requested_at').or(`parent_id.eq.${uid},child_id.eq.${uid}`).in('status', ['pending', 'active']).order('created_at', { ascending: false }).limit(30)
+    const rows = (r.data ?? []) as Link[]
     setLinks(rows)
     const ids = [...new Set(rows.flatMap(l => [l.parent_id, l.child_id]).filter(i => i !== uid))]
     if (ids.length) {
@@ -33,22 +46,26 @@ export function ParentalPanel({ uid }: { uid: string }) {
       const m: Record<string, Person> = {}; ((p.data ?? []) as Person[]).forEach(x => { m[x.id] = x }); setPeople(m)
     }
   }, [uid])
-  useEffect(() => { void load(); const t = window.setInterval(() => void load(), 4000); return () => window.clearInterval(t) }, [load])
+  useEffect(() => { void load(); const t = window.setInterval(() => void load(), 3000); return () => window.clearInterval(t) }, [load])
+  useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 500); return () => window.clearInterval(t) }, [])
 
-  // parent: once the child confirmed, say so and clear the code
+  // starter: once the other side confirmed, say so and clear the code
   useEffect(() => {
     if (sent && links.some(l => l.id === sent.id && l.status === 'active')) { toast.success('تم تفعيل الرقابة الأبوية'); setSent(null) }
   }, [links, sent])
 
-  async function request() {
-    if (!ident.trim() || busy) return
+  const left = sent ? Math.max(0, Math.ceil((new Date(sent.expiresAt).getTime() - now) / 1000)) : 0
+  const expired = !!sent && left <= 0
+
+  async function request(identifier = ident.trim(), as: 'parent' | 'child' = role) {
+    if (!identifier || busy) return
     setBusy(true)
-    try { setSent(await parentRequest({ data: { identifier: ident.trim() } })); setIdent('') } catch (e) { toast.error(msg(e)) } finally { setBusy(false) }
+    try { const r = await parentRequest({ data: { identifier, as } }); setSent({ ...r, ident: identifier, role: as }); setIdent('') } catch (e) { toast.error(msg(e)) } finally { setBusy(false) }
   }
-  async function confirm() {
-    if (code.length !== 6 || busy) return
+  async function confirm(c = code) {
+    if (c.length !== 6 || busy) return
     setBusy(true)
-    try { await parentConfirm({ data: { code } }); toast.success('تم تفعيل الرقابة الأبوية على حسابك'); setCode(''); void load() } catch (e) { toast.error(msg(e)) } finally { setBusy(false) }
+    try { await parentConfirm({ data: { code: c } }); toast.success('تم ربط الحسابين'); setCode(''); void load() } catch (e) { toast.error(msg(e)) } finally { setBusy(false) }
   }
   async function end(id: string, ask: string, action?: 'request' | 'approve' | 'decline' | 'cancel') {
     if (ask && !window.confirm(ask)) return
@@ -76,31 +93,56 @@ export function ParentalPanel({ uid }: { uid: string }) {
     </div>
   }
 
-  const incoming = links.filter(l => l.child_id === uid && l.status === 'pending')
-  const children = links.filter(l => l.parent_id === uid && l.status === 'active')
-  const parents = links.filter(l => l.child_id === uid && l.status === 'active')
+  const live = links.filter(l => l.status === 'active' || new Date(l.expires_at).getTime() > now)
+  // a request waiting for ME: somebody else started it (old rows without initiated_by were started by the parent)
+  const incoming = live.filter(l => l.status === 'pending' && (l.initiated_by ?? l.parent_id) !== uid)
+  const children = live.filter(l => l.parent_id === uid && l.status === 'active')
+  const parents = live.filter(l => l.child_id === uid && l.status === 'active')
+  const tab = (r: 'parent' | 'child', label: string) => <button type="button" className={role === r ? 'fx-primary' : 'fx-chip'} style={{ flex: 1 }} onClick={() => { setRole(r); setSent(null) }}>{label}</button>
 
   return <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-    <p className="fx-vault-text">لو إنت ولي أمر: اكتب إيميل أو اسم مستخدم حساب ابنك (لازم يكون موجود). هيوصله طلب على حسابه، وهو اللي بيأكّد.</p>
-    <div className="fx-pw"><input dir="ltr" placeholder="إيميل أو @username الابن" value={ident} maxLength={255} onChange={e => setIdent(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void request() }} /></div>
-    <button type="button" className="fx-primary wide" disabled={busy || !ident.trim()} onClick={() => void request()}><ShieldCheck size={16} /> إرسال طلب الرقابة الأبوية</button>
+    <div style={{ display: 'flex', gap: 8 }}>{tab('parent', 'أنا ولي أمر')}{tab('child', 'أنا الابن')}</div>
+    <p className="fx-vault-text">{role === 'parent'
+      ? 'اكتب إيميل أو اسم مستخدم حساب ابنك. هيظهرله طلب على حسابه، وهو اللي بيمسح الـQR أو يكتب الكود.'
+      : 'اكتب إيميل أو اسم مستخدم حساب ولي الأمر. هيظهرله طلب على حسابه، وهو اللي بيمسح الـQR أو يكتب الكود.'}</p>
+    <div className="fx-pw"><input dir="ltr" placeholder={role === 'parent' ? 'إيميل أو @username الابن' : 'إيميل أو @username ولي الأمر'} value={ident} maxLength={255} onChange={e => setIdent(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void request() }} /></div>
+    <button type="button" className="fx-primary wide" disabled={busy || !ident.trim()} onClick={() => void request()}><ShieldCheck size={16} /> إظهار الكود والـQR</button>
 
-    {sent && <div style={{ padding: '10px 12px', borderRadius: 14, background: 'rgba(127,127,127,.14)', textAlign: 'center' }}>
-      <p className="fx-vault-text">لو الحساب موجود، وصله الطلب. خلّي ابنك يفتح FLUX ← الإعدادات ← الرقابة الأبوية ويكتب الكود ده:</p>
-      <div dir="ltr" style={{ fontSize: 34, fontWeight: 800, letterSpacing: 8 }}>{sent.code}</div>
-      <small className="subtle">صالح 10 دقايق.</small>
+    {sent && <div style={{ padding: '12px', borderRadius: 14, background: 'rgba(127,127,127,.14)', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+      {expired ? <>
+        <p className="fx-vault-text">الكود خلّص. اطلب كود جديد.</p>
+        <button type="button" className="fx-primary" disabled={busy} onClick={() => void request(sent.ident, sent.role)}>كود جديد</button>
+      </> : <>
+        <p className="fx-vault-text">خلّي الطرف التاني يفتح FLUX ← الإعدادات ← الرقابة الأبوية ويمسح الـQR أو يكتب الكود:</p>
+        <QrBox text={PREFIX + sent.code} />
+        <div dir="ltr" style={{ fontSize: 34, fontWeight: 800, letterSpacing: 8 }}>{sent.code}</div>
+        <div style={{ width: '100%', height: 6, borderRadius: 6, background: 'rgba(127,127,127,.25)', overflow: 'hidden' }}><div style={{ width: `${(left / 30) * 100}%`, height: '100%', background: left <= 8 ? '#e5484d' : '#34d399', transition: 'width .5s linear' }} /></div>
+        <small className="subtle">صالح {left} ثانية.</small>
+      </>}
+      <button type="button" className="fx-chip" onClick={() => { void end(sent.id, ''); setSent(null) }}>إلغاء الطلب</button>
     </div>}
 
-    {incoming.map(l => <div key={l.id} role="alert" style={{ padding: '10px 12px', borderRadius: 14, background: 'rgba(255,159,28,.14)', border: '1px solid rgba(255,159,28,.4)' }}>
-      <span className="pill" style={{ background: '#f59e0b', color: '#000' }}>طلب رقابة أبوية</span>
-      <b style={{ display: 'block', marginTop: 6 }}><UserRound size={15} style={{ verticalAlign: 'middle' }} /> {nameOf(people[l.parent_id])} عايز يراقب حسابك</b>
-      <p className="fx-vault-text" style={{ margin: '4px 0' }}>لو ده ولي أمرك، اكتب الكود الظاهر على جهازه. ⚠️ لو ما طلبتش الكود ده، ما تكتبوش وارفض الطلب. أي حد بيطلب منك كود عشان يراقبك أو يدخل حسابك ممكن يكون بيخدعك.</p>
-      <div className="fx-pw"><input dir="ltr" inputMode="numeric" maxLength={6} placeholder="000000" value={code} onChange={e => setCode(e.target.value.replace(/\D/g, ''))} /></div>
-      <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-        <button type="button" className="fx-primary" disabled={busy || code.length !== 6} onClick={() => void confirm()}>تأكيد</button>
-        <button type="button" className="fx-chip" onClick={() => void end(l.id, '')}>رفض</button>
+    {incoming.map(l => {
+      const starter = (l.initiated_by ?? l.parent_id)
+      const starterIsParent = starter === l.parent_id
+      const lft = Math.max(0, Math.ceil((new Date(l.expires_at).getTime() - now) / 1000))
+      return <div key={l.id} role="alert" style={{ padding: '10px 12px', borderRadius: 14, background: 'rgba(255,159,28,.14)', border: '1px solid rgba(255,159,28,.4)' }}>
+        <span className="pill" style={{ background: '#f59e0b', color: '#000' }}>{starterIsParent ? 'طلب رقابة أبوية' : 'طلب ربط ولي أمر'}</span>
+        <b style={{ display: 'block', marginTop: 6 }}><UserRound size={15} style={{ verticalAlign: 'middle' }} /> {nameOf(people[starter])} {starterIsParent ? 'عايز يراقب حسابك' : 'عايز يضيفك كولي أمر له'}</b>
+        <p className="fx-vault-text" style={{ margin: '4px 0' }}>لو تعرفه: امسح الـQR الظاهر على جهازه أو اكتب الكود (باقي {lft} ثانية). ⚠️ لو إنت ما طلبتش ده أو ما تعرفوش، اضغط «تجاهل». مفيش حد سليم هيطلب منك الكود في رسالة.</p>
+        <div className="fx-pw"><input dir="ltr" inputMode="numeric" maxLength={6} placeholder="000000" value={code} onChange={e => { const v = e.target.value.replace(/\D/g, ''); setCode(v); if (v.length === 6) void confirm(v) }} /></div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+          <button type="button" className="fx-primary" onClick={() => setScan(true)}><Camera size={15} /> مسح QR بالكاميرا</button>
+          <button type="button" className="fx-primary" disabled={busy || code.length !== 6} onClick={() => void confirm()}>تأكيد الكود</button>
+          <button type="button" className="fx-chip" onClick={() => void end(l.id, '')}>تجاهل</button>
+        </div>
       </div>
-    </div>)}
+    })}
+    {scan && <QrScanner hint="وجّه الكاميرا على الـQR الظاهر على جهاز الطرف التاني." onClose={() => setScan(false)} onResult={raw => {
+      setScan(false)
+      const c = raw.startsWith(PREFIX) ? raw.slice(PREFIX.length) : ''
+      if (/^\d{6}$/.test(c)) void confirm(c); else toast.error('الـQR ده مش بتاع الرقابة الأبوية')
+    }} />}
 
     {children.length > 0 && <><h4 style={{ margin: '8px 0 0' }}>حسابات تحت إشرافك</h4>
       {children.map(l => linkRow(l, l.child_id))}</>}
