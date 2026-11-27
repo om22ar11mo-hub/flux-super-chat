@@ -5,6 +5,7 @@ import { supabase } from '@/integrations/supabase/client'
 import { uploadMedia, useSignedUrl } from '@/lib/flux/media'
 import { Avatar } from './primitives'
 import { VName } from './verified'
+import { RoomAccess } from './room-access'
 import { Sheet } from './overlays'
 import { ReportSheet } from './report-sheet'
 
@@ -80,7 +81,7 @@ export function ChatManage({ conv, selfId, people, friends, avatars, photoPath, 
   }
 
   const candidates = friends.filter(f => !conv.members.includes(f.id))
-  const label = conv.channel ? 'القناة' : isComm ? 'المجتمع' : 'المجموعة'
+  const label = conv.channel ? 'القناة' : isComm ? 'الروم' : 'المجموعة'
 
   const chip = (icon: ReactNode, text: string, fn: () => void, danger = false) =>
     <button type="button" className="fx-chip" disabled={busy} aria-label={text} title={text} style={danger ? { color: '#e5484d' } : undefined} onClick={fn}>{icon}</button>
@@ -94,13 +95,15 @@ export function ChatManage({ conv, selfId, people, friends, avatars, photoPath, 
           ? <b>{conv.title ?? label}{isAdmin && <button type="button" aria-label="تعديل الاسم" style={{ background: 'none', border: 0, marginInlineStart: 6, cursor: 'pointer', color: 'inherit' }} onClick={() => setEditName(true)}><Pencil size={14} /></button>}</b>
           : <div className="fx-pw" style={{ width: '100%' }}><input value={title} maxLength={100} onChange={e => setTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && title.trim()) void act('rename', undefined, title.trim(), 'اتغيّر الاسم').then(() => setEditName(false)) }} /></div>}
         {editName && <button type="button" className="fx-primary" disabled={busy || !title.trim()} onClick={() => void act('rename', undefined, title.trim(), 'اتغيّر الاسم').then(() => setEditName(false))}>حفظ الاسم</button>}
-        <small>{conv.members.length} عضو</small>
+        {!(conv.channel && !isAdmin) && <small>{conv.members.length} عضو</small>}
       </div>
       {isComm && isAdmin && <>
-        <div className="fx-pw"><input value={desc} maxLength={300} placeholder="وصف المجتمع" onChange={e => setDesc(e.target.value)} /></div>
+        <div className="fx-pw"><input value={desc} maxLength={300} placeholder="وصف الروم" onChange={e => setDesc(e.target.value)} /></div>
         <button type="button" className="fx-chip" disabled={busy} onClick={() => void act('describe', undefined, desc.trim(), 'اتحفظ الوصف')}><Check size={14} /> حفظ الوصف</button>
       </>}
 
+      {isComm && conv.communityId && <RoomAccess commId={conv.communityId} isOwner={isOwner} isStaff={isAdmin} isChannel={!!conv.channel} />}
+      {(!conv.channel || isAdmin) && <>
       <h4 className="fx-label">الأعضاء</h4>
       {conv.members.map(id => {
         const owner = id === conv.ownerId; const adm = roles[id] === 'admin'
@@ -117,6 +120,7 @@ export function ChatManage({ conv, selfId, people, friends, avatars, photoPath, 
           {isAdmin && !owner && id !== selfId && (isOwner || !adm) && chip(<UserMinus size={14} />, 'إزالة', () => { if (window.confirm(`تشيل ${nm(people[id])}؟`)) void act('remove', id, undefined, 'اتشال العضو') }, true)}
         </div>
       })}
+      </>}
 
       {isAdmin && candidates.length > 0 && <>
         <h4 className="fx-label">إضافة أعضاء</h4>
