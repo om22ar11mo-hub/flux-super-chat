@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Copy, Link2, RefreshCw, Share2, Users } from 'lucide-react'
+import { Copy, Link2, MessageCircle, RefreshCw, Send, Share2, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { rpcLoose } from '@/lib/flux/rpc'
@@ -15,7 +15,7 @@ type Write = 'everyone' | 'admins'
  *  - a channel hides its members from everybody except the owner and admins, so others only see how many there are
  * It shows nothing until the v13 SQL is installed.
  */
-export function RoomAccess({ commId, isOwner, isStaff, isChannel }: { commId: string; isOwner: boolean; isStaff: boolean; isChannel: boolean }) {
+export function RoomAccess({ commId, isOwner, isStaff, isChannel, part = 'all' }: { commId: string; isOwner: boolean; isStaff: boolean; isChannel: boolean; part?: 'all' | 'settings' | 'link' }) {
   const [ready, setReady] = useState(false)
   const [vis, setVis] = useState<Vis>('public')
   const [write, setWrite] = useState<Write>('everyone')
@@ -51,14 +51,14 @@ export function RoomAccess({ commId, isOwner, isStaff, isChannel }: { commId: st
     setCode(r.data as string); toast.success('اتجدّد اللينك')
   }
 
-  if (!ready) return null
+  if (!ready) return part === 'link' ? <small className="subtle">لينك الدعوة مش متاح دلوقتي.</small> : null
   const link = code ? `${window.location.origin}/join/${code}` : ''
   const noun = isChannel ? 'القناة' : 'الروم'
   return <div className="fx-access" dir="rtl">
     {count !== null && (isChannel && !isStaff) && <small className="fx-access-count"><Users size={14} /> {count} مشترك. أسماء المشتركين مش ظاهرة، المالك والمشرفين بس اللي بيشوفوها.</small>}
     {count !== null && isChannel && isStaff && <small className="fx-access-count"><Users size={14} /> {count} مشترك</small>}
 
-    {isOwner && <>
+    {part !== 'link' && isOwner && <>
       <h4 className="fx-label">خصوصية {noun}</h4>
       <div className="fx-seg" role="radiogroup" aria-label="الخصوصية">
         {([['public', 'عام'], ['private', 'خاص']] as const).map(([id, l]) => <button key={id} type="button" role="radio" aria-checked={vis === id} className={vis === id ? 'on' : ''} onClick={() => setVis(id)}>{l}</button>)}
@@ -73,7 +73,7 @@ export function RoomAccess({ commId, isOwner, isStaff, isChannel }: { commId: st
       <button type="button" className="fx-chip" disabled={busy} onClick={() => void save()} style={{ justifyContent: 'center' }}>حفظ الإعدادات</button>
     </>}
 
-    {code && <>
+    {part !== 'settings' && code && <>
       <h4 className="fx-label"><Link2 size={14} /> لينك الدعوة</h4>
       <div className="fx-link fx-selectable" dir="ltr">{link}</div>
       <div className="fx-access-btns">
@@ -81,6 +81,13 @@ export function RoomAccess({ commId, isOwner, isStaff, isChannel }: { commId: st
         <button type="button" className="fx-chip" onClick={() => { if (navigator.share) void navigator.share({ title: noun, url: link }).catch(() => undefined); else void copyText(link, 'اتنسخ اللينك') }}><Share2 size={14} /> مشاركة</button>
         {isStaff && <button type="button" className="fx-chip" disabled={busy} onClick={() => void renew()}><RefreshCw size={14} /> تجديد</button>}
       </div>
+      {part === 'link' && <>
+        <h4 className="fx-label">مشاركة على تطبيق تاني</h4>
+        <div className="fx-access-btns">
+          <a className="fx-chip" href={`https://wa.me/?text=${encodeURIComponent(`${noun} على FLUX: ${link}`)}`} target="_blank" rel="noopener noreferrer"><MessageCircle size={14} /> واتساب</a>
+          <a className="fx-chip" href={`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(`${noun} على FLUX`)}`} target="_blank" rel="noopener noreferrer"><Send size={14} /> تيليجرام</a>
+        </div>
+      </>}
     </>}
     {busy && <FxLoading text="" size={26} />}
   </div>
