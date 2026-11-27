@@ -11,10 +11,11 @@ import { markLoaded } from '@/lib/flux/loaded'
 import { Person, sbx, Conv, label, friendlyBody, Friendship, Status, Community, msgCols, isColErr, MSG_COLS_BASE, Msg, Reaction, markReadSrv } from './messenger-part-1'
 import type { Part1 } from './messenger-part-1'
 import { readReceiptsOn, syncPrivacy } from '@/lib/flux/privacy'
+import { rpcLoose } from '@/lib/flux/rpc'
 
 /** Messenger logic, part 2 of 3. */
 export function useMessengerPart2(prev: Part1) {
-  const { user, savedRef, setViewedIds, setPeople, setMe, setConvPaths, setAdminConvs, setAvatars, setCommunities, selectedRef, setConvs, setFriendships, setStatuses, setCalls, taRef, input, search, vault, setSearch, setVaultOpen, selectedId, setSelectedId, loadErr, setMessages, setReactions, setReads, selfId, openLastRead, convs, setMentionIds, setReplyTo, setShowDown, setNewBelow, messages, me, bottom, friendships, people, avatars, prefs, filter } = prev
+  const { user, adminConvs, savedRef, setViewedIds, setPeople, setMe, setConvPaths, setAdminConvs, setAvatars, setCommunities, selectedRef, setConvs, setFriendships, setStatuses, setCalls, taRef, input, search, vault, setSearch, setVaultOpen, selectedId, setSelectedId, loadErr, setMessages, setReactions, setReads, selfId, openLastRead, convs, setMentionIds, setReplyTo, setShowDown, setNewBelow, messages, me, bottom, friendships, people, avatars, prefs, filter } = prev
 
 
 
@@ -72,7 +73,11 @@ export function useMessengerPart2(prev: Part1) {
     setAdminConvs(new Set(((am.data ?? []) as { conversation_id: string }[]).map(x => x.conversation_id)))
     setAvatars(prev => JSON.stringify(prev) === JSON.stringify(av) ? prev : av)
 
-    const commList = (comm.data ?? []).map(c => ({ ...c, members: (cm.data ?? []).filter(m => m.community_id === c.id).length, joined: (cm.data ?? []).some(m => m.community_id === c.id && m.user_id === uid) }))
+    // member counts come from the server (a channel hides its members, so counting rows here would give 1)
+    const counts = new Map<string, number>()
+    const rc = await rpcLoose('flux_room_counts', {})
+    if (!rc.error) ((rc.data ?? []) as { community_id: string; n: number }[]).forEach(x => counts.set(x.community_id, Number(x.n)))
+    const commList = (comm.data ?? []).map(c => ({ ...c, members: counts.get(c.id) ?? (cm.data ?? []).filter(m => m.community_id === c.id).length, joined: (cm.data ?? []).some(m => m.community_id === c.id && m.user_id === uid) }))
     setCommunities(commList)
 
     const list: Conv[] = (convRows.data ?? []).filter(c => (mine.data ?? []).some(m => m.conversation_id === c.id)).map(c => {
@@ -97,6 +102,8 @@ export function useMessengerPart2(prev: Part1) {
         lastRead: myRow?.last_read_at ?? undefined,
         communityId: community?.id,
         channel: community?.kind === 'channel',
+        writeMode: (community as { write_mode?: string } | undefined)?.write_mode ?? undefined,
+        visibility: (community as { visibility?: string } | undefined)?.visibility ?? undefined,
         ownerId: community?.owner_id ?? (c as { created_by?: string }).created_by,
         verified: vconv.has(c.id) || !!(peerId && c.kind === 'direct' && map[peerId]?.verified)
       }
@@ -322,7 +329,8 @@ const prevSel = useRef<string | null>(null)
 
 useEffect(() => { if (prevSel.current && prevSel.current !== selectedId && vault.hidden.includes(prevSel.current)) vault.lock(); prevSel.current = selectedId }, [selectedId])
  // eslint-disable-line react-hooks/exhaustive-deps
-const isChannelReadOnly = !!selected?.channel && selected.ownerId !== user?.id
+// a channel, or a room whose owner limited writing to admins: only the owner and the admins can write
+const isChannelReadOnly = !!selected?.communityId && (!!selected.channel || selected.writeMode === 'admins') && selected.ownerId !== user?.id && !adminConvs.has(selected.id)
 
 const filtered = useMemo(() => {
   let list = convs.filter(c => !prefs.hidden.includes(c.id) && !vault.hidden.includes(c.id))
