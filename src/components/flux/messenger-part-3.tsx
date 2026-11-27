@@ -39,7 +39,7 @@ async function sendText() {
   if (r.error) {
     pendingMsgs.delete(id)
     setMessages(ms => ms.filter(x => x.id !== id))
-    toast.error(isChannelReadOnly ? 'النشر في القناة لمالكها فقط' : `تعذر الإرسال: ${r.error.message}`); setInput(body); return
+    toast.error(isChannelReadOnly ? 'الكتابة هنا للمالك والمشرفين بس' : `تعذر الإرسال: ${r.error.message}`); setInput(body); return
   }
   const saved = r.data as unknown as Msg
   pendingMsgs.delete(id)
@@ -107,7 +107,7 @@ async function sendText() {
     if (r.error && isColErr(r.error) && msgCols.value !== MSG_COLS_BASE) { msgCols.value = MSG_COLS_BASE; r = await supabase.from('messages').insert(row).select(msgCols.value).single() }
 
     if (r.error) {
-      toast.error(isChannelReadOnly ? 'النشر في القناة لمالكها فقط' : `تعذر الإرسال: ${r.error.message}`)
+      toast.error(isChannelReadOnly ? 'الكتابة هنا للمالك والمشرفين بس' : `تعذر الإرسال: ${r.error.message}`)
       setMessages(prev => prev.filter(m => m.id !== tempId))
     } else {
       // keep the same React key + local preview so the image/video never reloads when the real row arrives
@@ -189,15 +189,15 @@ async function removeFriendship(f: Friendship) { await supabase.from('friendship
 
 async function createGroup() { if (!formValue.trim()) return; setBusy(true); const r = await supabase.rpc('flux_create_group', { group_title: formValue, members: picked }); setBusy(false); if (r.error) { toast.error(r.error.message); return } toast.success('تم إنشاء المجموعة'); await loadData(); openConv(r.data) }
 
-async function createCommunity(kind: string) { if (!formValue.trim()) return; setBusy(true); const r = await supabase.rpc('flux_create_community', { community_name: formValue, community_kind: kind, community_description: formExtra }); setBusy(false); if (r.error) { toast.error(r.error.message); return } toast.success(kind === 'channel' ? 'تم إنشاء القناة' : 'تم إنشاء المجتمع'); await loadData(); const c = await supabase.from('communities').select('conversation_id').eq('id', r.data).single(); if (c.data?.conversation_id) openConv(c.data.conversation_id); else setModal('') }
+async function createCommunity(kind: string) { if (!formValue.trim()) return; setBusy(true); const r = await supabase.rpc('flux_create_community', { community_name: formValue, community_kind: kind, community_description: formExtra }); setBusy(false); if (r.error) { toast.error(r.error.message); return } toast.success(kind === 'channel' ? 'تم إنشاء القناة' : 'تم إنشاء الروم'); await loadData(); const c = await supabase.from('communities').select('conversation_id').eq('id', r.data).single(); if (c.data?.conversation_id) openConv(c.data.conversation_id); else setModal('') }
 
 
 async function joinCommunity(c: Community) {
   if (c.joined && c.conversation_id && convs.some(x => x.id === c.conversation_id)) { setTab('chats'); openConv(c.conversation_id); return }
   // joins (or repairs an old community that has no chat yet) and always returns the chat id
   const r = await supabase.rpc('flux_join_community', { comm: c.id })
-  if (r.error) { toast.error(`تعذر فتح ${c.kind === 'channel' ? 'القناة' : 'المجتمع'}: ${r.error.message}`); return }
-  if (!c.joined) toast.success(c.kind === 'channel' ? 'تمت متابعة القناة' : 'انضممت إلى المجتمع')
+  if (r.error) { toast.error(`تعذر فتح ${c.kind === 'channel' ? 'القناة' : 'الروم'}: ${r.error.message}`); return }
+  if (!c.joined) toast.success(c.kind === 'channel' ? 'تمت متابعة القناة' : 'انضممت إلى الروم')
   await loadData()
   if (r.data) { setTab('chats'); openConv(r.data as string) } else toast.error('الشات ده لسه مش جاهز — شغّل ملف flux_v3.sql')
 }
