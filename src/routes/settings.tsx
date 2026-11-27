@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowRight, ChevronLeft, Camera, LogOut, UserRound, KeyRound, Palette, MessageCircle, ShieldCheck, Copy, ArchiveRestore, Headset, Users, Monitor } from 'lucide-react'
+import { BadgeCheck, ArrowRight, ChevronLeft, Camera, LogOut, UserRound, KeyRound, Palette, MessageCircle, ShieldCheck, Copy, ArchiveRestore, Headset, Users, Monitor } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -22,6 +22,7 @@ import { photoToWallpaper, setAppearance, useAppearance } from '@/lib/flux/appea
 import { readLock, removeLock, setDelay, setPin } from '@/lib/flux/applock'
 import { DeviceLinkPanel } from '@/components/flux/device-link'
 import { ParentalPanel } from '@/components/flux/parental'
+import { VerifyRequestPanel } from '@/components/flux/verify-request'
 
 export const Route = createFileRoute('/settings')({
   validateSearch: z.object({ section: z.string().optional(), pi: z.string().regex(/^[0-9a-f-]{36}$/i).optional(), ps: z.string().regex(/^[0-9a-f]{32}$/i).optional() }),
@@ -77,9 +78,9 @@ function SettingsPage() {
     void signedUrl('avatars', path).then(a => setP(x => ({ ...x, avatar: a })))
     toast.success(tr('saved'))
   }
-  const open = (id: string) => { void navigate({ to: '/settings', search: { section: id } }) }
+const open = (id: string) => { void navigate({ to: '/settings', search: { section: id } }) }
   const back = () => { if (section) void navigate({ to: '/settings', search: {} }); else void navigate({ to: '/' }) }
-  const titles: Record<string, string> = { profile: tr('acct_profile'), account: tr('acct_account'), look: tr('acct_look'), chats: tr('acct_chats'), accounts: 'الحسابات', devices: 'ربط جهاز', parental: 'الرقابة الأبوية', support: 'الدعم', security: tr('acct_security'), privacy: 'الخصوصية والأمان', communities: 'مجتمعاتي المعلّقة والمحذوفة' }
+  const titles: Record<string, string> = { profile: tr('acct_profile'), account: tr('acct_account'), look: tr('acct_look'), chats: tr('acct_chats'), accounts: 'الحسابات', devices: 'ربط جهاز', parental: 'الرقابة الأبوية', support: 'الدعم', verify: 'التوثيق والمميزات', security: tr('acct_security'), privacy: 'الخصوصية والأمان', communities: 'مجتمعاتي المعلّقة والمحذوفة' }
 
   const hero = <section className="acct-hero">
     <button type="button" className="acct-avatar" onClick={() => fileRef.current?.click()} aria-label={tr('change_photo')}><Avatar name={p.display_name || p.username || 'F'} src={p.avatar} /><i><Camera size={15} /></i></button>
@@ -103,6 +104,7 @@ function SettingsPage() {
         <Row icon={ShieldCheck} title="الرقابة الأبوية" hint="ربط حساب ولي الأمر" onClick={() => open('parental')} />
         <Row icon={ShieldCheck} title="الخصوصية والأمان" hint="قفل التطبيق وتسجيل الخروج من الأجهزة" onClick={() => open('privacy')} />
         <Row icon={Users} title="الرومات المعلّقة والمحذوفة" hint="حالتها وطلب المراجعة" onClick={() => open('communities')} />
+        <Row icon={BadgeCheck} title="التوثيق والمميزات" hint="Premium مجاني لفترة محدودة · اطلب العلامة الزرقاء" onClick={() => open('verify')} />
         <Row icon={Headset} title="الدعم" hint="كلّم فريق FLUX" onClick={() => open('support')} />
         <Row icon={LogOut} title={tr('acct_security')} hint={tr('sign_out')} onClick={() => open('security')} tone="danger" />
       </div>
@@ -139,6 +141,9 @@ function SettingsPage() {
       {uid && <ParentalPanel uid={uid} />}
     </Section>}
 
+    {section === 'verify' && <Section id="verify" icon={BadgeCheck} title="التوثيق والمميزات">
+      {uid && <VerifyRequestPanel uid={uid} verified={!!verified} />}
+    </Section>}
     {section === 'support' && <Section id="support" icon={Headset} title="الدعم">
       <div className="acct-line"><span>محتاج مساعدة؟ كلّم فريق الدعم جوه FLUX.</span></div>
       <button type="button" className="acct-save" onClick={() => setSupportOpen(true)}>فتح محادثة الدعم</button>
@@ -218,8 +223,6 @@ function PrivacyPanel({ uid }: { uid: string }) {
     <small className="subtle">القفل محفوظ على الجهاز ده بس، ومش بيحمي الحساب من دخوله من جهاز تاني.</small>
   </>
 }
-
-
 /** Text size + chat wallpaper (own photo, blur, dimming, slow motion). Saved on this device. */
 function AppearancePanel() {
   const a = useAppearance()
