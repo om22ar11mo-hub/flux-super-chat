@@ -27,7 +27,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
   const firstDone = useFirstLoadDone()
   if (!user) return null
   return <>
-    <IncomingBanner muted={prefs.muted}
+    <IncomingBanner muted={[...prefs.muted, ...vault.hidden]}
       resolve={d => {
         if (d.kind === 'flux') return { title: 'FLUX ✔', body: d.body }
         if (d.kind === 'support') return { title: 'فريق الدعم', body: d.body }
@@ -80,7 +80,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
             <div className="contact-copy"><span className="contact-name">طلبات الصداقة</span><span className="contact-excerpt">لديك {incoming.length} طلب جديد</span></div>
             <ChevronLeft size={17} />
           </Button>}
-          <PushManager userId={user.id} muted={prefs.muted} />
+          <PushManager userId={user.id} muted={[...prefs.muted, ...vault.hidden]} />
           <button type="button" className="vault-entry" onClick={() => { setPendingHide(null); setVaultOpen(true) }}>
             <span className="fx-ico"><Lock size={18} /></span>
             <span><b>المحادثات المخفية</b><small>{vault.hasPassword ? `${vault.hidden.length} محادثة · محمية بباسورد` : 'اعمل باسورد لإخفاء محادثاتك'}</small></span>
