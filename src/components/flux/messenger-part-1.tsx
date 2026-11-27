@@ -17,7 +17,7 @@ import { toast } from 'sonner'
 
 export type Person = { id: string; username: string; display_name: string | null; avatar_url: string | null; public_id: string; verified?: boolean | null | undefined }
 
-export type Conv = { id: string; kind: string; title: string | null; members: string[]; self?: boolean; peer?: Person | undefined; favorite: boolean; lastBody: string; lastAt: string; unread: number; mentions?: number; lastRead?: string | undefined; communityId?: string | undefined; channel?: boolean; ownerId?: string | undefined; verified?: boolean | undefined }
+export type Conv = { id: string; kind: string; title: string | null; members: string[]; self?: boolean; peer?: Person | undefined; favorite: boolean; lastBody: string; lastAt: string; unread: number; mentions?: number; lastRead?: string | undefined; communityId?: string | undefined; channel?: boolean; ownerId?: string | undefined; verified?: boolean | undefined; writeMode?: string | undefined; visibility?: string | undefined }
 
 export type Msg = { id: string; body: string; kind: string; attachment_path: string | null; sender_id: string; created_at: string; reply_to: string | null; deleted_at: string | null; updated_at?: string | null; conversation_id?: string; _k?: string; _local?: string }
 
@@ -58,7 +58,7 @@ export const EMOJIS = ['❤️', '😂', '👍', '😮', '😢', '🙏']
 
 export const ALL_EMOJIS = [...'😀😃😄😁😆😅🤣😂🙂🙃😉😊😇🥰😍🤩😘😗😚😙😋😛😜🤪😝🤑🤗🤭🤫🤔🤐🤨😐😑😶😏😒🙄😬😮‍💨🤥😌😔😪🤤😴😷🤒🤕🤢🤮🥵🥶🥴😵🤯🤠🥳😎🤓🧐😕😟🙁😮😯😲😳🥺😦😧😨😰😥😢😭😱😖😣😞😓😩😫🥱😤😡😠🤬😈👿💀💩🤡👻👽🤖😺😸😹😻😼😽🙀😿😾🙈🙉🙊💋💌💘💝💖💗💓💞💕💟❣💔🧡💛💚💙💜🤎🖤🤍💯💢💥💫💦💨💬💭💤👋🤚🖐✋🖖👌🤌🤏✌🤞🤟🤘🤙👈👉👆🖕👇👍👎✊👊🤛🤜👏🙌👐🤲🤝🙏💪🦾👀👁👅👄🌹🌸🌺🌻🌼🌷🍀🔥⭐🌟✨⚡☀🌙🌈☁❄🎉🎊🎁🎈🎂🍰☕🍕🍔🍟⚽🏆🎮🎧🎵🎶📱💻📷🎬📚✅❌⚠❓❗🇪🇬🇸🇦'].filter(c => !/[\u200d\ufe0f]/.test(c))
 
-export type Community = { id: string; name: string; description: string; kind: string; owner_id: string; conversation_id: string | null; members: number; joined: boolean }
+export type Community = { id: string; name: string; description: string; kind: string; owner_id: string; conversation_id: string | null; members: number; joined: boolean; visibility?: string | null; write_mode?: string | null }
 
 export type Status = { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string; expires_at?: string | null; bg?: string | null }
 
@@ -68,7 +68,7 @@ export type Friendship = { id: string; requester_id: string; addressee_id: strin
 export const tabs: { id: string; label: string; icon: LucideIcon }[] = [
   { id: 'chats', label: 'الدردشات', icon: MessageCircle },
   { id: 'status', label: 'الحالات', icon: Square },
-  { id: 'communities', label: 'المجتمعات', icon: UsersRound },
+  { id: 'communities', label: 'الرومات', icon: UsersRound },
   { id: 'calls', label: 'المكالمات', icon: Phone }
 ]
 
