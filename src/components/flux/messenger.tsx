@@ -1,5 +1,8 @@
+import { useEffect } from 'react'
+import { useNavigate } from '@tanstack/react-router'
 import { AiPanel } from './ai-panel'
-import { Dock, MessageMenu, ChatRowMenu, AddFriendModal, NewChatModal, CreateModal, ChatInfoModal } from './overlays'
+import { Dock } from './dock'
+import { MessageMenu, ChatRowMenu, AddFriendModal, NewChatModal, CreateModal, ChatInfoModal } from './overlays'
 import { StickerActionSheet, StickerMaker } from './stickers'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
@@ -35,6 +38,9 @@ import { label, tabs, EMOJIS } from './messenger-part-1'
  *  messenger.tsx     this file: puts the parts together + dialogs and overlays
  */
 export function Messenger() {
+  const navigate = useNavigate()
+  // an invite link opened before signing in: continue with it right after the login
+  useEffect(() => { let code = ''; try { code = sessionStorage.getItem('flux-join-code') ?? ''; sessionStorage.removeItem('flux-join-code') } catch { /* ignore */ } if (code) void navigate({ to: '/join/$code', params: { code } }) }, [navigate])
   const p1 = useMessengerPart1()
   const p2 = useMessengerPart2(p1)
   const p3 = useMessengerPart3({ ...p1, ...p2 })
@@ -53,7 +59,7 @@ function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
     <MessengerChat m={m} />
 {showAi && <AiPanel name={label(me ?? undefined)} context={selected ? `محادثة: ${convName(selected)}\n` + messages.slice(-20).filter(m => m.kind === 'text').map(m => `${m.sender_id === user.id ? 'أنا' : label(people[m.sender_id])}: ${m.body}`).join('\n') : 'محادثات FLUX'} onClose={() => setShowAi(false)} />}
 
-    {!selected && <Dock items={tabs.map(t => ({ id: t.id, label: tr('tab_' + t.id), icon: t.icon }))} active={tab} badge={{ chats: convs.reduce((n, c) => n + (prefs.muted.includes(c.id) || vault.hidden.includes(c.id) ? 0 : c.unread), 0) }} onChange={id => { setTab(id); setSelectedId(null) }} onAi={() => setShowAi(true)} />}
+    {!selected && <Dock items={tabs.map(t => ({ id: t.id, label: tr('tab_' + t.id), icon: t.icon }))} active={tab} badge={{ chats: convs.reduce((n, c) => n + (prefs.muted.includes(c.id) || vault.hidden.includes(c.id) ? 0 : c.unread), 0) }} onChange={id => { setTab(id); setSelectedId(null) }} onAi={() => setShowAi(true)} meId={user.id} meName={label(me ?? undefined)} meSrc={avatars[user.id]} />}
 
     {stickerFor?.attachment_path && <StickerActionSheet path={stickerFor.attachment_path} body={stickerFor.body} mine={stickerFor.sender_id === user.id} userId={user.id} onClose={() => setStickerFor(null)} onEdit={(file, author) => { setStickerFor(null); setStickerEdit({ file, author }) }} />}
     {stickerEdit && <StickerMaker userId={user.id} initialFile={stickerEdit.file} initialAuthor={stickerEdit.author} onClose={() => setStickerEdit(null)} onSaved={() => setStickerEdit(null)} />}
@@ -68,14 +74,20 @@ function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
     {modal === 'addfriend' && <AddFriendModal incoming={incoming} people={people} avatars={avatars} onAccept={id => { const f = incoming.find(x => x.id === id); if (f) void respondFriendship(f, true) }} onReject={id => { const f = incoming.find(x => x.id === id); if (f) void respondFriendship(f, false) }} onChanged={() => void loadData()} onClose={() => setModal('')} />}
     {modal === 'newchat' && <NewChatModal friends={friends} avatars={avatars} onPick={id => void startDirectWith(id)} onGroup={() => openModal('group')} onClose={() => setModal('')} />}
     {(modal === 'group' || modal === 'community' || modal === 'channel') && <CreateModal mode={modal} friends={friends} avatars={avatars} busy={busy} onClose={() => setModal('')}
-      onCreate={(name, desc, pk) => { setFormValue(name); setFormExtra(desc); setPicked(pk); void (async () => {
+      onCreate={(name, desc, pk, opts) => { setFormValue(name); setFormExtra(desc); setPicked(pk); void (async () => {
         setBusy(true)
         if (modal === 'group') { const r = await supabase.rpc('flux_create_group', { group_title: name, members: pk }); setBusy(false); if (r.error) { toast.error(r.error.message); return } toast.success(tr('done')); await loadData(); void openConv(r.data); return }
-        const r = await supabase.rpc('flux_create_community', { community_name: name, community_kind: modal, community_description: desc })
+        // flux_create_room (v13 SQL) also saves privacy + who can write; without it the old function is used (public rooms only)
+        let r: { data: unknown; error: { message: string } | null } = await rpcLoose('flux_create_room', { room_name: name, room_kind: modal, room_description: desc, room_visibility: opts.visibility, room_write: opts.write })
+        if (r.error && /flux_create_room|schema cache|does not exist/i.test(r.error.message)) {
+          if (opts.visibility === 'private' || opts.write === 'admins') { setBusy(false); toast.error('الخصوصية ومين يكتب محتاجين تشغّل ملف flux_v13_rooms.sql الأول'); return }
+          r = await supabase.rpc('flux_create_community', { community_name: name, community_kind: modal, community_description: desc })
+        }
         if (r.error) { setBusy(false); toast.error(r.error.message); return }
-        if (modal === 'community' && pk.length && r.data) { const cc = await supabase.from('communities').select('conversation_id').eq('id', r.data).single(); if (cc.data?.conversation_id) await rpcLoose('flux_add_group_members', { cid: cc.data.conversation_id, new_members: pk }) }
+        const rid = r.data as string
+        if (modal === 'community' && pk.length && rid) { const cc = await supabase.from('communities').select('conversation_id').eq('id', rid).single(); if (cc.data?.conversation_id) await rpcLoose('flux_add_group_members', { cid: cc.data.conversation_id, new_members: pk }) }
         setBusy(false); toast.success(tr('done')); await loadData()
-        const c = await supabase.from('communities').select('conversation_id').eq('id', r.data).single(); if (c.data?.conversation_id) void openConv(c.data.conversation_id); else setModal('')
+        const c = await supabase.from('communities').select('conversation_id').eq('id', rid).single(); if (c.data?.conversation_id) void openConv(c.data.conversation_id); else setModal('')
       })() }} />}
  {modal === 'chatinfo' && selected && (selected.kind === 'group'
       ? <ChatManage conv={selected} selfId={user.id} people={people} friends={friends} avatars={avatars} photoPath={convPaths[selected.id]} onClose={() => setModal('')} onChanged={() => void loadData()} />
