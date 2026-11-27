@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FxLoading } from './fx-ui'
 import { Camera, KeyRound, Laptop, Lock, QrCode, RefreshCw, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
@@ -38,13 +39,22 @@ type Sess = { id: string; claim: string; exp: number; scan?: string; code?: stri
 function usePairPoll(sess: Sess | null, onLinked: () => void) {
   const [status, setStatus] = useState<'pending' | 'denied' | 'expired' | 'approved'>('pending')
   const [left, setLeft] = useState(0)
+  const linked = useRef(onLinked)
+  linked.current = onLinked // the latest callback, without restarting the polling every time the parent re-renders
+  // countdown: its own light timer, so it never waits for (or slows down) the network polling
+  useEffect(() => {
+    if (!sess) return
+    const tick = () => setLeft(Math.max(0, Math.round((sess.exp - Date.now()) / 1000)))
+    tick()
+    const t = window.setInterval(tick, 1000)
+    return () => window.clearInterval(t)
+  }, [sess])
   useEffect(() => {
     if (!sess) return
     setStatus('pending')
     let alive = true; let busy = false
     const t = window.setInterval(async () => {
-      setLeft(Math.max(0, Math.round((sess.exp - Date.now()) / 1000)))
-      if (busy || !alive) return
+      if (busy || !alive || document.visibilityState === 'hidden') return
       busy = true
       try {
         const r = await pairPoll({ data: { id: sess.id, claim: sess.claim } })
@@ -53,14 +63,22 @@ function usePairPoll(sess: Sess | null, onLinked: () => void) {
           alive = false; window.clearInterval(t)
           const v = await supabase.auth.verifyOtp({ token_hash: r.tokenHash, type: 'magiclink' })
           if (v.error) { setStatus('expired'); toast.error('تعذر إكمال الدخول. اعمل ربط جديد'); return }
-          setStatus('approved'); onLinked()
+          setStatus('approved'); linked.current()
         } else if (r.status !== 'pending') { setStatus(r.status); window.clearInterval(t) }
       } catch { /* network hiccup: keep polling */ } finally { busy = false }
-    }, 2000)
+    }, 1500)
     return () => { alive = false; window.clearInterval(t) }
-  }, [sess, onLinked])
+  }, [sess])
   return { status, left }
 }
+
+/** The QR picture. It is built once per code and never redrawn by the countdown. */
+const QrImage = memo(function QrImage({ text }: { text: string }) {
+  const qr = useMemo(() => qrSvg(text, 'M'), [text])
+  return <svg viewBox={`0 0 ${qr.size} ${qr.size}`} width={224} height={224} role="img" aria-label="QR لربط الجهاز" style={{ borderRadius: 12, background: '#fff' }} shapeRendering="crispEdges">
+    <rect width={qr.size} height={qr.size} fill="#fff" /><path d={qr.d} fill="#000" />
+  </svg>
+})
 
 function QrTab({ onLinked }: { onLinked: () => void }) {
   const [sess, setSess] = useState<Sess | null>(null)
@@ -75,7 +93,7 @@ function QrTab({ onLinked }: { onLinked: () => void }) {
   }, [])
   useEffect(() => { void start() }, [start])
   const { status, left } = usePairPoll(sess, onLinked)
-  const qr = sess?.scan ? qrSvg(pairUrl(sess.id, sess.scan), 'M') : null
+  const qrText = sess?.scan ? pairUrl(sess.id, sess.scan) : ''
   const dead = status === 'expired' || status === 'denied'
   return <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
     <ol className="fx-vault-text" style={{ margin: 0, paddingInlineStart: 18, alignSelf: 'stretch', lineHeight: 1.9 }}>
@@ -84,10 +102,8 @@ function QrTab({ onLinked }: { onLinked: () => void }) {
       <li>وجّه الكاميرا على الكود ده ووافق.</li>
     </ol>
     {err && <p role="alert" style={{ color: '#e5484d' }}>{err}</p>}
-    {qr && !dead && <svg viewBox={`0 0 ${qr.size} ${qr.size}`} width={224} height={224} role="img" aria-label="QR لربط الجهاز" style={{ borderRadius: 12, background: '#fff' }} shapeRendering="crispEdges">
-      <rect width={qr.size} height={qr.size} fill="#fff" /><path d={qr.d} fill="#000" />
-    </svg>}
-    {!qr && !err && <p className="subtle">جارٍ تجهيز الكود…</p>}
+    {qrText && !dead && <QrImage text={qrText} />}
+    {!qrText && !err && <FxLoading text="جارٍ تجهيز الكود…" size={34} />}
     {sess && !dead && <small className="subtle">الكود صالح لمدة {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} · بيتفعّل مرة واحدة بس</small>}
     {status === 'denied' && <p role="alert" style={{ color: '#e5484d' }}>الطلب اتلغى من الجهاز التاني.</p>}
     {status === 'expired' && <p className="subtle">الكود انتهى.</p>}
@@ -154,6 +170,8 @@ type BDCtor = new (o?: { formats: string[] }) => BarcodeDetectorLike
 function QrScanner({ onResult, onClose }: { onResult: (text: string) => void; onClose: () => void }) {
   const vid = useRef<HTMLVideoElement>(null)
   const [err, setErr] = useState('')
+  const result = useRef(onResult)
+  result.current = onResult // a new callback from the parent must not restart the camera
   useEffect(() => {
     const BD = (window as unknown as { BarcodeDetector?: BDCtor }).BarcodeDetector
     if (!BD) { setErr('المتصفح ده مش بيدعم مسح QR جوه التطبيق. افتح كاميرا الموبايل العادية ووجّهها على الكود، أو استخدم «كتابة الكود».'); return }
@@ -165,13 +183,16 @@ function QrScanner({ onResult, onClose }: { onResult: (text: string) => void; on
         if (!alive) { stream.getTracks().forEach(t => t.stop()); return }
         const v = vid.current; if (!v) return
         v.srcObject = stream; await v.play()
+        let scanning = false
         timer = window.setInterval(async () => {
-          try { const f = await det.detect(v); const raw = f[0]?.rawValue; if (raw && alive) { alive = false; onResult(raw) } } catch { /* frame not ready */ }
-        }, 300)
+          if (scanning || !alive || v.readyState < 2) return
+          scanning = true
+          try { const f = await det.detect(v); const raw = f[0]?.rawValue; if (raw && alive) { alive = false; result.current(raw) } } catch { /* frame not ready */ } finally { scanning = false }
+        }, 250)
       } catch { setErr('مقدرتش أفتح الكاميرا. اسمح للموقع باستخدام الكاميرا، أو استخدم «كتابة الكود».') }
     })()
     return () => { alive = false; window.clearInterval(timer); stream?.getTracks().forEach(t => t.stop()) }
-  }, [onResult])
+  }, [])
   return <Sheet title="مسح QR" onClose={onClose}>
     <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {err ? <p role="alert" className="fx-vault-text">{err}</p> : <video ref={vid} muted playsInline style={{ width: '100%', borderRadius: 14, background: '#000', aspectRatio: '1 / 1', objectFit: 'cover' }} />}
@@ -196,11 +217,13 @@ export function DeviceLinkPanel({ uid, initial }: { uid: string; initial?: { id:
 
   const loadLinked = useCallback(async () => {
     const r = await db.from('linked_devices').select('id,name,created_at').eq('user_id', uid).order('created_at', { ascending: false }).limit(20)
-    setLinked((r.data ?? []) as Linked[])
+    const next = (r.data ?? []) as Linked[]
+    setLinked(prev => prev.length === next.length && prev.every((x, i) => x.id === next[i]?.id) ? prev : next)
   }, [uid])
   const loadPending = useCallback(async () => {
     const r = await db.from('device_pairings').select('id,device_label,created_at,expires_at').eq('target_user', uid).eq('status', 'pending').gt('expires_at', new Date().toISOString()).order('created_at', { ascending: false }).limit(5)
-    setPending((r.data ?? []) as Pending[])
+    const next = (r.data ?? []) as Pending[]
+    setPending(prev => prev.length === next.length && prev.every((x, i) => x.id === next[i]?.id) ? prev : next)
   }, [uid])
   useEffect(() => { void loadLinked(); void lockStatus().then(s => setLockOn(s.enabled)).catch(() => undefined) }, [loadLinked])
   useEffect(() => { void loadPending(); const t = window.setInterval(() => void loadPending(), 4000); return () => window.clearInterval(t) }, [loadPending])
