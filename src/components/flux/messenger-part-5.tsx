@@ -156,7 +156,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
         {showEmoji && <EmojiStickerPanel userId={user.id} onEmoji={e => setInput(v => v + e)} onSticker={(p, a) => void sendSticker(p, a)} />}
         {showAttach && <AttachPanel items={attachments.map(a => ({ id: a.id, label: tr(a.id), icon: a.icon, color: a.color }))} onPick={pickAttach} />}
         {recSec >= 0 && <RecorderBar seconds={recSec} levels={levels} onCancel={() => stopRecording(false)} onSend={() => stopRecording(true)} cancelLabel={tr('cancel')} sendLabel={tr('send')} />}
-        {isChannelReadOnly ? <div className="fx-readonly"><Radio size={16} /> القناة دي للقراءة فقط — صاحب القناة بس هو اللي بينشر</div> : <footer className={`chat-composer ${recSec >= 0 ? 'is-recording' : ''}`}>
+        {isChannelReadOnly ? <div className="fx-readonly"><Radio size={16} /> {selected.channel ? 'القناة دي للقراءة فقط — المالك والمشرفين بس هما اللي بينشروا' : 'الأدمن بس هو اللي بيكتب في الروم ده'}</div> : <footer className={`chat-composer ${recSec >= 0 ? 'is-recording' : ''}`}>
           <div className="composer-tools">
             <IconButton label="إيموجي" onClick={() => setShowEmoji(!showEmoji)}><Smile /></IconButton>
             <IconButton label="مرفق" onClick={() => setShowAttach(!showAttach)}><Plus /></IconButton>
