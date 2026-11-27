@@ -283,10 +283,11 @@ export function NewChatModal({ friends, avatars, onPick, onGroup, onClose }: {
 /* ------------------------------------------------------------------ */
 export function CreateModal({ mode, friends, avatars, busy, onClose, onCreate }: {
   mode: string; friends: OPerson[]; avatars: Record<string, string>; busy: boolean; onClose: () => void
-  onCreate: (name: string, description: string, picked: string[]) => void
+  onCreate: (name: string, description: string, picked: string[], opts: { visibility: 'public' | 'private'; write: 'everyone' | 'admins' }) => void
 }) {
   const { tr } = useI18n()
   const [name, setName] = useState(''); const [desc, setDesc] = useState(''); const [picked, setPicked] = useState<string[]>([])
+  const [vis, setVis] = useState<'public' | 'private'>('public'); const [write, setWrite] = useState<'everyone' | 'admins'>('everyone')
   const title = mode === 'group' ? tr('new_group') : mode === 'channel' ? tr('create_channel') : tr('create_community')
   const flip = (id: string) => setPicked(p => p.includes(id) ? p.filter(x => x !== id) : [...p, id])
   return <Sheet title={title} onClose={onClose}>
@@ -294,11 +295,25 @@ export function CreateModal({ mode, friends, avatars, busy, onClose, onCreate }:
       <input autoFocus maxLength={100} value={name} onChange={e => setName(e.target.value)} placeholder="الاسم" />
       {mode !== 'group' && <textarea className="fx-textarea" rows={3} maxLength={300} value={desc} onChange={e => setDesc(e.target.value)} placeholder="الوصف (اختياري)" />}
     </div>
+    {mode !== 'group' && <>
+      <h4 className="fx-label">الخصوصية</h4>
+      <div className="fx-seg" role="radiogroup" aria-label="الخصوصية">
+        {([['public', 'عام'], ['private', 'خاص']] as const).map(([id, l]) => <button key={id} type="button" role="radio" aria-checked={vis === id} className={vis === id ? 'on' : ''} onClick={() => setVis(id)}>{l}</button>)}
+      </div>
+      <small style={{ opacity: .7 }}>{vis === 'public' ? 'أي حد يقدر يلاقيه وينضم.' : 'محدش يدخل غير بلينك دعوة أو بإضافة منك. واللي يخرج ما يتضافش تاني إلا بلينك.'}</small>
+      {mode === 'community' && <>
+        <h4 className="fx-label">مين يقدر يكتب؟</h4>
+        <div className="fx-seg" role="radiogroup" aria-label="مين يكتب">
+          {([['everyone', 'الكل'], ['admins', 'الأدمن بس']] as const).map(([id, l]) => <button key={id} type="button" role="radio" aria-checked={write === id} className={write === id ? 'on' : ''} onClick={() => setWrite(id)}>{l}</button>)}
+        </div>
+      </>}
+      {mode === 'channel' && <small style={{ opacity: .7 }}>القناة: المالك والمشرفين بس هما اللي بينشروا، ومحدش يعرف مين المشتركين غيركم.</small>}
+    </>}
     {mode !== 'channel' && <>
       <h4 className="fx-label">إضافة أعضاء ({picked.length})</h4>
       {friends.map(p => <PersonRow key={p.id} p={p} avatar={avatars[p.id]} selected={picked.includes(p.id)} onClick={() => flip(p.id)} />)}
     </>}
-    <button type="button" className="fx-primary wide" disabled={busy || !name.trim()} onClick={() => onCreate(name.trim(), desc.trim(), picked)}>{busy ? '…' : tr('done')}</button>
+    <button type="button" className="fx-primary wide" disabled={busy || !name.trim()} onClick={() => onCreate(name.trim(), desc.trim(), picked, { visibility: vis, write: mode === 'channel' ? 'admins' : write })}>{busy ? '…' : tr('done')}</button>
   </Sheet>
 }
 
