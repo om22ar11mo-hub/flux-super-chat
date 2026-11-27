@@ -167,7 +167,7 @@ export function LinkDeviceSheet({ onClose, onLinked }: { onClose: () => void; on
 type BarcodeDetectorLike = { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> }
 type BDCtor = new (o?: { formats: string[] }) => BarcodeDetectorLike
 
-function QrScanner({ onResult, onClose }: { onResult: (text: string) => void; onClose: () => void }) {
+export function QrScanner({ onResult, onClose, hint }: { onResult: (text: string) => void; onClose: () => void; hint?: string }) {
   const vid = useRef<HTMLVideoElement>(null)
   const [err, setErr] = useState('')
   const result = useRef(onResult)
@@ -196,7 +196,7 @@ function QrScanner({ onResult, onClose }: { onResult: (text: string) => void; on
   return <Sheet title="مسح QR" onClose={onClose}>
     <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {err ? <p role="alert" className="fx-vault-text">{err}</p> : <video ref={vid} muted playsInline style={{ width: '100%', borderRadius: 14, background: '#000', aspectRatio: '1 / 1', objectFit: 'cover' }} />}
-      <small className="subtle">وجّه الكاميرا على الـQR اللي ظاهر في شاشة الدخول على الجهاز الجديد.</small>
+      <small className="subtle">{hint ?? 'وجّه الكاميرا على الـQR اللي ظاهر في شاشة الدخول على الجهاز الجديد.'}</small>
     </div>
   </Sheet>
 }
@@ -314,3 +314,5 @@ export function DeviceLinkPanel({ uid, initial }: { uid: string; initial?: { id:
     </Sheet>}
   </div>
 }
+
+  
