@@ -9,7 +9,7 @@ const listeners = new Set<() => void>()
 const DICT: Record<string, Record<Lang, string>> = {
   tab_chats: { ar: 'الدردشات', en: 'Chats' },
   tab_status: { ar: 'الحالات', en: 'Status' },
-  tab_communities: { ar: 'المجتمعات', en: 'Communities' },
+  tab_communities: { ar: 'الرومات', en: 'Rooms' },
   tab_calls: { ar: 'المكالمات', en: 'Calls' },
   filter_all: { ar: 'الكل', en: 'All' },
   filter_unread: { ar: 'غير مقروء', en: 'Unread' },
@@ -36,7 +36,7 @@ const DICT: Record<string, Record<Lang, string>> = {
   joined: { ar: 'مشترك', en: 'Joined' },
   follow: { ar: 'متابعة', en: 'Follow' },
   following: { ar: 'تتابعها', en: 'Following' },
-  create_community: { ar: 'إنشاء مجتمع', en: 'Create community' },
+  create_community: { ar: 'إنشاء روم', en: 'Create room' },
   create_channel: { ar: 'إنشاء قناة', en: 'Create channel' },
   no_chats: { ar: 'لا توجد دردشات', en: 'No chats yet' },
   no_chats_hint: { ar: 'أضف أصدقاءك وابدأ الدردشة الآن.', en: 'Add friends and start chatting.' },
