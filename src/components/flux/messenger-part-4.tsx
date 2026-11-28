@@ -5,6 +5,8 @@ import { PushManager } from './push'
 import { InboxList, ChatListSkeleton } from './inbox'
 import { useFirstLoadDone } from '@/lib/flux/loaded'
 import { IncomingBanner } from './incoming-banner'
+import { ParentalRequestBanner } from './parental-banner'
+import { DeletedMark, useDeletedCounts } from './deleted-messages'
 import { friendlyBody } from './messenger-part-1'
 import type { Conv } from './messenger-part-1'
 import type { PointerEvent as RPointerEvent } from 'react'
@@ -25,8 +27,10 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
     return { ...h, onPointerDown: (e: RPointerEvent) => { e.stopPropagation(); h.onPointerDown(e) } }
   }
   const firstDone = useFirstLoadDone()
+  const delCounts = useDeletedCounts()
   if (!user) return null
   return <>
+    <ParentalRequestBanner uid={user.id} />
     <IncomingBanner muted={[...prefs.muted, ...vault.hidden]}
       resolve={d => {
         if (d.kind === 'flux') return { title: 'FLUX ✔', body: d.body }
@@ -94,6 +98,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
             </div>
             <div className="contact-meta">
               <time>{c.lastAt ? timeLabel(c.lastAt) : ''}</time>
+              {(delCounts[c.id] ?? 0) > 0 && <DeletedMark n={delCounts[c.id] ?? 0} />}
               {(c.mentions ?? 0) > 0 && <b style={{ background: '#ff9f1c', marginInlineEnd: 4 }}>@</b>}
               {c.unread > 0 ? <b className={prefs.muted.includes(c.id) ? 'muted' : ''}>{c.unread}</b> : prefs.pinned.includes(c.id) ? <Pin size={13} /> : c.favorite ? <Star size={13} /> : <CheckCheck size={14} />}
             </div>
