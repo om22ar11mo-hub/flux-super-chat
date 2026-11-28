@@ -224,25 +224,37 @@ export const parentRequest = createServerFn({ method: 'POST' })
     void sb.rpc('flux_purge_pairings')
     const recent = await sb.from('parental_links').select('id', { count: 'exact', head: true }).or(`parent_id.eq.${me},child_id.eq.${me}`).gte('created_at', iso(Date.now() - 10 * 60_000))
     if ((recent.count ?? 0) >= 12) throw new Error('طلبات كتير. استنى شوية وجرّب تاني')
+    // typing a wrong username/email: 4 tries, then wait 10 minutes (counted per account)
+    const WINDOW_MS = 10 * 60_000
+    const fails = await sb.from('flux_lookup_attempts').select('at').eq('user_id', me).gte('at', iso(Date.now() - WINDOW_MS)).order('at', { ascending: true }).limit(10)
+    const failRows = (fails.data ?? []) as { at: string }[]
+    if (failRows.length >= 4) {
+      const mins = Math.max(1, Math.ceil((new Date(failRows[0]!.at).getTime() + WINDOW_MS - Date.now()) / 60_000))
+      throw new Error(`جرّبت 4 مرات. استنى ${mins} دقيقة وجرّب تاني`)
+    }
+    const notFound = async (text: string): Promise<never> => {
+      await sb.from('flux_lookup_attempts').insert({ user_id: me })
+      throw new Error(text)
+    }
     const id = crypto.randomUUID(); const code = h.randomCode(); const expiresAt = iso(Date.now() + PARENTAL_CODE_TTL_MS)
     const t = await sb.rpc('flux_user_by_identifier', { ident: data.identifier })
     const other = typeof t.data === 'string' ? t.data : null
-    // Same answer whether or not the account exists; nothing is created for yourself / inactive accounts.
-    if (other && other !== me) {
-      const p = await sb.from('profiles').select('status').eq('id', other).maybeSingle()
-      if (p.data && ACTIVE.includes(p.data.status)) {
-        const parent = asChild ? other : me; const child = asChild ? me : other
-        const dup = await sb.from('parental_links').select('id').eq('parent_id', parent).eq('child_id', child).eq('status', 'active').maybeSingle()
-        if (dup.data) throw new Error('الحسابين مربوطين ببعض بالفعل')
-        await sb.from('parental_links').delete().eq('parent_id', parent).eq('child_id', child).eq('status', 'pending')
-        await sb.from('parental_links').insert({ id, parent_id: parent, child_id: child, initiated_by: me, code_hash: await h.codeHash(id, code), expires_at: expiresAt })
-        const pr = await sb.from('profiles').select('display_name,username').eq('id', me).maybeSingle()
-        const who = pr.data?.display_name || pr.data?.username || 'شخص'
-        const { pushToUser } = await import('./push-user.server')
-        void pushToUser(sb, other, asChild
-          ? { title: 'طلب ربط ولي أمر', body: `${who} عايز يضيفك كولي أمر على حسابه. لو مش هو اللي طلب، تجاهل الطلب.`, tag: 'flux-parental' }
-          : { title: 'طلب رقابة أبوية', body: `${who} عايز يراقب حسابك. لو مش ولي أمرك، تجاهل الطلب.`, tag: 'flux-parental' })
-      }
+    if (!other) await notFound('الحساب ده مش موجود. اتأكد من الإيميل أو اسم المستخدم')
+    if (other === me) throw new Error('ده حسابك إنت. اكتب حساب الطرف التاني')
+    const p = await sb.from('profiles').select('status').eq('id', other).maybeSingle()
+    if (!p.data || !ACTIVE.includes(p.data.status)) await notFound('الحساب ده مش موجود أو مش متاح دلوقتي')
+    {
+      const parent = asChild ? other! : me; const child = asChild ? me : other!
+      const dup = await sb.from('parental_links').select('id').eq('parent_id', parent).eq('child_id', child).eq('status', 'active').maybeSingle()
+      if (dup.data) throw new Error('الحسابين مربوطين ببعض بالفعل')
+      await sb.from('parental_links').delete().eq('parent_id', parent).eq('child_id', child).eq('status', 'pending')
+      await sb.from('parental_links').insert({ id, parent_id: parent, child_id: child, initiated_by: me, code_hash: await h.codeHash(id, code), expires_at: expiresAt })
+      const pr = await sb.from('profiles').select('display_name,username').eq('id', me).maybeSingle()
+      const who = pr.data?.display_name || pr.data?.username || 'شخص'
+      const { pushToUser } = await import('./push-user.server')
+      void pushToUser(sb, other!, asChild
+        ? { title: 'طلب ربط ولي أمر', body: `${who} عايز يضيفك كولي أمر على حسابه. لو مش هو اللي طلب، تجاهل الطلب.`, tag: 'flux-parental' }
+        : { title: 'طلب رقابة أبوية', body: `${who} عايز يراقب حسابك. لو مش ولي أمرك، تجاهل الطلب.`, tag: 'flux-parental' })
     }
     return { id, code, expiresAt }
   })
