@@ -10,19 +10,15 @@ import { FxLoading } from './fx-ui'
 type Item = { id: string; label: string; icon: LucideIcon }
 const HOLD = 300
 
-/** Styles for the AI mark and for sliding between tabs. They live here so this one file is the whole change. */
+/** Styles for sliding between tabs and dock buttons. */
 const DOCK_CSS = `
 .fx-dock .fx-dock-btn.ai { background: radial-gradient(circle at 30% 20%, #2b1d6e, #140c3a 72%) !important; border-color: rgba(255,255,255,.16) !important; box-shadow: 0 6px 18px rgba(150,80,255,.35) !important; }
 .fx-dock .fx-aimark { width: 74%; height: 74%; display: block; filter: drop-shadow(0 0 6px rgba(255,110,160,.55)); }
 .fx-dock.scrubbing .fx-dock-btn { transition: none !important; }
-.fx-dock { align-items: flex-end !important; }
-.fx-dock .fx-dock-col { display: flex; flex-direction: column; align-items: center; gap: 10px; flex: none; }
-.fx-dock .fx-dock-col .fx-dock-btn.ai { width: min(40px, 10.6vw) !important; height: min(40px, 10.6vw) !important; }
-.fx-dock .fx-dock-col .fx-dock-btn.ai.hover { transform: translateY(-4px) scale(1.18) !important; }
 `
 
 /** The FLUX "F" with an AI sparkle: the logo of the assistant button. */
-function AiMark() {
+export function AiMark() {
   return <svg className="fx-aimark" viewBox="0 0 48 48" aria-hidden="true">
     <defs>
       <linearGradient id="fxai-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffb45c" /><stop offset=".55" stopColor="#ff5f8f" /><stop offset="1" stopColor="#b44cff" /></linearGradient>
@@ -34,10 +30,7 @@ function AiMark() {
 }
 
 /**
- * Bottom dock (mobile): the tabs, the FLUX AI orb and the profile picture, as separate glass circles.
- *  - tap a circle: opens it            - hold a circle, slide to another one and let go: switches to it (like iOS)
- *  - tap the picture: the account page - hold the picture, slide to an account and let go: switches to that account
- * Everything runs on pointer events and only changes classes, so nothing re-renders while the finger moves.
+ * Bottom dock (mobile): the tabs and the profile picture as separate glass circles.
  */
 export function Dock({ items, active, badge, onChange, onAi, meId, meName, meSrc }: {
   items: Item[]; active: string; badge?: Record<string, number>; onChange: (id: string) => void; onAi?: () => void
@@ -58,7 +51,6 @@ export function Dock({ items, active, badge, onChange, onAi, meId, meName, meSrc
 
   function openAccounts() {
     const list = readAccounts()
-    // the signed-in account always comes first, even if it was not saved on this device yet
     const cur = list.find(a => a.id === meId) ?? { id: meId, email: '', name: meName, access_token: '', refresh_token: '' }
     setAccs([cur, ...list.filter(a => a.id !== meId)])
     setAccOpen(true)
@@ -110,13 +102,13 @@ export function Dock({ items, active, badge, onChange, onAi, meId, meName, meSrc
         const id = dkAt(e.clientX, e.clientY)
         if (id && id !== 'me' && id !== s.cur) {
           s.cur = id; buzz()
-          if (id === 'ai') setHover('ai')            // the AI panel opens when you let go
-          else { setHover(''); onChange(id) }        // a tab opens the moment the finger reaches it
+          if (id === 'ai') setHover('ai')
+          else { setHover(''); onChange(id) }
         }
       } else if (s.mode === 'acc') {
         const a = accAt(e.clientX, e.clientY)
         if (a !== accHover) { setAccHover(a); if (a) buzz() }
-      } else if (s.moved) window.clearTimeout(s.timer) // sliding before the hold finished is not a long press
+      } else if (s.moved) window.clearTimeout(s.timer)
     }}
     onPointerUp={() => end(false)} onPointerCancel={() => end(true)}>
     {items.map(it => <button type="button" key={it.id} data-dk={it.id} aria-label={it.label} title={it.label}
@@ -124,12 +116,9 @@ export function Dock({ items, active, badge, onChange, onAi, meId, meName, meSrc
       <it.icon size={22} />{!!badge?.[it.id] && <b>{badge[it.id]}</b>}
     </button>)}
     <style>{DOCK_CSS}</style>
-    <div className="fx-dock-col">
-      {onAi && <button type="button" data-dk="ai" aria-label="FLUX AI" title="FLUX AI" className={`fx-dock-btn ai ${hover === 'ai' ? 'hover' : ''}`} onClick={e => { if (e.detail === 0) onAi() }}><AiMark /></button>}
-      <button type="button" data-dk="me" aria-label="حسابي" title="حسابي" className="fx-dock-btn me" onClick={e => { if (e.detail === 0) void navigate({ to: '/settings' }) }}>
-        <span className="fx-meav">{meSrc ? <img src={meSrc} alt="" draggable={false} /> : (meName || '؟').trim().charAt(0).toUpperCase()}</span>
-      </button>
-    </div>
+    <button type="button" data-dk="me" aria-label="حسابي" title="حسابي" className="fx-dock-btn me" onClick={e => { if (e.detail === 0) void navigate({ to: '/settings' }) }}>
+      <span className="fx-meav">{meSrc ? <img src={meSrc} alt="" draggable={false} /> : (meName || '؟').trim().charAt(0).toUpperCase()}</span>
+    </button>
 
     {accOpen && <div className="fx-accpop" role="menu" aria-label="الحسابات">
       <small>ارفع صباعك على الحساب اللي عايزه</small>
