@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Bell } from 'lucide-react'
 import { toast } from 'sonner'
 import { getPushKey, savePush, pushDiagnose } from '@/lib/flux/push.functions'
+import { AiMark } from './dock'
 
 const SNOOZE_KEY = 'flux-push-snooze'
 /** After "later" the reminder comes back: 45 min, then 2 h, then every 6 h, for as long as notifications stay off. */
@@ -75,7 +76,7 @@ async function runDiagnosis(muted: string[]): Promise<string[]> {
 }
 
 /** Mount once in the chat list: asks for permission (banner), keeps reminding people who said no, and keeps the subscription in sync. */
-export function PushManager({ userId, muted }: { userId: string; muted: string[] }) {
+export function PushManager({ userId, muted, onAi }: { userId: string; muted: string[]; onAi?: () => void }) {
   const [perm, setPerm] = useState<NotificationPermission>(() => (supported() ? Notification.permission : 'denied'))
   const [snooze, setSnooze] = useState(readSnooze)
   const [now, setNow] = useState(() => Date.now())
@@ -140,9 +141,12 @@ export function PushManager({ userId, muted }: { userId: string; muted: string[]
     ? (perm === 'default' ? 'ask' : perm === 'denied' ? 'blocked' : null)
     : (isIOS() && !isStandalone() ? 'ios' : null)
   const box = { display: 'flex', alignItems: 'center', gap: 12, margin: '8px 12px', padding: '14px 14px', borderRadius: 18, background: 'linear-gradient(135deg, color-mix(in srgb, var(--primary, #6d5dfc) 22%, transparent), var(--glass, rgba(127,127,127,.14)))', border: '1px solid color-mix(in srgb, var(--primary, #6d5dfc) 45%, transparent)', boxShadow: '0 6px 22px rgba(0,0,0,.12)', flexWrap: 'wrap' as const }
-  const tester = <div dir="rtl" style={{ margin: '4px 12px' }}>
+  const tester = <div dir="rtl" style={{ margin: '4px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
     <button type="button" className="fx-chip" disabled={testing} onClick={() => void test()}>🔔 اختبار الإشعارات</button>
-    {report && <div style={{ marginTop: 6, padding: '8px 10px', borderRadius: 12, background: 'rgba(127,127,127,.14)', fontSize: 12.5, lineHeight: 1.8, whiteSpace: 'pre-wrap' }}>{report.join('\n')}</div>}
+    {onAi && <button type="button" aria-label="FLUX AI" title="مساعد FLUX AI" onClick={onAi} style={{ width: 34, height: 34, borderRadius: '50%', display: 'grid', placeItems: 'center', background: 'radial-gradient(circle at 30% 20%, #2b1d6e, #140c3a 72%)', border: '1px solid rgba(255,255,255,.18)', boxShadow: '0 4px 14px rgba(150,80,255,.35)', cursor: 'pointer', padding: 0 }}>
+      <AiMark />
+    </button>}
+    {report && <div style={{ width: '100%', marginTop: 6, padding: '8px 10px', borderRadius: 12, background: 'rgba(127,127,127,.14)', fontSize: 12.5, lineHeight: 1.8, whiteSpace: 'pre-wrap' }}>{report.join('\n')}</div>}
   </div>
   if (!kind || snoozed) return tester
   const steps = isIOS()
