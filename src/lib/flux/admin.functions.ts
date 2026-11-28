@@ -49,7 +49,9 @@ export const adminData = createServerFn({method:'GET'}).middleware([requireSupab
  const usersRaw=canAdmin(role,'users')?await supabaseAdmin.from('profiles').select('*'):null
  const emailMap:Record<string,string>={};const metaMap:Record<string,{c:string|null;l:string|null;p:string[];ok:boolean}>={}
  if(usersRaw){const lu=await listAllUsers(supabaseAdmin);lu.forEach(u=>{emailMap[u.id]=u.email??'';const ps=(u.app_metadata as {providers?:string[];provider?:string}|undefined);metaMap[u.id]={c:u.created_at??null,l:u.last_sign_in_at??null,p:ps?.providers?.length?ps.providers:ps?.provider?[ps.provider]:['email'],ok:!!u.email_confirmed_at}})}
- const users=usersRaw?{data:(usersRaw.data??[]).map(u=>({...u,email:emailMap[u.id]??'',auth_created_at:metaMap[u.id]?.c??null,last_sign_in_at:metaMap[u.id]?.l??null,providers:metaMap[u.id]?.p??[],email_confirmed:metaMap[u.id]?.ok??false}))}:null
+ const soRaw=usersRaw?await loose(supabaseAdmin).from('signout_log').select('user_id,at').order('at',{ascending:false}).limit(1000):null
+ const soMap:Record<string,string>={};((soRaw?.data??[]) as {user_id:string;at:string}[]).forEach(r=>{if(!soMap[r.user_id])soMap[r.user_id]=r.at})
+ const users=usersRaw?{data:(usersRaw.data??[]).map(u=>({...u,last_signout_at:soMap[u.id]??null,email:emailMap[u.id]??'',auth_created_at:metaMap[u.id]?.c??null,last_sign_in_at:metaMap[u.id]?.l??null,providers:metaMap[u.id]?.p??[],email_confirmed:metaMap[u.id]?.ok??false}))}:null
  const aiRaw=canAdmin(role,'ai')?await (supabaseAdmin as unknown as {from:(t:string)=>{select:(c:string)=>{order:(c:string,o:{ascending:boolean})=>{limit:(n:number)=>PromiseLike<{data:unknown[]|null}>}}}}).from('ai_usage').select('*').order('created_at',{ascending:false}).limit(200):null
  const aiLogs=(aiRaw?.data??[]) as {id:string;user_id:string|null;mode:string;question:string|null;answer:string|null;status:string;error:string|null;created_at:string}[]
   const reportsRaw=canAdmin(role,'reports')?await supabaseAdmin.from('reports').select('*').order('created_at',{ascending:false}):null
@@ -69,6 +71,10 @@ export const adminData = createServerFn({method:'GET'}).middleware([requireSupab
  const modes=(modeRaw?.data??[]) as {user_id:string;mode:'mfa'|'password'}[]
  const evRaw=canAdmin(role,'users')?await loose(supabaseAdmin).from('security_events').select('user_id,kind,label,created_at').order('created_at',{ascending:false}).limit(60):null
  const securityEvents=(evRaw?.data??[]) as {user_id:string;kind:string;label:string|null;created_at:string}[]
+ const plRaw=canAdmin(role,'parental')?await loose(supabaseAdmin).from('parental_links').select('id,parent_id,child_id,status,created_at').order('created_at',{ascending:false}).limit(300):null
+ const pvRaw=canAdmin(role,'parental')?await loose(supabaseAdmin).from('parental_view_log').select('id,parent_id,child_id,kind,at').order('at',{ascending:false}).limit(200):null
+ const parentalLinks=(plRaw?.data??[]) as {id:string;parent_id:string;child_id:string;status:string;created_at:string}[]
+ const parentalViews=(pvRaw?.data??[]) as {id:string;parent_id:string;child_id:string;kind:string;at:string}[]
  let officialId:string|null=null;let officialStories:{id:string;body:string|null;media_kind:string|null;bg:string|null;created_at:string;expires_at:string;views:{viewer_id:string;viewed_at:string}[]}[]=[]
  if(canAdmin(role,'notifications')){
   const oc=await loose(supabaseAdmin).from('app_config').select('value').eq('key','official_user_id').maybeSingle()
@@ -80,8 +86,9 @@ export const adminData = createServerFn({method:'GET'}).middleware([requireSupab
    officialStories=(st.data??[]).map(x=>({...x,views:(vw.data??[]).filter(v=>v.status_id===x.id).map(v=>({viewer_id:v.viewer_id,viewed_at:v.viewed_at}))}))
   }
  }
- return {role,mode:access.mode,isMain:isMain(context as unknown as Ctx),securityEvents,devices,modes,officialId,officialStories,messageDays,kinds,aiLogs,users:users?.data??[],reports:reports?.data??[],communities:communities?.data??[],logs:logs?.data??[],team:team?.data??[],counts:counts.map(c=>c.count??0)}
+ return {role,mode:access.mode,isMain:isMain(context as unknown as Ctx),parentalLinks,parentalViews,securityEvents,devices,modes,officialId,officialStories,messageDays,kinds,aiLogs,users:users?.data??[],reports:reports?.data??[],communities:communities?.data??[],logs:logs?.data??[],team:team?.data??[],counts:counts.map(c=>c.count??0)}
 })
+
 
 export const adminAction=createServerFn({method:'POST'}).middleware([requireSupabaseAuth]).inputValidator(data=>z.object({action:z.enum(['ban','freeze','unban','restrict','dismiss','suspend','remove','broadcast']),id:z.string().uuid().optional(),body:z.string().trim().max(2000).optional()}).parse(data)).handler(async({context,data})=>{
  const access=await adminAccess(context as unknown as Ctx); const role=access?.role; const section=['ban','freeze','unban','restrict'].includes(data.action)?'users':data.action==='dismiss'?'reports':data.action==='broadcast'?'notifications':'communities'
