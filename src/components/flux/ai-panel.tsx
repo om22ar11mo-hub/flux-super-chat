@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Sparkles, Send, X, Crown, ArrowRight, Trash2 } from 'lucide-react'
 import { askFluxAi } from '@/lib/flux/ai.functions'
+import { getLang } from '@/lib/flux/i18n'
 
 type Msg = { role: 'user' | 'assistant'; text: string }
 // kept at module level so the conversation survives closing/reopening the panel
@@ -25,7 +26,7 @@ export function AiPanel({ name, context, onClose }: { name: string; context: str
     const question = text.trim(); if (!question || busy) return
     setQ(''); setMsgs(m => [...m, { role: 'user', text: question }]); setBusy(true)
     try {
-      const res = await askFluxAi({ data: { mode: 'ask', question, context } })
+      const res = await askFluxAi({ data: { mode: 'ask', question, context, lang: getLang() } })
       setMsgs(m => [...m, { role: 'assistant', text: res.answer }])
     } catch (e) {
       const rate = e instanceof Error && e.message === 'rate'
