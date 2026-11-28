@@ -11,7 +11,7 @@ const prompts: Record<string, string> = {
 
 export const askFluxAi = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ mode: z.enum(['summary', 'reply', 'translate', 'ask']), question: z.string().max(1000), context: z.string().max(20000) }).parse(d))
+  .inputValidator((d: unknown) => z.object({ mode: z.enum(['summary', 'reply', 'translate', 'ask']), question: z.string().max(1000), context: z.string().max(20000), lang: z.enum(['ar', 'en']).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     // log every request (who / what / answer / errors) for the admin panel. Never blocks the answer.
     const log = async (status: string, answer: string | null, error: string | null) => {
@@ -29,7 +29,7 @@ export const askFluxAi = createServerFn({ method: 'POST' })
       body: JSON.stringify({
         model: 'google/gemini-2.5-flash',
         messages: [
-          { role: 'system', content: `أنت FLUX AI، مساعد ودود داخل تطبيق مراسلة. ${prompts[data.mode]}` },
+          { role: 'system', content: `أنت FLUX AI، مساعد ودود داخل تطبيق مراسلة. ${prompts[data.mode]}${data.lang === 'en' ? ' IMPORTANT: write your whole reply in English.' : ''}` },
           { role: 'user', content: `المحادثة:\n${data.context || '(فارغة)'}\n\n${data.question}` },
         ],
       }),
