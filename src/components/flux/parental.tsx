@@ -19,10 +19,17 @@ const nameOf = (p?: Person) => (p ? `${p.display_name || p.username} (@${p.usern
 
 const PREFIX = 'flux-parental:'
 const QrBox = memo(function QrBox({ text }: { text: string }) {
-  const qr = useMemo(() => qrSvg(text, 'M'), [text])
-  return <svg viewBox={`0 0 ${qr.size} ${qr.size}`} width={200} height={200} role="img" aria-label="QR الرقابة الأبوية" style={{ borderRadius: 12, background: '#fff' }} shapeRendering="crispEdges">
-    <rect width={qr.size} height={qr.size} fill="#fff" /><path d={qr.d} fill="#000" />
-  </svg>
+  const qr = useMemo(() => qrSvg(text, 'H'), [text])
+  // the FLUX "F" sits in the middle (level H error correction keeps the code readable)
+  return <div style={{ position: 'relative', width: 220, height: 220, borderRadius: 14, background: '#fff', padding: 6 }}>
+    <svg viewBox={`0 0 ${qr.size} ${qr.size}`} width="100%" height="100%" role="img" aria-label="QR الرقابة الأبوية" shapeRendering="crispEdges">
+      <rect width={qr.size} height={qr.size} fill="#fff" /><path d={qr.d} fill="#000" />
+    </svg>
+    <div aria-hidden style={{ position: 'absolute', top: '50%', left: '50%', width: 46, height: 46, transform: 'translate(-50%,-50%)', borderRadius: 13, background: '#fff', display: 'grid', placeItems: 'center', boxShadow: '0 0 0 3px #fff' }}>
+      <svg viewBox="0 0 48 48" width="38" height="38"><defs><linearGradient id="fxqr-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffb45c" /><stop offset=".55" stopColor="#ff5f8f" /><stop offset="1" stopColor="#b44cff" /></linearGradient></defs>
+        <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#fxqr-g)" /><path d="M17.5 13.5h13.2v4.1h-8.5v4.2h7.1v4h-7.1v8.2h-4.7z" fill="#fff" /></svg>
+    </div>
+  </div>
 })
 
 /** Settings > الرقابة الأبوية. Either side can start: the starter sees a 30-second code + QR, the other side scans it or types it. */
@@ -32,6 +39,7 @@ export function ParentalPanel({ uid }: { uid: string }) {
   const [role, setRole] = useState<'parent' | 'child'>('parent')
   const [ident, setIdent] = useState('')
   const [sent, setSent] = useState<{ id: string; code: string; expiresAt: string; ident: string; role: 'parent' | 'child' } | null>(null)
+  const [showAs, setShowAs] = useState<'qr' | 'code' | null>(null)
   const [code, setCode] = useState('')
   const [scan, setScan] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -62,7 +70,7 @@ export function ParentalPanel({ uid }: { uid: string }) {
   async function request(identifier = ident.trim(), as: 'parent' | 'child' = role) {
     if (!identifier || busy) return
     setBusy(true)
-    try { const r = await parentRequest({ data: { identifier, as } }); setSent({ ...r, ident: identifier, role: as }); setIdent('') } catch (e) { toast.error(msg(e)) } finally { setBusy(false) }
+    try { const r = await parentRequest({ data: { identifier, as } }); setSent({ ...r, ident: identifier, role: as }); setShowAs(null); setIdent('') } catch (e) { toast.error(msg(e)) } finally { setBusy(false) }
   }
   async function confirm(c = code) {
     if (c.length !== 6 || busy) return
@@ -116,9 +124,17 @@ export function ParentalPanel({ uid }: { uid: string }) {
         <p className="fx-vault-text">الكود خلّص. اطلب كود جديد.</p>
         <button type="button" className="fx-primary" disabled={busy} onClick={() => void request(sent.ident, sent.role)}>كود جديد</button>
       </> : <>
-        <p className="fx-vault-text">خلّي الطرف التاني يفتح FLUX ← الإعدادات ← الرقابة الأبوية ويمسح الـQR أو يكتب الكود:</p>
-        <QrBox text={PREFIX + sent.code} />
-        <div dir="ltr" style={{ fontSize: 34, fontWeight: 800, letterSpacing: 8 }}>{sent.code}</div>
+        {!showAs ? <>
+          <p className="fx-vault-text">الحساب موجود ✅ والطلب وصل للطرف التاني. اختار طريقة الربط:</p>
+          <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+            <button type="button" className="fx-primary" style={{ flex: 1 }} onClick={() => setShowAs('qr')}>إظهار QR</button>
+            <button type="button" className="fx-primary" style={{ flex: 1 }} onClick={() => setShowAs('code')}>إظهار الكود</button>
+          </div>
+        </> : <>
+          <p className="fx-vault-text">{showAs === 'qr' ? 'خلّي الطرف التاني يفتح FLUX ويمسح الـQR بالكاميرا:' : 'خلّي الطرف التاني يكتب الكود ده:'}</p>
+          {showAs === 'qr' ? <QrBox text={PREFIX + sent.code} /> : <div dir="ltr" style={{ fontSize: 40, fontWeight: 800, letterSpacing: 10 }}>{sent.code}</div>}
+          <button type="button" className="fx-chip" onClick={() => setShowAs(showAs === 'qr' ? 'code' : 'qr')}>{showAs === 'qr' ? 'اعرض الكود بدل الـQR' : 'اعرض QR بدل الكود'}</button>
+        </>}
         <div style={{ width: '100%', height: 6, borderRadius: 6, background: 'rgba(127,127,127,.25)', overflow: 'hidden' }}><div style={{ width: `${(left / 30) * 100}%`, height: '100%', background: left <= 8 ? '#e5484d' : '#34d399', transition: 'width .5s linear' }} /></div>
         <small className="subtle">صالح {left} ثانية.</small>
       </>}
