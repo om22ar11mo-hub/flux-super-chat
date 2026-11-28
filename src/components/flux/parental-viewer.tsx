@@ -14,6 +14,10 @@ export function ParentalViewer({ childId, childName, onClose }: { childId: strin
   const [chats, setChats] = useState<ViewChat[] | null>(null)
   const [open, setOpen] = useState<ViewChat | null>(null)
   const [messages, setMessages] = useState<ViewMessage[] | null>(null)
+  const [pw, setPw] = useState('')
+  const [hiddenPw, setHiddenPw] = useState('') // set only after the server accepted it
+  const [hidden, setHidden] = useState<ViewChat[]>([])
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -25,13 +29,20 @@ export function ParentalViewer({ childId, childName, onClose }: { childId: strin
     if (!open) return
     let alive = true
     setMessages(null)
-    parentChildMessages({ data: { childId, convId: open.id } }).then(r => { if (alive) setMessages(r.messages) }).catch(e => { if (alive) { setMessages([]); toast.error(msg(e)) } })
+    parentChildMessages({ data: { childId, convId: open.id, ...(hiddenPw && hidden.some(h => h.id === open.id) ? { password: hiddenPw } : {}) } }).then(r => { if (alive) setMessages(r.messages) }).catch(e => { if (alive) { setMessages([]); toast.error(msg(e)) } })
     return () => { alive = false }
-  }, [open, childId])
+  }, [open, childId, hiddenPw, hidden])
+
+  async function unlock() {
+    if (!pw || busy) return
+    setBusy(true)
+    try { const r = await parentChildChats({ data: { childId, onlyHidden: true, password: pw } }); setHidden(r.chats); setHiddenPw(pw); setPw(''); if (!r.chats.length) toast.message('مفيش محادثات مخفية') } catch (e) { toast.error(msg(e)) } finally { setBusy(false) }
+  }
 
   return <Sheet title={open ? open.title : `محادثات ${childName}`} onClose={onClose}>
     <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div role="note" style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '8px 12px', borderRadius: 12, background: 'rgba(127,127,127,.14)', fontSize: 13 }}><Eye size={16} /> عرض للقراءة فقط. مفيش إرسال ولا تعديل من هنا.</div>
+      {!open && <div className="fx-pw" style={{ display: 'flex', gap: 6 }}><input dir="ltr" type="password" autoComplete="off" placeholder="ابحث: اكتب باسورد الشات المخفي لو تعرفه" value={pw} onChange={e => setPw(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void unlock() }} /><button type="button" className="fx-chip" disabled={busy || !pw} onClick={() => void unlock()}>بحث</button></div>}
       {open && <button type="button" className="fx-chip" style={{ alignSelf: 'flex-start' }} onClick={() => { setOpen(null); setMessages(null) }}><ArrowRight size={14} /> رجوع للمحادثات</button>}
 
       {!open && (chats === null ? <p className="subtle">جارٍ التحميل…</p>
@@ -40,6 +51,8 @@ export function ParentalViewer({ childId, childName, onClose }: { childId: strin
           <span className="grow"><b>{c.title}</b><small style={{ display: 'block', opacity: .75, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.last ? `${c.last.mine ? 'هو: ' : ''}${preview(c.last.kind, c.last.body)}` : 'مفيش رسايل'}</small></span>
           {c.last && <small className="subtle">{time(c.last.created_at)}</small>}
         </button>))}
+
+      {!open && hidden.length > 0 && <><b style={{ marginTop: 4 }}>🔒 محادثات مخفية</b>{hidden.map(c => <button type="button" key={c.id} className="fx-row clickable" style={{ textAlign: 'right' }} onClick={() => setOpen(c)}><span className="grow"><b>{c.title}</b><small style={{ display: 'block', opacity: .75 }}>{c.last ? preview(c.last.kind, c.last.body) : 'مفيش رسايل'}</small></span></button>)}</>}
 
       {open && (messages === null ? <p className="subtle">جارٍ التحميل…</p>
         : !messages.length ? <p className="subtle">مفيش رسايل.</p>
