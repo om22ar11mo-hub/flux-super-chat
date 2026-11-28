@@ -15,6 +15,10 @@ const DOCK_CSS = `
 .fx-dock .fx-dock-btn.ai { background: radial-gradient(circle at 30% 20%, #2b1d6e, #140c3a 72%) !important; border-color: rgba(255,255,255,.16) !important; box-shadow: 0 6px 18px rgba(150,80,255,.35) !important; }
 .fx-dock .fx-aimark { width: 74%; height: 74%; display: block; filter: drop-shadow(0 0 6px rgba(255,110,160,.55)); }
 .fx-dock.scrubbing .fx-dock-btn { transition: none !important; }
+.fx-dock { align-items: flex-end !important; }
+.fx-dock .fx-dock-col { display: flex; flex-direction: column; align-items: center; gap: 10px; flex: none; }
+.fx-dock .fx-dock-col .fx-dock-btn.ai { width: min(40px, 10.6vw) !important; height: min(40px, 10.6vw) !important; }
+.fx-dock .fx-dock-col .fx-dock-btn.ai.hover { transform: translateY(-4px) scale(1.18) !important; }
 `
 
 /** The FLUX "F" with an AI sparkle: the logo of the assistant button. */
@@ -120,10 +124,12 @@ export function Dock({ items, active, badge, onChange, onAi, meId, meName, meSrc
       <it.icon size={22} />{!!badge?.[it.id] && <b>{badge[it.id]}</b>}
     </button>)}
     <style>{DOCK_CSS}</style>
-    {onAi && <button type="button" data-dk="ai" aria-label="FLUX AI" title="FLUX AI" className={`fx-dock-btn ai ${hover === 'ai' ? 'hover' : ''}`} onClick={e => { if (e.detail === 0) onAi() }}><AiMark /></button>}
-    <button type="button" data-dk="me" aria-label="حسابي" title="حسابي" className="fx-dock-btn me" onClick={e => { if (e.detail === 0) void navigate({ to: '/settings' }) }}>
-      <span className="fx-meav">{meSrc ? <img src={meSrc} alt="" draggable={false} /> : (meName || '؟').trim().charAt(0).toUpperCase()}</span>
-    </button>
+    <div className="fx-dock-col">
+      {onAi && <button type="button" data-dk="ai" aria-label="FLUX AI" title="FLUX AI" className={`fx-dock-btn ai ${hover === 'ai' ? 'hover' : ''}`} onClick={e => { if (e.detail === 0) onAi() }}><AiMark /></button>}
+      <button type="button" data-dk="me" aria-label="حسابي" title="حسابي" className="fx-dock-btn me" onClick={e => { if (e.detail === 0) void navigate({ to: '/settings' }) }}>
+        <span className="fx-meav">{meSrc ? <img src={meSrc} alt="" draggable={false} /> : (meName || '؟').trim().charAt(0).toUpperCase()}</span>
+      </button>
+    </div>
 
     {accOpen && <div className="fx-accpop" role="menu" aria-label="الحسابات">
       <small>ارفع صباعك على الحساب اللي عايزه</small>
