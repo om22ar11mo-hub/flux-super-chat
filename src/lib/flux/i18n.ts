@@ -1,3 +1,4 @@
+
 import { useCallback, useSyncExternalStore } from 'react'
 
 export type Lang = 'ar' | 'en'
@@ -123,6 +124,8 @@ export function setLang(l: Lang) {
   if (typeof document !== 'undefined') { document.documentElement.lang = l; document.documentElement.dir = l === 'ar' ? 'rtl' : 'ltr' }
   listeners.forEach(f => f())
 }
+export function getLang(): Lang { return read() }
+export function onLangChange(cb: () => void): () => void { listeners.add(cb); return () => { listeners.delete(cb) } }
 export function useI18n() {
   const lang = useSyncExternalStore(cb => { listeners.add(cb); return () => { listeners.delete(cb) } }, read, () => 'ar' as Lang)
   const tr = useCallback((k: string) => DICT[k]?.[lang] ?? DICT[k]?.ar ?? k, [lang])
