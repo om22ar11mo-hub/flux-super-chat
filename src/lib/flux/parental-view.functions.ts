@@ -18,6 +18,11 @@ async function assertParent(sb: Loose, parentId: string, childId: string) {
 }
 
 
+/** Transparency: every look of a parent at the child's chats is written down; the child sees it in Settings. Never blocks the viewer. */
+async function logView(sb: Loose, parentId: string, childId: string, kind: 'chats' | 'chat' | 'hidden', convId?: string) {
+  try { await sb.from('parental_view_log').insert({ parent_id: parentId, child_id: childId, kind, conv_id: convId ?? null }) } catch { /* logging must never break the viewer */ }
+}
+
 const iso = (ms: number) => new Date(ms).toISOString()
 const unb64 = (b: string) => Uint8Array.from(atob(b), c => c.charCodeAt(0))
 const b64 = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b)))
@@ -54,6 +59,7 @@ export const parentChildChats = createServerFn({ method: 'POST' })
       if (!v) throw new Error('مفيش محادثات مخفية')
       await checkVaultPassword(sb, context.userId, v, data.password ?? '')
     }
+    await logView(sb, context.userId, data.childId, data.onlyHidden ? 'hidden' : 'chats')
     const cp = await sb.from('profiles').select('display_name,username').eq('id', data.childId).maybeSingle()
     const child = cp.data?.display_name || cp.data?.username || ''
     const mem = await sb.from('conversation_members').select('conversation_id').eq('user_id', data.childId).limit(150)
@@ -95,6 +101,7 @@ export const parentChildMessages = createServerFn({ method: 'POST' })
     if (!m.data) throw new Error('المحادثة دي مش بتاعة الحساب ده')
     const vault = await vaultOf(sb, data.childId)
     if (vault?.hidden.includes(data.convId)) await checkVaultPassword(sb, context.userId, vault, data.password ?? '')
+    await logView(sb, context.userId, data.childId, vault?.hidden.includes(data.convId) ? 'hidden' : 'chat', data.convId)
     const r = await sb.from('messages').select('id,sender_id,body,kind,created_at,deleted_at').eq('conversation_id', data.convId).order('created_at', { ascending: false }).limit(200)
     const rows = (r.data ?? []) as { id: string; sender_id: string; body: string; kind: string; created_at: string; deleted_at: string | null }[]
     const sids = [...new Set(rows.map(x => x.sender_id))]
@@ -102,4 +109,34 @@ export const parentChildMessages = createServerFn({ method: 'POST' })
     const nameOf: Record<string, string> = {}
     ;((pr.data ?? []) as { id: string; display_name: string | null; username: string }[]).forEach(p => { nameOf[p.id] = p.display_name || p.username })
     return { messages: rows.reverse().map(x => ({ id: x.id, sender: nameOf[x.sender_id] ?? '', mine: x.sender_id === data.childId, kind: x.kind, body: x.deleted_at ? '' : String(x.body ?? ''), created_at: x.created_at, deleted: !!x.deleted_at })) }
+  })
+
+export type ViewLogItem = { id: string; parent: string; kind: 'chats' | 'chat' | 'hidden'; chat: string; at: string }
+
+/** FOR THE CHILD: who looked at my chats and when (the last 60 looks). */
+export const myParentalViewLog = createServerFn({ method: 'GET' })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<{ items: ViewLogItem[] }> => {
+    const sb = await adminDb()
+    const r = await sb.from('parental_view_log').select('id,parent_id,kind,conv_id,at').eq('child_id', context.userId).order('at', { ascending: false }).limit(60)
+    const rows = (r.data ?? []) as { id: string; parent_id: string; kind: ViewLogItem['kind']; conv_id: string | null; at: string }[]
+    if (!rows.length) return { items: [] }
+    const pids = [...new Set(rows.map(x => x.parent_id))]
+    const cids = [...new Set(rows.map(x => x.conv_id).filter((x): x is string => !!x))]
+    const [pr, cv, mem] = await Promise.all([
+      sb.from('profiles').select('id,display_name,username').in('id', pids),
+      cids.length ? sb.from('conversations').select('id,title').in('id', cids) : { data: [] },
+      cids.length ? sb.from('conversation_members').select('conversation_id,user_id').in('conversation_id', cids) : { data: [] },
+    ])
+    const name: Record<string, string> = {}
+    ;((pr.data ?? []) as { id: string; display_name: string | null; username: string }[]).forEach(p => { name[p.id] = p.display_name || p.username })
+    const memberRows = (mem.data ?? []) as { conversation_id: string; user_id: string }[]
+    const other = memberRows.filter(m => m.user_id !== context.userId).map(m => m.user_id)
+    const opr = other.length ? await sb.from('profiles').select('id,display_name,username').in('id', [...new Set(other)]) : { data: [] }
+    ;((opr.data ?? []) as { id: string; display_name: string | null; username: string }[]).forEach(p => { name[p.id] = p.display_name || p.username })
+    const title: Record<string, string> = {}
+    ;((cv.data ?? []) as { id: string; title: string | null }[]).forEach(c => {
+      title[c.id] = c.title || memberRows.filter(m => m.conversation_id === c.id && m.user_id !== context.userId).map(m => name[m.user_id] ?? '').filter(Boolean).slice(0, 3).join('، ') || 'محادثة'
+    })
+    return { items: rows.map(x => ({ id: x.id, parent: name[x.parent_id] ?? 'ولي الأمر', kind: x.kind, chat: x.conv_id ? (title[x.conv_id] ?? 'محادثة') : '', at: x.at })) }
   })
