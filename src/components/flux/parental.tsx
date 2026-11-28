@@ -1,10 +1,11 @@
 import { memo, useCallback, useEffect, useMemo, useState } from 'react'
-import { ShieldCheck, UserRound, Trash2, Camera } from 'lucide-react'
+import { ShieldCheck, UserRound, Trash2, Camera, Eye } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { parentRequest, parentConfirm, parentEnd } from '@/lib/flux/pairing.functions'
 import { Sheet } from './overlays'
 import { QrScanner } from './device-link'
+import { ParentalViewer } from './parental-viewer'
 import { qrSvg } from '@/lib/flux/qr'
 
 // parental_links is not in the generated types
@@ -35,6 +36,7 @@ export function ParentalPanel({ uid }: { uid: string }) {
   const [scan, setScan] = useState(false)
   const [busy, setBusy] = useState(false)
   const [now, setNow] = useState(() => Date.now())
+  const [viewing, setViewing] = useState<{ id: string; name: string } | null>(null)
 
   const load = useCallback(async () => {
     const r = await db.from('parental_links').select('id,parent_id,child_id,initiated_by,status,created_at,expires_at,end_requested_by,end_requested_at').or(`parent_id.eq.${uid},child_id.eq.${uid}`).in('status', ['pending', 'active']).order('created_at', { ascending: false }).limit(30)
@@ -77,11 +79,12 @@ export function ParentalPanel({ uid }: { uid: string }) {
   }
   const endFresh = (l: Link) => !!l.end_requested_by && !!l.end_requested_at && Date.now() - new Date(l.end_requested_at).getTime() < 24 * 3600_000
   /** Active link row: ending needs a yes from the other phone. */
-  const linkRow = (l: Link, otherId: string) => {
+  const linkRow = (l: Link, otherId: string, canView = false) => {
     const byMe = endFresh(l) && l.end_requested_by === uid
     const byOther = endFresh(l) && !!l.end_requested_by && l.end_requested_by !== uid
     return <div key={l.id} className="acct-line" style={{ flexWrap: 'wrap', gap: 8 }}>
       <span style={{ flex: 1 }}>{nameOf(people[otherId])}</span>
+      {canView && !byOther && <button type="button" className="fx-chip" onClick={() => setViewing({ id: otherId, name: people[otherId]?.display_name || people[otherId]?.username || '' })}><Eye size={14} /> عرض المحادثات</button>}
       {byOther ? <>
         <small style={{ flexBasis: '100%', color: '#f59e0b' }}>⚠️ {nameOf(people[otherId])} طلب إنهاء الرقابة الأبوية</small>
         <button type="button" className="fx-primary" onClick={() => void end(l.id, 'توافق على إنهاء الرقابة الأبوية؟', 'approve')}>موافقة</button>
@@ -145,9 +148,11 @@ export function ParentalPanel({ uid }: { uid: string }) {
     }} />}
 
     {children.length > 0 && <><h4 style={{ margin: '8px 0 0' }}>حسابات تحت إشرافك</h4>
-      {children.map(l => linkRow(l, l.child_id))}</>}
+      {children.map(l => linkRow(l, l.child_id, true))}</>}
     {parents.length > 0 && <><h4 style={{ margin: '8px 0 0' }}>حسابك تحت إشراف</h4>
-      {parents.map(l => linkRow(l, l.parent_id))}</>}
+      {parents.map(l => linkRow(l, l.parent_id))}
+      <p className="subtle">ولي الأمر يقدر يشوف محادثاتك للقراءة فقط، ومش بيقدر يبعت أو يعدّل باسمك.</p></>}
+    {viewing && <ParentalViewer childId={viewing.id} childName={viewing.name} onClose={() => setViewing(null)} />}
   </div>
 }
 
