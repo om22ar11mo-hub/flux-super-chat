@@ -17,20 +17,50 @@ async function assertParent(sb: Loose, parentId: string, childId: string) {
   if (!r.data) throw new Error('مش مسموح لك تشوف الحساب ده')
 }
 
+
+const iso = (ms: number) => new Date(ms).toISOString()
+const unb64 = (b: string) => Uint8Array.from(atob(b), c => c.charCodeAt(0))
+const b64 = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b)))
+
+/** The child's hidden-chats vault. Hidden chats stay hidden from the parent unless the parent types the child's vault password. */
+async function vaultOf(sb: Loose, childId: string): Promise<{ hidden: string[]; salt: string; hash: string; iterations: number } | null> {
+  const r = await sb.from('chat_vault').select('salt,hash,iterations,hidden').eq('user_id', childId).maybeSingle()
+  if (!r.data) return null
+  return { hidden: (r.data.hidden ?? []) as string[], salt: r.data.salt, hash: r.data.hash, iterations: r.data.iterations }
+}
+
+/** Checks the password (same PBKDF2 as the app). Wrong tries are counted: 4 in 10 minutes, then wait. */
+async function checkVaultPassword(sb: Loose, parentId: string, v: NonNullable<Awaited<ReturnType<typeof vaultOf>>>, password: string) {
+  const fails = await sb.from('flux_lookup_attempts').select('at').eq('user_id', parentId).gte('at', iso(Date.now() - 600_000)).order('at', { ascending: true }).limit(10)
+  const rows = (fails.data ?? []) as { at: string }[]
+  if (rows.length >= 4) throw new Error(`جرّبت 4 مرات. استنى ${Math.max(1, Math.ceil((new Date(rows[0]!.at).getTime() + 600_000 - Date.now()) / 60_000))} دقيقة`)
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits'])
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: unb64(v.salt), iterations: v.iterations }, key, 256)
+  if (b64(bits) !== v.hash) { await sb.from('flux_lookup_attempts').insert({ user_id: parentId }); throw new Error('الباسورد غلط') }
+}
+
 export type ViewChat = { id: string; title: string; kind: string; members: string[]; last: { body: string; kind: string; created_at: string; mine: boolean } | null }
 export type ViewMessage = { id: string; sender: string; mine: boolean; kind: string; body: string; created_at: string; deleted: boolean }
 
 /** The child's conversations (newest first) for the parent's read-only viewer. */
 export const parentChildChats = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ childId: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ childId: z.string().uuid(), onlyHidden: z.boolean().optional(), password: z.string().max(128).optional() }).parse(d))
   .handler(async ({ data, context }): Promise<{ child: string; chats: ViewChat[] }> => {
     const sb = await adminDb()
     await assertParent(sb, context.userId, data.childId)
+    if (data.onlyHidden) {
+      const v = await vaultOf(sb, data.childId)
+      if (!v) throw new Error('مفيش محادثات مخفية')
+      await checkVaultPassword(sb, context.userId, v, data.password ?? '')
+    }
     const cp = await sb.from('profiles').select('display_name,username').eq('id', data.childId).maybeSingle()
     const child = cp.data?.display_name || cp.data?.username || ''
     const mem = await sb.from('conversation_members').select('conversation_id').eq('user_id', data.childId).limit(150)
-    const ids = [...new Set(((mem.data ?? []) as { conversation_id: string }[]).map(m => m.conversation_id))]
+    const vault = await vaultOf(sb, data.childId)
+    const hiddenSet = new Set(vault?.hidden ?? [])
+    const allIds = [...new Set(((mem.data ?? []) as { conversation_id: string }[]).map(m => m.conversation_id))]
+    const ids = data.onlyHidden ? allIds.filter(i => hiddenSet.has(i)) : allIds.filter(i => !hiddenSet.has(i))
     if (!ids.length) return { child, chats: [] }
     const [convs, allMem, msgs] = await Promise.all([
       sb.from('conversations').select('id,kind,title').in('id', ids),
@@ -57,12 +87,14 @@ export const parentChildChats = createServerFn({ method: 'POST' })
 /** The last 200 messages of one of the child's conversations. */
 export const parentChildMessages = createServerFn({ method: 'POST' })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ childId: z.string().uuid(), convId: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ childId: z.string().uuid(), convId: z.string().uuid(), password: z.string().max(128).optional() }).parse(d))
   .handler(async ({ data, context }): Promise<{ messages: ViewMessage[] }> => {
     const sb = await adminDb()
     await assertParent(sb, context.userId, data.childId)
     const m = await sb.from('conversation_members').select('user_id').eq('conversation_id', data.convId).eq('user_id', data.childId).maybeSingle()
     if (!m.data) throw new Error('المحادثة دي مش بتاعة الحساب ده')
+    const vault = await vaultOf(sb, data.childId)
+    if (vault?.hidden.includes(data.convId)) await checkVaultPassword(sb, context.userId, vault, data.password ?? '')
     const r = await sb.from('messages').select('id,sender_id,body,kind,created_at,deleted_at').eq('conversation_id', data.convId).order('created_at', { ascending: false }).limit(200)
     const rows = (r.data ?? []) as { id: string; sender_id: string; body: string; kind: string; created_at: string; deleted_at: string | null }[]
     const sids = [...new Set(rows.map(x => x.sender_id))]
