@@ -23,6 +23,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { OfflineBar } from '@/components/flux/offline-bar';
 import { UploadDock } from "../components/flux/fx-ui";
+import { installAutoEnglish } from "../lib/flux/auto-en";
 
 function NotFoundComponent() {
   return (
@@ -139,6 +140,7 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
+  useEffect(() => installAutoEnglish(), []);
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
     let t: number | undefined;
