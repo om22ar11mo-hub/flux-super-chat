@@ -5,6 +5,7 @@ import { supabase } from '@/integrations/supabase/client'
 import { Button } from '@/components/ui/button'
 import { bubbleStyle, listStyle, type SMsg } from './inbox'
 import { notifyStaff } from '@/lib/flux/push.functions'
+import { adminDeletedFeatureList, adminSetDeletedFeature } from '@/lib/flux/deleted-messages.functions'
 import { adminGuestMessages, adminGuestReply, adminGuestThreads, type GuestThread } from '@/lib/flux/guest-support.functions'
 
 // support_* tables and broadcasts.audience are not in the generated types
@@ -319,4 +320,31 @@ export function AdminAi({ rows, names }: { rows: AiRow[]; names: Record<string, 
     </div>)}
     {!shown.length && <p className="subtle">لا توجد سجلات.</p>}
   </section>
+}
+
+
+/** Main admin only: switch the premium "deleted messages" section on/off per account (everybody else sees "coming soon"). */
+export function AdminPremium() {
+  const [users, setUsers] = useState<{ id: string; username: string; display_name: string | null }[] | null>(null)
+  const [handle, setHandle] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const load = () => { adminDeletedFeatureList().then(r => { setUsers(r.users); setErr('') }).catch(e => { setUsers([]); setErr(e instanceof Error ? e.message : 'حصل خطأ') }) }
+  useEffect(() => { load() }, [])
+  async function set(username: string, enabled: boolean) {
+    if (!username.trim() || busy) return
+    setBusy(true)
+    try { await adminSetDeletedFeature({ data: { username, enabled } }); toast.success(enabled ? 'اتفعّلت الميزة للحساب' : 'اتقفلت الميزة للحساب'); setHandle(''); load() } catch (e) { toast.error(e instanceof Error ? e.message : 'حصل خطأ') } finally { setBusy(false) }
+  }
+  return <>
+    <h2>الرسائل المحذوفة · Premium</h2>
+    <p className="subtle">الميزة دي مفعّلة عندك إنت بس. فعّلها لحساب معيّن بكتابة اسم المستخدم، وباقي الحسابات بيشوفوا «قريباً».</p>
+    {err && <p role="alert" style={{ color: '#e5484d' }}>{err}</p>}
+    <form className="admin-toolbar" style={{ flexWrap: 'wrap', gap: 8 }} onSubmit={e => { e.preventDefault(); void set(handle, true) }}>
+      <input dir="ltr" className="field" placeholder="@username" value={handle} maxLength={64} onChange={e => setHandle(e.target.value)} />
+      <button type="submit" className="fx-primary" disabled={busy || !handle.trim()}>تفعيل</button>
+    </form>
+    {users === null ? <p className="subtle">جارٍ التحميل…</p> : !users.length ? <p className="subtle">مفيش حسابات مفعّل ليها الميزة.</p>
+      : users.map(u => <div className="admin-content-row" key={u.id}><div><b>{u.display_name || u.username}</b><p className="subtle" dir="ltr">@{u.username}</p></div><button type="button" className="fx-chip" disabled={busy} onClick={() => void set(u.username, false)}>إيقاف</button></div>)}
+  </>
 }
