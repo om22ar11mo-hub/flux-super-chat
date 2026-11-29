@@ -117,7 +117,7 @@ export function useMessengerPart2(prev: Part1) {
     setFriendships((fr.data ?? []) as Friendship[])
     setStatuses((st.data ?? []) as Status[])
     try { localStorage.setItem('flux-cache:' + uid, JSON.stringify({ convs: list, people: map, communities: commList, statuses: st.data ?? [] })) } catch { /* storage full or unavailable */ }
-    setCalls((cl.data ?? []) as { id: string; caller_id: string; recipient_id: string; status: string; created_at: string }[])
+    setCalls((cl.data ?? []) as { id: string; caller_id: string; recipient_id: string; status: string; created_at: string; kind?: string | null; started_at?: string | null; answered_at?: string | null; ended_at?: string | null; duration_seconds?: number | null }[])
   }, [user])
 
 
