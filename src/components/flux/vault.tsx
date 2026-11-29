@@ -4,6 +4,9 @@ import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { Avatar } from './primitives'
 import { Sheet } from './overlays'
+import { biometricSupported, enrollBiometric, hasBiometric, removeBiometric, verifyBiometric } from '@/lib/flux/biometric'
+import { useVaultEntryVisible } from '@/lib/flux/vault-entry'
+import { Fingerprint } from 'lucide-react'
 import { derive, deriveAnswer, newSalt, loadVault, saveVault, destroyVault, type VaultRow } from '@/lib/flux/vault'
 
 const IDLE_MS = 2 * 60 * 1000
@@ -66,6 +69,9 @@ export function useVault(uid: string | null) {
     setUnlocked(true); return true
   }, [row])
 
+  /** Opened by the phone's fingerprint / screen lock instead of the password (see biometric.ts). */
+  const unlockWithDevice = useCallback(() => { if (row) setUnlocked(true) }, [row])
+
   const hide = useCallback(async (id: string) => { if (row && !row.hidden.includes(id)) await persist({ ...row, hidden: [...row.hidden, id] }) }, [row, persist])
   const unhide = useCallback(async (id: string) => { if (row) await persist({ ...row, hidden: row.hidden.filter(x => x !== id) }) }, [row, persist])
   const changePassword = useCallback(async (password: string) => {
@@ -105,7 +111,7 @@ export function useVault(uid: string | null) {
     await destroyVault(uid); setRow(null); setUnlocked(false)
   }, [uid, row])
 
-  return { ready, hasPassword, hasQuestion, question, hidden, unlocked, setup, unlock, lock, hide, unhide, changePassword, setQuestion, checkAnswer, resetWithAnswer, wipeAndReset }
+  return { ready, hasPassword, hasQuestion, question, hidden, unlocked, setup, unlock, unlockWithDevice, lock, hide, unhide, changePassword, setQuestion, checkAnswer, resetWithAnswer, wipeAndReset }
 }
 export type Vault = ReturnType<typeof useVault>
 
@@ -121,6 +127,25 @@ export function VaultModal({ vault, chats, pendingHide, onOpen, onClose, onWiped
   const [qSel, setQSel] = useState(QUESTIONS[0]!); const [qCustom, setQCustom] = useState(''); const [ans, setAns] = useState('')
   const [fails, setFails] = useState(0); const [blockedUntil, setBlockedUntil] = useState(0)
   const needSetup = !vault.hasPassword
+  const [entryVisible, setEntryVisible] = useVaultEntryVisible()
+  const [bioOk, setBioOk] = useState(false); const [bioOn, setBioOn] = useState(false)
+  const [uidB, setUidB] = useState('')
+  useEffect(() => {
+    let alive = true
+    void supabase.auth.getUser().then(async r => { const id = r.data.user?.id ?? ''; if (!alive) return; setUidB(id); setBioOn(id ? hasBiometric(id) : false); const ok = await biometricSupported(); if (alive) setBioOk(ok) })
+    return () => { alive = false }
+  }, [])
+  async function doBio() {
+    if (!uidB) return
+    const ok = await verifyBiometric(uidB)
+    if (ok) { vault.unlockWithDevice(); clearForm() } else setErr('البصمة / قفل الشاشة ماتأكدش. اكتب الباسورد.')
+  }
+  async function toggleBio() {
+    if (!uidB) return
+    if (bioOn) { removeBiometric(uidB); setBioOn(false); toast.success('اتلغى الفتح بالبصمة'); return }
+    const ok = await enrollBiometric(uidB)
+    if (ok) { setBioOn(true); toast.success('اتفعّل الفتح بالبصمة أو قفل الشاشة') } else toast.error('مقدرتش أفعّل البصمة على الجهاز ده')
+  }
   const qText = qSel === QUESTIONS[3] ? qCustom.trim() : qSel
 
   function clearForm() { setPw(''); setPw2(''); setAns(''); setErr('') }
@@ -213,6 +238,7 @@ export function VaultModal({ vault, chats, pendingHide, onOpen, onClose, onWiped
         {pwInput(pw, setPw, 'الباسورد', () => void doUnlock())}
         {err && <p className="form-error" role="alert">{err}</p>}
         <button type="button" className="fx-primary wide" disabled={busy || !pw} onClick={() => void doUnlock()}><KeyRound size={16} /> فتح</button>
+        {bioOk && bioOn && <button type="button" className="fx-primary wide" onClick={() => void doBio()}><Fingerprint size={16} /> فتح بالبصمة أو قفل الشاشة</button>}
         <button type="button" className="fx-link" onClick={() => { setMode('forgot'); clearForm() }}>نسيت الباسورد؟</button>
       </>}
 
@@ -246,6 +272,8 @@ export function VaultModal({ vault, chats, pendingHide, onOpen, onClose, onWiped
         <div className="fx-vault-actions">
           <button type="button" className="fx-chip" onClick={() => { setMode('change'); clearForm() }}>تغيير الباسورد</button>
           <button type="button" className="fx-chip" onClick={() => { setMode('question'); clearForm() }}>{vault.hasQuestion ? 'تغيير سؤال الأمان' : 'إضافة سؤال أمان'}</button>
+          <button type="button" className="fx-chip" onClick={() => setEntryVisible(!entryVisible)}>{entryVisible ? 'إخفاء من القايمة الخارجية' : 'إظهار في القايمة الخارجية'}</button>
+          {bioOk && <button type="button" className="fx-chip" onClick={() => void toggleBio()}><Fingerprint size={13} /> {bioOn ? 'إلغاء الفتح بالبصمة' : 'فتح بالبصمة / قفل الشاشة'}</button>}
           <button type="button" className="fx-chip" onClick={() => { vault.lock(); onClose() }}><Lock size={13} /> قفل</button>
         </div>
       </>}
