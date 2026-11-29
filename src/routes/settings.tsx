@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { BadgeCheck, ArrowRight, ChevronLeft, Camera, LogOut, UserRound, KeyRound, Palette, MessageCircle, ShieldCheck, Copy, ArchiveRestore, Headset, Users, Monitor, Crown } from 'lucide-react'
+import { BadgeCheck, ArrowRight, ChevronLeft, Camera, LogOut, UserRound, KeyRound, Palette, MessageCircle, ShieldCheck, Copy, ArchiveRestore, Headset, Users, Monitor, Crown, HardDrive } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -18,11 +18,13 @@ import { signedUrl } from '@/lib/flux/media'
 import { useI18n } from '@/lib/flux/i18n'
 import { SupportSheet } from '@/components/flux/inbox'
 import { AccountsList } from '@/components/flux/accounts-sheet'
+import { signOutLogged } from '@/lib/flux/signout-log'
 import { photoToWallpaper, setAppearance, useAppearance } from '@/lib/flux/appearance'
 import { readLock, removeLock, setDelay, setPin } from '@/lib/flux/applock'
 import { DeviceLinkPanel } from '@/components/flux/device-link'
 import { ParentalPanel } from '@/components/flux/parental'
 import { DeletedMessagesPanel, useDeletedFeature } from '@/components/flux/deleted-messages'
+import { StoragePanel } from '@/components/flux/storage-panel'
 import { VerifyRequestPanel } from '@/components/flux/verify-request'
 
 export const Route = createFileRoute('/settings')({
@@ -53,6 +55,8 @@ function SettingsPage() {
   const deletedOn = useDeletedFeature()
   const [uid, setUid] = useState(''); const [email, setEmail] = useState(''); const [created, setCreated] = useState('')
   const [busy, setBusy] = useState(false)
+  const [armed, setArmed] = useState(false)
+  useEffect(() => { const t = window.setTimeout(() => setArmed(true), 450); return () => window.clearTimeout(t) }, [])
   const [supportOpen, setSupportOpen] = useState(false)
   const [p, setP] = useState({ display_name: '', username: '', bio: '', public_id: '', avatar: '' })
   const [verified, setVerified] = useState(false)
@@ -82,7 +86,7 @@ function SettingsPage() {
   }
 const open = (id: string) => { void navigate({ to: '/settings', search: { section: id } }) }
   const back = () => { if (section) void navigate({ to: '/settings', search: {} }); else void navigate({ to: '/' }) }
-  const titles: Record<string, string> = { profile: tr('acct_profile'), account: tr('acct_account'), look: tr('acct_look'), chats: tr('acct_chats'), accounts: 'الحسابات', devices: 'ربط جهاز', parental: 'الرقابة الأبوية', support: 'الدعم', verify: 'التوثيق والمميزات', security: tr('acct_security'), privacy: 'الخصوصية والأمان', communities: 'مجتمعاتي المعلّقة والمحذوفة', deleted: 'الرسائل المحذوفة' }
+  const titles: Record<string, string> = { profile: tr('acct_profile'), account: tr('acct_account'), look: tr('acct_look'), chats: tr('acct_chats'), accounts: 'الحسابات', devices: 'ربط جهاز', parental: 'الرقابة الأبوية', storage: 'تنظيف المساحة', support: 'الدعم', verify: 'التوثيق والمميزات', security: tr('acct_security'), privacy: 'الخصوصية والأمان', communities: 'مجتمعاتي المعلّقة والمحذوفة', deleted: 'الرسائل المحذوفة' }
 
   const hero = <section className="acct-hero">
     <button type="button" className="acct-avatar" onClick={() => fileRef.current?.click()} aria-label={tr('change_photo')}><Avatar name={p.display_name || p.username || 'F'} src={p.avatar} /><i><Camera size={15} /></i></button>
@@ -92,6 +96,7 @@ const open = (id: string) => { void navigate({ to: '/settings', search: { sectio
   </section>
 
   return <main className="profile-page acct-page" dir={dir}>
+    {!armed && <div aria-hidden style={{ position: 'fixed', inset: 0, zIndex: 99999 }} />}
     <header className="acct-top"><button type="button" aria-label={tr('back')} onClick={back}><ArrowRight /></button><h1>{section ? (titles[section] ?? tr('my_account')) : tr('my_account')}</h1></header>
 
     {!section && <>
@@ -105,7 +110,8 @@ const open = (id: string) => { void navigate({ to: '/settings', search: { sectio
         <Row icon={Monitor} title="ربط جهاز" hint="حتى 4 أجهزة" onClick={() => open('devices')} />
         <Row icon={ShieldCheck} title="الرقابة الأبوية" hint="ربط حساب ولي الأمر" onClick={() => open('parental')} />
         <Row icon={ShieldCheck} title="الخصوصية والأمان" hint="قفل التطبيق وتسجيل الخروج من الأجهزة" onClick={() => open('privacy')} />
-        <Row icon={Crown} title="الرسائل المحذوفة" hint={deletedOn ? 'Premium · متفعلة عندك' : 'قريباً'} onClick={() => open('deleted')} />
+        <Row icon={Crown} title="الرسائل المحذوفة" hint={deletedOn ? 'رسايلي + Premium · متفعلة عندك' : 'رسايلي المحذوفة · Premium قريباً'} onClick={() => open('deleted')} />
+        <Row icon={HardDrive} title="تنظيف المساحة" hint="امسح الملفات المؤقتة من جهازك" onClick={() => open('storage')} />
         <Row icon={Users} title="الرومات المعلّقة والمحذوفة" hint="حالتها وطلب المراجعة" onClick={() => open('communities')} />
         <Row icon={BadgeCheck} title="التوثيق والمميزات" hint="Premium مجاني لفترة محدودة · اطلب العلامة الزرقاء" onClick={() => open('verify')} />
         <Row icon={Headset} title="الدعم" hint="كلّم فريق FLUX" onClick={() => open('support')} />
@@ -119,7 +125,7 @@ const open = (id: string) => { void navigate({ to: '/settings', search: { sectio
       <button type="button" className="acct-save" disabled={busy} onClick={() => void save()}>{tr('save_changes')}</button>
     </Section>}
 
-    {section === 'account' && <Section id="account" icon={KeyRound} title={tr('acct_account')}>
+    {(section === 'account' || section === 'profile') && <Section id="account" icon={KeyRound} title={tr('acct_account')}>
       <label className="acct-field">{tr('username')}<input dir="ltr" value={p.username} maxLength={24} onChange={e => setP({ ...p, username: e.target.value })} /></label>
       <div className="acct-line"><span>{tr('flux_id')}</span><b dir="ltr">{p.public_id}</b><button type="button" aria-label={tr('copy_id')} onClick={() => { void navigator.clipboard?.writeText(p.public_id); toast.success(tr('copied')) }}><Copy size={15} /></button></div>
       <div className="acct-line"><span>{tr('email')}</span><b dir="ltr">{email}</b></div>
@@ -144,6 +150,7 @@ const open = (id: string) => { void navigate({ to: '/settings', search: { sectio
       {uid && <ParentalPanel uid={uid} />}
     </Section>}
 
+    {section === 'storage' && <Section id="storage" icon={HardDrive} title="تنظيف المساحة"><StoragePanel /></Section>}
     {section === 'deleted' && <Section id="deleted" icon={Crown} title="الرسائل المحذوفة"><DeletedMessagesPanel /></Section>}
 
     {section === 'verify' && <Section id="verify" icon={BadgeCheck} title="التوثيق والمميزات">
@@ -161,7 +168,7 @@ const open = (id: string) => { void navigate({ to: '/settings', search: { sectio
     {section === 'communities' && <Section id="communities" icon={Users} title="الرومات المعلّقة والمحذوفة"><BlockedCommunities /></Section>}
 
     {section === 'security' && <Section id="security" icon={ShieldCheck} title={tr('acct_security')}>
-      <button type="button" className="acct-danger" onClick={async () => { await supabase.auth.signOut(); void navigate({ to: '/auth' }) }}><LogOut size={16} />{tr('sign_out')}</button>
+      <button type="button" className="acct-danger" onClick={async () => { await signOutLogged(); void navigate({ to: '/auth' }) }}><LogOut size={16} />{tr('sign_out')}</button>
     </Section>}
 
     {supportOpen && uid && <SupportSheet uid={uid} onClose={() => setSupportOpen(false)} />}
