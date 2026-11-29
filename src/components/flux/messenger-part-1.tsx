@@ -143,7 +143,7 @@ export function useMessengerPart1() {
 
   const [statuses, setStatuses] = useState<Status[]>([])
 
-  const [calls, setCalls] = useState<{ id: string; caller_id: string; recipient_id: string; status: string; created_at: string }[]>([])
+  const [calls, setCalls] = useState<{ id: string; caller_id: string; recipient_id: string; status: string; created_at: string; kind?: string | null; started_at?: string | null; answered_at?: string | null; ended_at?: string | null; duration_seconds?: number | null }[]>([])
 
   const [reactions, setReactions] = useState<Record<string, Reaction[]>>({})
 
