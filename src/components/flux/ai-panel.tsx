@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Sparkles, Send, X, Crown, ArrowRight, Trash2 } from 'lucide-react'
 import { askFluxAi } from '@/lib/flux/ai.functions'
+import { aiAllChatsGet, aiAllChatsSet, askFluxAiAllChats } from '@/lib/flux/ai-account.functions'
+import { toast } from 'sonner'
 import { getLang } from '@/lib/flux/i18n'
 
 type Msg = { role: 'user' | 'assistant'; text: string }
@@ -15,6 +17,13 @@ export function AiPanel({ name, context, onClose }: { name: string; context: str
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
   const end = useRef<HTMLDivElement>(null)
+  const [all, setAll] = useState<boolean | null>(null)
+  useEffect(() => { let alive = true; aiAllChatsGet().then(r => { if (alive) setAll(r.on) }).catch(() => { if (alive) setAll(false) }); return () => { alive = false } }, [])
+  async function toggleAll() {
+    const next = !all
+    setAll(next)
+    try { await aiAllChatsSet({ data: { on: next } }); toast.success(next ? 'FLUX AI بقى يشوف كل شاتاتك (ما عدا المخفية)' : 'FLUX AI رجع يشوف المحادثة المفتوحة بس') } catch { setAll(!next); toast.error('مقدرتش أحفظ الاختيار') }
+  }
 
   useEffect(() => { HISTORY = msgs; end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }) }, [msgs, busy])
   useEffect(() => {
@@ -26,10 +35,11 @@ export function AiPanel({ name, context, onClose }: { name: string; context: str
     const question = text.trim(); if (!question || busy) return
     setQ(''); setMsgs(m => [...m, { role: 'user', text: question }]); setBusy(true)
     try {
-      const res = await askFluxAi({ data: { mode: 'ask', question, context, lang: getLang() } })
+      const res = all ? await askFluxAiAllChats({ data: { question, lang: getLang() } }) : await askFluxAi({ data: { mode: 'ask', question, context, lang: getLang() } })
       setMsgs(m => [...m, { role: 'assistant', text: res.answer }])
     } catch (e) {
       const rate = e instanceof Error && e.message === 'rate'
+      if (e instanceof Error && e.message === 'off') { setAll(false) }
       setMsgs(m => [...m, { role: 'assistant', text: rate ? 'الطلبات كتير دلوقتي، جرّب بعد شوية.' : 'مش قادر أتصل دلوقتي. جرّب تاني بعد شوية.' }])
     } finally { setBusy(false) }
   }
@@ -44,6 +54,10 @@ export function AiPanel({ name, context, onClose }: { name: string; context: str
         <button type="button" className="fx-ai-back desk" aria-label="إغلاق" onClick={onClose}><X size={18} /></button>
       </header>
 
+      <label style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '6px 14px', padding: '10px 12px', borderRadius: 14, background: 'rgba(127,127,127,.12)', fontSize: 13.5 }}>
+        <input type="checkbox" checked={!!all} disabled={all === null} onChange={() => void toggleAll()} />
+        <span style={{ flex: 1 }}><b>يشوف كل شاتاتي</b><br /><small style={{ opacity: .75 }}>يقدر يجاوب من كل محادثاتك. المحادثات المخفية عمره ما بيشوفها.</small></span>
+      </label>
       <div className="fx-ai-scroll">
         {msgs.length === 0 && <div className="fx-ai-hero">
           <div className="ai-aura-container"><div className="ai-aura-orb" /></div>
