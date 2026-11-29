@@ -108,7 +108,7 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
     const nx = list[i + 1]; if (nx?.media_path) void signedUrl('statuses', nx.media_path)
   }, [s?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // timer for image / text stories
+// timer for image / text stories
   useEffect(() => {
     if (!s || isVideo || !ready || paused) return
     const dur = s.media_path ? IMG_MS : TEXT_MS
@@ -196,8 +196,7 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); else if (e.key === 'ArrowLeft') goNext(); else if (e.key === 'ArrowRight') goPrev() }
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
   }, [goNext, goPrev, onClose])
-
-  if (!s) return null
+if (!s) return null
   const person = people[s.user_id]
   const left = s.expires_at ? Math.max(0, Math.round((new Date(s.expires_at).getTime() - Date.now()) / 3600000)) : null
 
@@ -244,6 +243,17 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   }
 
   return <div className="fx-story" role="dialog" aria-label="حالة" dir="rtl">
+    <style>{`@keyframes fxStoryOpen{from{clip-path:circle(0% at 50% 11%);opacity:.4}to{clip-path:circle(150% at 50% 11%);opacity:1}}
+@keyframes fxStageIn{from{transform:translateY(28px) scale(.94);opacity:.2}60%{opacity:1}to{transform:none;opacity:1}}
+@keyframes fxHeadIn{from{transform:translateY(-14px);opacity:0}to{transform:none;opacity:1}}
+@keyframes fxBarIn{from{transform:scaleX(.2);opacity:0}to{transform:none;opacity:1}}
+.fx-story{animation:fxStoryOpen .5s cubic-bezier(.2,.8,.2,1) both}
+.fx-story-stage{animation:fxStageIn .55s .04s cubic-bezier(.2,.8,.2,1) both}
+.fx-story-bars{animation:fxBarIn .45s .2s ease-out both;transform-origin:center}
+.fx-story-bars i{height:3px;border-radius:3px;overflow:hidden;background:rgba(255,255,255,.3)}
+.fx-story-bars i b{border-radius:3px;box-shadow:0 0 8px rgba(255,255,255,.75)}
+.fx-story-head{animation:fxHeadIn .5s .18s cubic-bezier(.2,.8,.2,1) both;background:linear-gradient(to bottom,rgba(0,0,0,.6),rgba(0,0,0,0))}
+@media (prefers-reduced-motion:reduce){.fx-story,.fx-story-stage,.fx-story-bars,.fx-story-head{animation:none}}`}</style>
     <div className="fx-story-stage">
       <div className="fx-story-bars">{list.map((_, k) => <i key={k}><b style={{ width: k < i ? '100%' : k === i ? `${p * 100}%` : '0%' }} /></i>)}</div>
       <div className="fx-story-head">
