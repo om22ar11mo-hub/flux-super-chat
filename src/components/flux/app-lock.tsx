@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Lock, LockOpen, Mail, TriangleAlert } from 'lucide-react'
 import { checkPin, readLock, rememberLen, wipeLocalData } from '@/lib/flux/applock'
 import { supabase } from '@/integrations/supabase/client'
+import { signOutLogged } from '@/lib/flux/signout-log'
 
 /**
  * Full-screen PIN pad in "liquid glass" style. Colors come from the theme the person chose (primary / foreground / background),
@@ -106,7 +107,7 @@ export function AppLock() {
       if (r.error) throw r.error
       setEmail(mail)
       await wipeLocalData()
-      await supabase.auth.signOut()
+      await signOutLogged()
       setSheet('done')
     } catch { setSheet('err') }
   }
