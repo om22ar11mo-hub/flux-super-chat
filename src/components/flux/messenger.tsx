@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { AiPanel } from './ai-panel'
 import { Dock } from './dock'
@@ -12,6 +12,7 @@ import { StatusViewer, StatusComposer } from './story'
 import { VaultModal } from './vault'
 import { MessageInfoSheet, ReactionsSheet } from './msg-extras'
 import { ReportSheet } from './report-sheet'
+import { TranslateSheet } from './translate'
 import { ProfileMenu } from './profile-menu'
 import { X } from 'lucide-react'
 import { CallOverlay } from './call'
@@ -50,6 +51,7 @@ export function Messenger() {
 function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
   const { showAi, me, selected, convName, messages, user, people, setShowAi, tr, tab, convs, prefs, vault, setTab, setSelectedId, stickerFor, setStickerFor, setStickerEdit, stickerEdit, actionFor, reactions, adminConvs, setInfoFor, setActionFor, setReportFor, react, setReplyTo, copyMsg, startEdit, deleteForMe, deleteForAll, rowMenu, setRowMenu, openConv, togglePref, toggleFavorite, selectedId, setPendingHide, setVaultOpen, deleteChatForMe, modal, incoming, avatars, respondFriendship, loadData, setModal, friends, startDirectWith, openModal, busy, setFormValue, setFormExtra, setPicked, setBusy, convPaths, addMembers, removeMember, viewer, replyToStory, setViewer, setViewedIds, composer, setComposer, vaultOpen, pendingHide, convAvatar, infoFor, reactionsFor, setReactionsFor, reportFor, profileFor, setProfileFor, setLightbox, startCall, lightbox, statusFileRef, callState, signOut, isGoogleUserWithoutUsername, setSkipName, newUsername, setNewUsername, saveUsername, usernameErr, usernameBusy, dir } = m
   const pinnedIds = usePinnedMessages(user?.id, selected?.id)
+  const [trText, setTrText] = useState<string | null>(null)
   if (!user) return <main className="messenger-page loading-page" dir="rtl"><Logo large /></main>
 
   return (
@@ -61,10 +63,12 @@ function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
 
     {!selected && <Dock items={tabs.map(t => ({ id: t.id, label: tr('tab_' + t.id), icon: t.icon }))} active={tab} badge={{ chats: convs.reduce((n, c) => n + (prefs.muted.includes(c.id) || vault.hidden.includes(c.id) ? 0 : c.unread), 0) }} onChange={id => { setTab(id); setSelectedId(null) }} onAi={() => setShowAi(true)} meId={user.id} meName={label(me ?? undefined)} meSrc={avatars[user.id]} />}
 
+    {trText !== null && <TranslateSheet text={trText} onClose={() => setTrText(null)} />}
+
     {stickerFor?.attachment_path && <StickerActionSheet path={stickerFor.attachment_path} body={stickerFor.body} mine={stickerFor.sender_id === user.id} userId={user.id} onClose={() => setStickerFor(null)} onEdit={(file, author) => { setStickerFor(null); setStickerEdit({ file, author }) }} />}
     {stickerEdit && <StickerMaker userId={user.id} initialFile={stickerEdit.file} initialAuthor={stickerEdit.author} onClose={() => setStickerEdit(null)} onSaved={() => setStickerEdit(null)} />}
     {actionFor && <MessageMenu msg={actionFor} isMe={actionFor.sender_id === user.id} mineEmoji={reactions[actionFor.id]?.find(r => r.user_id === user.id)?.emoji} emojis={EMOJIS} canEdit={actionFor.sender_id === user.id && !actionFor.id.startsWith('temp-')}
-      canModerate={!!selected && selected.kind !== 'direct' && (selected.ownerId === user.id || adminConvs.has(selected.id))} onInfo={() => { setInfoFor(actionFor); setActionFor(null) }} pinned={pinnedIds.includes(actionFor.id)} onPin={() => { if (!selected) return; const r = togglePinnedMessage(user.id, selected.id, actionFor.id); setActionFor(null); if (r === 'full') toast.error(`ما ينفعش تثبّت أكتر من ${MAX_PINNED_MESSAGES} رسائل في المحادثة. شيل تثبيت واحدة الأول`); else toast.success(r === 'pinned' ? 'اتثبتت الرسالة' : 'اتشال التثبيت') }} onReport={() => { setReportFor({ type: 'message', id: actionFor.id, label: actionFor.body }); setActionFor(null) }} onClose={() => setActionFor(null)} onReact={e => void react(actionFor, e)} onReply={() => { setReplyTo(actionFor); setActionFor(null) }} onCopy={() => void copyMsg(actionFor)} onEdit={() => startEdit(actionFor)} onDeleteMe={() => void deleteForMe(actionFor)} onDeleteAll={() => void deleteForAll(actionFor)} />}
+      canModerate={!!selected && selected.kind !== 'direct' && (selected.ownerId === user.id || adminConvs.has(selected.id))} onInfo={() => { setInfoFor(actionFor); setActionFor(null) }} pinned={pinnedIds.includes(actionFor.id)} onPin={() => { if (!selected) return; const r = togglePinnedMessage(user.id, selected.id, actionFor.id); setActionFor(null); if (r === 'full') toast.error(`ما ينفعش تثبّت أكتر من ${MAX_PINNED_MESSAGES} رسائل في المحادثة. شيل تثبيت واحدة الأول`); else toast.success(r === 'pinned' ? 'اتثبتت الرسالة' : 'اتشال التثبيت') }} onReport={() => { setReportFor({ type: 'message', id: actionFor.id, label: actionFor.body }); setActionFor(null) }} onClose={() => setActionFor(null)} onReact={e => void react(actionFor, e)} onReply={() => { setReplyTo(actionFor); setActionFor(null) }} onCopy={() => void copyMsg(actionFor)} onTranslate={() => { setTrText(actionFor.body); setActionFor(null) }} onEdit={() => startEdit(actionFor)} onDeleteMe={() => void deleteForMe(actionFor)} onDeleteAll={() => void deleteForAll(actionFor)} />}
 
     {rowMenu && <ChatRowMenu conv={rowMenu} name={convName(rowMenu)} selfId={user.id} people={people} pinned={prefs.pinned.includes(rowMenu.id)} muted={prefs.muted.includes(rowMenu.id)} archived={prefs.archived.includes(rowMenu.id)}
       onClose={() => setRowMenu(null)} onOpen={() => { const id = rowMenu.id; setRowMenu(null); void openConv(id) }}
