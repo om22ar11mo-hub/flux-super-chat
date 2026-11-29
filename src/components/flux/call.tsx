@@ -81,6 +81,8 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
   const isCaller = useRef(false)
   const secRef = useRef(0)
   const logged = useRef(false)
+  const startedAt = useRef(0)
+  const answeredAt = useRef(0)
   const timer = useRef<number | undefined>(undefined)
   const localRef = useRef<HTMLVideoElement | null>(null)
   const remoteRef = useRef<HTMLVideoElement | null>(null)
@@ -105,6 +107,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
   const beginTimer = useCallback(() => {
     window.clearInterval(timer.current)
     secRef.current = 0
+    answeredAt.current = Date.now()
     timer.current = window.setInterval(() => { secRef.current += 1; setSeconds(secRef.current) }, 1000)
   }, [])
 
@@ -162,18 +165,24 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
     inbox.current = ch
     return () => { void supabase.removeChannel(ch); inbox.current = null }
   }, [userId, phase])
-
-  // One log row per call, written by the caller only (missed / completed)
-  const logCall = useCallback(() => {
+ // One log row per call, written by the caller only (missed / completed)
+  const logCall = useCallback((outcome?: 'rejected') => {
     if (!userId || !peerId.current || !isCaller.current || logged.current) return
     logged.current = true
-    void supabase.from('call_logs').insert({ caller_id: userId, recipient_id: peerId.current, status: secRef.current > 0 ? 'completed' : 'missed' })
-  }, [userId])
+    const secs = secRef.current
+    const iso = (t: number) => (t ? new Date(t).toISOString() : null)
+    // status: completed (talked) / rejected (the other person declined) / missed (nobody answered)
+    void supabase.from('call_logs').insert({
+      caller_id: userId, recipient_id: peerId.current,
+      status: secs > 0 ? 'completed' : outcome ?? 'missed',
+      kind, started_at: iso(startedAt.current), answered_at: secs > 0 ? iso(answeredAt.current) : null, ended_at: new Date().toISOString(), duration_seconds: secs,
+    })
+  }, [userId, kind])
 
   const start = useCallback((to: string, name: string, k: CallKind, avatar?: string) => {
     if (!userId || phase !== 'idle') return
     const id = crypto.randomUUID()
-    callId.current = id; peerId.current = to; isCaller.current = true; logged.current = false
+    callId.current = id; peerId.current = to; isCaller.current = true; logged.current = false; startedAt.current = Date.now(); answeredAt.current = 0
     setKind(k); setPeerName(name); setPeerAvatar(avatar); setPhase('outgoing')
 void notifyCall({ data: { to, kind: k } }).catch(() => undefined)
     joinRoom(id, async m => {
@@ -193,7 +202,7 @@ void notifyCall({ data: { to, kind: k } }).catch(() => undefined)
       } else if (m.t === 'ice') {
         await addIce(m.ice)
       } else if (m.t === 'reject' || m.t === 'end') {
-        logCall(); cleanup()
+        logCall(m.t === 'reject' ? 'rejected' : undefined); cleanup()
       }
     })
     // ring the peer's inbox
@@ -295,20 +304,37 @@ void notifyCall({ data: { to, kind: k } }).catch(() => undefined)
   useEffect(() => {
     window.clearInterval(ringTimer.current); ringTimer.current = undefined
     if (phase !== 'incoming' && phase !== 'outgoing') { navigator.vibrate?.(0); if (phase !== 'idle') void navigator.serviceWorker?.ready.then(r => r.active?.postMessage({ type: 'clear-call' })).catch(() => undefined); return }
-    const tone = (freq: number, start: number, dur: number) => {
+    // a real phone-like ringtone: bell notes with overtones and a decay, loud, repeated with a pause + long vibration
+    try {
+      const AC = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!audioCtx.current && AC) audioCtx.current = new AC()
+      if (audioCtx.current?.state === 'suspended') void audioCtx.current.resume().catch(() => undefined)
+    } catch { /* audio unavailable */ }
+    const bell = (freq: number, start: number, dur: number, vol: number) => {
       const ctx = audioCtx.current
       if (!ctx || ctx.state !== 'running') return
-      const o = ctx.createOscillator(); const g = ctx.createGain(); const t0 = ctx.currentTime + start
-      o.type = 'sine'; o.frequency.value = freq
-      g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(0.28, t0 + 0.02); g.gain.setValueAtTime(0.28, t0 + dur - 0.04); g.gain.linearRampToValueAtTime(0, t0 + dur)
-      o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + dur + 0.05)
+      const t0 = ctx.currentTime + start
+      const g = ctx.createGain()
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
+      g.connect(ctx.destination)
+      ;([[1, 'sine', 1], [2, 'triangle', 0.35], [3, 'sine', 0.15]] as const).forEach(([mul, type, amp]) => {
+        const o = ctx.createOscillator(); const og = ctx.createGain()
+        o.type = type; o.frequency.value = freq * mul; og.gain.value = amp
+        o.connect(og); og.connect(g); o.start(t0); o.stop(t0 + dur + 0.05)
+      })
     }
     const cycle = () => {
-      if (phase === 'incoming') { tone(880, 0, 0.18); tone(660, 0.22, 0.18); tone(880, 0.6, 0.18); tone(660, 0.82, 0.18); navigator.vibrate?.([300, 150, 300]) }
-      else tone(425, 0, 1)
+      if (phase === 'incoming') {
+        // melody: two bursts of four notes, then silence
+        const seq = [1047, 1319, 1047, 1319, 1568, 1319, 1568, 1319]
+        seq.forEach((f, i) => bell(f, i * 0.16 + (i >= 4 ? 0.25 : 0), 0.34, 0.55))
+        navigator.vibrate?.([700, 250, 700, 250, 700])
+      } else {
+        bell(425, 0, 1.1, 0.25); bell(480, 0, 1.1, 0.2)
+      }
     }
     cycle()
-    ringTimer.current = window.setInterval(cycle, phase === 'incoming' ? 2200 : 4000)
+    ringTimer.current = window.setInterval(cycle, phase === 'incoming' ? 3200 : 4000)
     return () => { window.clearInterval(ringTimer.current); ringTimer.current = undefined; navigator.vibrate?.(0) }
   }, [phase])
 
