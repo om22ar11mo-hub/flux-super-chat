@@ -87,6 +87,11 @@ export type Database = {
           id: string
           recipient_id: string
           status: string
+          kind: string
+          started_at: string | null
+          answered_at: string | null
+          ended_at: string | null
+          duration_seconds: number
         }
         Insert: {
           caller_id?: string
@@ -94,6 +99,11 @@ export type Database = {
           id?: string
           recipient_id: string
           status?: string
+          kind?: string
+          started_at?: string | null
+          answered_at?: string | null
+          ended_at?: string | null
+          duration_seconds?: number
         }
         Update: {
           caller_id?: string
@@ -101,6 +111,11 @@ export type Database = {
           id?: string
           recipient_id?: string
           status?: string
+          kind?: string
+          started_at?: string | null
+          answered_at?: string | null
+          ended_at?: string | null
+          duration_seconds?: number
         }
         Relationships: []
       }
