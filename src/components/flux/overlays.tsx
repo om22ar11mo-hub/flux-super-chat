@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode, PointerEvent as RPointerEvent, MouseEvent as RMouseEvent } from 'react'
-import { Sparkles, X, Reply, Copy, Pencil, Trash2, Pin, BellOff, Bell, Archive, EyeOff, Star, UserPlus, Check, Users, UserMinus, Eye, LogOut, Flag, Info } from 'lucide-react'
+import { Sparkles, X, Reply, Copy, Pencil, Trash2, Pin, BellOff, Bell, Archive, EyeOff, Star, UserPlus, Check, Users, UserMinus, Eye, LogOut, Flag, Info, Languages } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
@@ -121,8 +121,8 @@ export function PersonRow({ p, avatar, selected, onClick, extra }: { p: OPerson 
 /* ------------------------------------------------------------------ */
 /* Message menu                                                        */
 /* ------------------------------------------------------------------ */
-export function MessageMenu({ msg, isMe, canModerate, onReport, onInfo, onPin, pinned, mineEmoji, emojis, canEdit, onClose, onReact, onReply, onCopy, onEdit, onDeleteMe, onDeleteAll }: {
-  msg: { body: string; kind: string; deleted_at?: string | null }; isMe: boolean; canModerate?: boolean; onReport?: () => void; onInfo?: () => void; onPin?: () => void; pinned?: boolean; mineEmoji?: string | undefined; emojis: string[]; canEdit: boolean
+export function MessageMenu({ msg, isMe, canModerate, onReport, onInfo, onTranslate, onPin, pinned, mineEmoji, emojis, canEdit, onClose, onReact, onReply, onCopy, onEdit, onDeleteMe, onDeleteAll }: {
+  msg: { body: string; kind: string; deleted_at?: string | null }; isMe: boolean; canModerate?: boolean; onReport?: () => void; onInfo?: () => void; onTranslate?: () => void; onPin?: () => void; pinned?: boolean; mineEmoji?: string | undefined; emojis: string[]; canEdit: boolean
   onClose: () => void; onReact: (e: string) => void; onReply: () => void; onCopy: () => void; onEdit: () => void; onDeleteMe: () => void; onDeleteAll: () => void
 }) {
   const { tr } = useI18n()
@@ -134,6 +134,7 @@ export function MessageMenu({ msg, isMe, canModerate, onReport, onInfo, onPin, p
       <div className="fx-actions">
         {!deleted && <button type="button" className="fx-action" onClick={onReply}>{tr('reply')}<Reply size={17} /></button>}
         {!deleted && msg.kind === 'text' && <button type="button" className="fx-action" onClick={onCopy}>{tr('copy')}<Copy size={17} /></button>}
+        {onTranslate && !deleted && msg.kind === 'text' && !msg.body.startsWith('⟦') && <button type="button" className="fx-action" onClick={onTranslate}>ترجمة<Languages size={17} /></button>}
         {onPin && !deleted && <button type="button" className="fx-action" onClick={onPin}>{pinned ? 'إلغاء التثبيت' : 'تثبيت'}<Pin size={17} /></button>}
         {canEdit && !deleted && msg.kind === 'text' && <button type="button" className="fx-action" onClick={onEdit}>{tr('edit')}<Pencil size={17} /></button>}
         <button type="button" className="fx-action danger" onClick={onDeleteMe}>حذف لدي<Trash2 size={17} /></button>
