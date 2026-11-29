@@ -1,5 +1,5 @@
 import { IconButton, Avatar, AppMenu } from './primitives'
-import { Sparkles, Sun, Moon, Settings, Search, UserPlus, Plus, ChevronLeft, Lock, Bookmark, Radio, UsersRound, Pin, Star, CheckCheck, MessageCircle, ShieldCheck, Type, Camera, Phone } from 'lucide-react'
+import { Sparkles, Sun, Moon, Settings, Search, UserPlus, Plus, ChevronLeft, Lock, Bookmark, Radio, UsersRound, Pin, Star, CheckCheck, MessageCircle, ShieldCheck, Type, Camera, Phone, Video } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PushManager } from './push'
 import { InboxList, ChatListSkeleton } from './inbox'
@@ -7,6 +7,7 @@ import { useFirstLoadDone } from '@/lib/flux/loaded'
 import { IncomingBanner } from './incoming-banner'
 import { ParentalRequestBanner } from './parental-banner'
 import { DeletedMark, useDeletedCounts } from './deleted-messages'
+import { useVaultEntryVisible } from '@/lib/flux/vault-entry'
 import { friendlyBody } from './messenger-part-1'
 import type { Conv } from './messenger-part-1'
 import type { PointerEvent as RPointerEvent } from 'react'
@@ -28,6 +29,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
   }
   const firstDone = useFirstLoadDone()
   const delCounts = useDeletedCounts()
+  const [vaultEntryOn] = useVaultEntryVisible()
   if (!user) return null
   return <>
     <ParentalRequestBanner uid={user.id} />
@@ -85,10 +87,10 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
             <ChevronLeft size={17} />
           </Button>}
           <PushManager userId={user.id} muted={[...prefs.muted, ...vault.hidden]} onAi={() => setShowAi(true)} />
-          <button type="button" className="vault-entry" onClick={() => { setPendingHide(null); setVaultOpen(true) }}>
+          {(vaultEntryOn || !vault.hasPassword) && <button type="button" className="vault-entry" onClick={() => { setPendingHide(null); setVaultOpen(true) }}>
             <span className="fx-ico"><Lock size={18} /></span>
             <span><b>المحادثات المخفية</b><small>{vault.hasPassword ? `${vault.hidden.length} محادثة · محمية بباسورد` : 'اعمل باسورد لإخفاء محادثاتك'}</small></span>
-          </button>
+          </button>}
           {!firstDone && !filtered.length && <ChatListSkeleton />}
           <InboxList uid={user.id} show={filter === 'all' && !search.trim()} rows={filtered.map((c, i) => ({ key: c.id, at: c.self ? '9999' : (c.lastAt || ''), node: <Button variant="ghost" key={c.id} className={`contact-row no-select ${selectedId === c.id ? 'selected' : ''}`} onClick={() => openConv(c.id)} {...lp(() => setRowMenu(c))}>
             {c.self ? <span className="flux-avatar avatar-0 saved-avatar"><Bookmark /></span> : <span className="fx-avlp" {...avLp(c)}><Avatar name={convName(c)} color={i} src={convAvatar(c)} /></span>}
@@ -141,11 +143,24 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
 
         {tab === 'calls' && <>
           {calls.map(c => {
-            const peerId = c.caller_id === user.id ? c.recipient_id : c.caller_id
-            return <Button variant="ghost" className="contact-row" key={c.id} onClick={() => startCall(peerId, 'audio')}>
+            const out = c.caller_id === user.id
+            const peerId = out ? c.recipient_id : c.caller_id
+            const done = c.status === 'completed' || c.status === 'answered'
+            const bad = !done && !out
+            const video = c.kind === 'video'
+            const secs = c.duration_seconds ?? 0
+            const dur = secs >= 3600 ? `${Math.floor(secs / 3600)}:${String(Math.floor((secs % 3600) / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}` : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`
+            const clock = (iso?: string | null) => iso ? new Date(iso).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : ''
+            const from = clock(c.started_at ?? c.created_at); const to = clock(c.ended_at)
+            const state = done ? `مكتملة · ${dur}` : c.status === 'rejected' ? (out ? 'اترفضت' : 'رفضتها') : out ? 'ما ردّش' : 'فايتة'
+            return <Button variant="ghost" className="contact-row" key={c.id} onClick={() => startCall(peerId, video ? 'video' : 'audio')}>
               <Avatar name={label(people[peerId])} src={avatars[peerId]} />
-              <div className="contact-copy"><span className="contact-name">{label(people[peerId])}</span><p className="contact-excerpt">{timeLabel(c.created_at)} · {c.status === 'completed' || c.status === 'answered' ? 'مكتملة' : 'لم يُرد عليها'}</p></div>
-              <Phone size={16} />
+              <div className="contact-copy">
+                <span className="contact-name" style={bad ? { color: '#e5484d' } : undefined}>{label(people[peerId])}</span>
+                <p className="contact-excerpt" style={bad ? { color: '#e5484d' } : undefined}>{out ? '↗ صادرة' : '↙ واردة'} · {state}</p>
+                <p className="contact-excerpt">{timeLabel(c.created_at)}{from ? ` · من ${from}` : ''}{to ? ` إلى ${to}` : ''}</p>
+              </div>
+              {video ? <Video size={16} /> : <Phone size={16} />}
             </Button>
           })}
         </>}
