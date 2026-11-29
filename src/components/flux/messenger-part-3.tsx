@@ -1,5 +1,6 @@
 import { pendingMsgs } from '@/lib/flux/pending'
 import { supabase } from '@/integrations/supabase/client'
+import { signOutLogged } from '@/lib/flux/signout-log'
 import { toast } from 'sonner'
 import { notifyMessage } from '@/lib/flux/push.functions'
 import { stickerBody } from './msg-extras'
@@ -235,9 +236,9 @@ async function deleteForMe(m: Msg) { setActionFor(null); setMessages(ms => ms.fi
 
 async function deleteForAll(m: Msg) { setActionFor(null); const r = m.sender_id !== user?.id && selected ? await rpcLoose('flux_chat_manage', { conv: selected.id, act: 'delete_message', target: m.id, val: null }) : await supabase.rpc('flux_delete_message', { mid: m.id }); if (r.error) toast.error(r.error.message); else { setMessages(ms => ms.map(x => x.id === m.id ? { ...x, deleted_at: new Date().toISOString(), body: 'تم حذف هذه الرسالة', attachment_path: null, kind: 'text' } : x)); toast.success('حُذفت الرسالة لدى الجميع') } }
 
-async function signOut() { await supabase.auth.signOut(); void navigate({ to: '/auth' }) }
+async function signOut() { await signOutLogged(); void navigate({ to: '/auth' }) }
 
-function menuAction(v: string) { if (v === 'favorites') { setFilter('favorites'); setTab('chats') } else if (v === 'signout') void signOut(); else void navigate({ to: '/settings', search: { section: v === 'settings' ? undefined : v } }) }
+function menuAction(v: string) { if (v === 'favorites') { setFilter('favorites'); setTab('chats') } else if (v === 'signout') void signOut(); else void navigate({ to: '/settings', search: { section: v === 'settings' ? undefined : v === 'account' ? 'profile' : v } }) }
 
   
 async function copyMsg(m: Msg) { setActionFor(null); try { await navigator.clipboard.writeText(m.body); toast.success(tr('copied')) } catch { toast.error('—') } }
