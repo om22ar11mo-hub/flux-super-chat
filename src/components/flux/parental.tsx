@@ -7,6 +7,7 @@ import { Sheet } from './overlays'
 import { QrScanner } from './device-link'
 import { ParentalViewer } from './parental-viewer'
 import { qrSvg } from '@/lib/flux/qr'
+import { myParentalViewLog, type ViewLogItem } from '@/lib/flux/parental-view.functions'
 
 // parental_links is not in the generated types
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -31,6 +32,21 @@ const QrBox = memo(function QrBox({ text }: { text: string }) {
     </div>
   </div>
 })
+
+/** For the child: who looked at my chats, and when. */
+function ViewLog() {
+  const [items, setItems] = useState<ViewLogItem[] | null>(null)
+  useEffect(() => { let alive = true; myParentalViewLog().then(r => { if (alive) setItems(r.items) }).catch(() => { if (alive) setItems([]) }); return () => { alive = false } }, [])
+  const kindAr = (k: ViewLogItem['kind']) => k === 'hidden' ? 'فتح محادثة مخفية' : k === 'chat' ? 'فتح محادثة' : 'تصفّح قائمة محادثاتك'
+  return <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+    <h4 style={{ margin: '8px 0 0', display: 'flex', alignItems: 'center', gap: 6 }}><Eye size={16} /> سجل الشفافية: مين شاف محادثاتك</h4>
+    {items === null ? <p className="subtle">جارٍ التحميل…</p> : !items.length ? <p className="subtle">ولي الأمر لسه ما فتحش محادثاتك.</p>
+      : items.map(x => <div key={x.id} className="acct-line" style={{ flexWrap: 'wrap', gap: 6 }}>
+        <span style={{ flex: 1 }}><b>{x.parent}</b> · {kindAr(x.kind)}{x.chat ? ` «${x.chat}»` : ''}</span>
+        <small className="subtle">{new Date(x.at).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' })}</small>
+      </div>)}
+  </div>
+}
 
 /** Settings > الرقابة الأبوية. Either side can start: the starter sees a 30-second code + QR, the other side scans it or types it. */
 export function ParentalPanel({ uid }: { uid: string }) {
@@ -167,7 +183,8 @@ export function ParentalPanel({ uid }: { uid: string }) {
       {children.map(l => linkRow(l, l.child_id, true))}</>}
     {parents.length > 0 && <><h4 style={{ margin: '8px 0 0' }}>حسابك تحت إشراف</h4>
       {parents.map(l => linkRow(l, l.parent_id))}
-      <p className="subtle">ولي الأمر يقدر يشوف محادثاتك للقراءة فقط، ومش بيقدر يبعت أو يعدّل باسمك.</p></>}
+      <p className="subtle">ولي الأمر يقدر يشوف محادثاتك للقراءة فقط، ومش بيقدر يبعت أو يعدّل باسمك. وكل مرة بيفتح فيها محادثاتك بتتسجّل تحت.</p>
+      <ViewLog /></>}
     {viewing && <ParentalViewer childId={viewing.id} childName={viewing.name} onClose={() => setViewing(null)} />}
   </div>
 }
