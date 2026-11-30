@@ -29,6 +29,9 @@ export function AuthScreen() {
   const afterLink = useCallback(() => { void navigate({ to: '/', replace: true }) }, [navigate])
   const afterParent = useCallback(() => { void navigate({ to: '/settings', search: { section: 'parental' }, replace: true }) }, [navigate])
 
+  // warm up the chat screen while the person types, so the login opens it without a wait
+  useEffect(() => { const t = window.setTimeout(() => { void import('./messenger') }, 400); return () => window.clearTimeout(t) }, [])
+
   useEffect(() => {
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (session?.user && sheetRef.current !== 'parental') {
@@ -78,7 +81,7 @@ export function AuthScreen() {
         }
 
         if (data.session) {
-          await navigate({ to: '/' })
+          void navigate({ to: '/', replace: true })
         } else {
           setModal('confirmEmail')
         }
@@ -91,7 +94,7 @@ export function AuthScreen() {
           if (/banned|user_banned/i.test(`${signInError.code ?? ''} ${signInError.message}`)) throw new Error('حسابك محظور من الإدارة. لو شايف إن ده بالغلط تواصل مع الدعم.')
           throw new Error('البريد الإلكتروني أو كلمة المرور غير صحيحة')
         }
-        await navigate({ to: '/' })
+        void navigate({ to: '/', replace: true })
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'حدث خطأ غير متوقع، يرجى المحاولة لاحقاً')
