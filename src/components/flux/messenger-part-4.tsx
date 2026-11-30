@@ -5,6 +5,8 @@ import { PushManager } from './push'
 import { InboxList, ChatListSkeleton } from './inbox'
 import { useFirstLoadDone } from '@/lib/flux/loaded'
 import { IncomingBanner } from './incoming-banner'
+import { NewPeopleStrip } from './new-people'
+import { AdminInboxRow } from './admin-inbox'
 import { ParentalRequestBanner } from './parental-banner'
 import { DeletedMark, useDeletedCounts } from './deleted-messages'
 import { useVaultEntryVisible } from '@/lib/flux/vault-entry'
@@ -81,11 +83,13 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
 
       <div className="sidebar-content">
         {tab === 'chats' && <>
+          {filter === 'all' && !search.trim() && <NewPeopleStrip uid={user.id} friendships={m.friendships} people={m.people} avatars={avatars} convs={convs} incoming={incoming.length} onAdd={() => openModal('addfriend')} onChat={id => void m.startDirectWith(id)} onProfile={id => m.setProfileFor(id)} />}
           {incoming.length > 0 && <Button variant="ghost" className="contact-row request-row" onClick={() => openModal('addfriend')}>
             <span className="setting-icon avatar-0"><UserPlus /></span>
             <div className="contact-copy"><span className="contact-name">طلبات الصداقة</span><span className="contact-excerpt">لديك {incoming.length} طلب جديد</span></div>
             <ChevronLeft size={17} />
           </Button>}
+          <AdminInboxRow uid={user.id} />
           <PushManager userId={user.id} muted={[...prefs.muted, ...vault.hidden]} onAi={() => setShowAi(true)} />
           {(vaultEntryOn || !vault.hasPassword) && <button type="button" className="vault-entry" onClick={() => { setPendingHide(null); setVaultOpen(true) }}>
             <span className="fx-ico"><Lock size={18} /></span>
@@ -96,13 +100,13 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
             {c.self ? <span className="flux-avatar avatar-0 saved-avatar"><Bookmark /></span> : <span className="fx-avlp" {...avLp(c)}><Avatar name={convName(c)} color={i} src={convAvatar(c)} /></span>}
             <div className="contact-copy">
               <span className="contact-name"><VName name={convName(c)} verified={c.verified} />{c.kind === 'group' && (c.channel ? <Radio size={13} /> : <UsersRound size={13} />)}</span>
-              <span className="contact-excerpt">{c.lastBody}</span>
+              <span className="contact-excerpt">{c.lastMine && <CheckCheck size={15} className={`fx-tick ${c.lastSeen ? 'seen' : ''}`} />}{c.lastBody}</span>
             </div>
             <div className="contact-meta">
               <time>{c.lastAt ? timeLabel(c.lastAt) : ''}</time>
               {(delCounts[c.id] ?? 0) > 0 && <DeletedMark n={delCounts[c.id] ?? 0} />}
               {(c.mentions ?? 0) > 0 && <b style={{ background: '#ff9f1c', marginInlineEnd: 4 }}>@</b>}
-              {c.unread > 0 ? <b className={prefs.muted.includes(c.id) ? 'muted' : ''}>{c.unread}</b> : prefs.pinned.includes(c.id) ? <Pin size={13} /> : c.favorite ? <Star size={13} /> : <CheckCheck size={14} />}
+              {c.unread > 0 ? <b className={prefs.muted.includes(c.id) ? 'muted' : ''}>{c.unread}</b> : prefs.pinned.includes(c.id) ? <Pin size={13} /> : c.favorite ? <Star size={13} /> : null}
             </div>
           </Button> }))} />
           {!filtered.length && <Empty icon={MessageCircle} title="لا توجد دردشات" text="أضف أصدقاءك وابدأ الدردشة الآن." action="إضافة صديق" onAction={() => openModal('addfriend')} />}
