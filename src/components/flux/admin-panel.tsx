@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useServerFn } from '@tanstack/react-start'
 import { Link } from '@tanstack/react-router'
 import { VerifyPanel } from './admin-verify'
@@ -9,6 +9,7 @@ import {
   Flag,
   Radio,
   Bell,
+  ChevronRight,
   ChartNoAxesCombined,
   UserCog,
   ScrollText,
@@ -41,7 +42,9 @@ import { canAdmin } from '@/lib/flux/rules'
 import { Logo, Avatar, IconButton, useTheme } from './primitives'
 import { AdminCharts } from './admin-charts'
 import { ThemePicker } from './theme'
-import { AdminSupport, AdminBroadcast, AdminAi, AdminPremium } from './admin-extra'
+import { AdminSupport, AdminBroadcast, AdminAi } from './admin-extra'
+import { AdminFeatures } from './admin-features'
+import { AdminInboxPage } from './admin-inbox'
 import { toast } from 'sonner'
 
 function UserSince({ c, l, o }: { c: string | null; l: string | null; o?: string | null }) {
@@ -77,6 +80,7 @@ function UserSince({ c, l, o }: { c: string | null; l: string | null; o?: string
 }
 const sections = [
   { id: 'overview', label: 'نظرة عامة', icon: LayoutDashboard },
+  { id: 'inbox', label: 'إشعارات الإدارة', icon: Bell },
   { id: 'users', label: 'إدارة المستخدمين', icon: UsersRound },
   { id: 'reports', label: 'البلاغات والمراجعة', icon: Flag },
   { id: 'communities', label: 'المجتمعات والقنوات', icon: Radio },
@@ -85,7 +89,7 @@ const sections = [
   { id: 'verify', label: 'التوثيق ✔', icon: BadgeCheck },
   { id: 'devices', label: 'الأجهزة المرتبطة', icon: Smartphone },
   { id: 'parental', label: 'الرقابة الأبوية', icon: Shield },
-  { id: 'premium', label: 'الرسائل المحذوفة ★', icon: BadgeCheck },
+  { id: 'premium', label: 'المميزات والمدد ★', icon: BadgeCheck },
   { id: 'support', label: 'الدعم', icon: MessageCircle },
   { id: 'ai', label: 'الذكاء الاصطناعي', icon: Activity },
   { id: 'analytics', label: 'التحليلات', icon: ChartNoAxesCombined },
@@ -98,6 +102,9 @@ export function AdminPanel() {
   const { dark, toggle } = useTheme()
   const [state, setState] = useState('loading')
   const [section, setSection] = useState('overview')
+  const [home, setHome] = useState(true)
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches)
+  useEffect(() => { const mq = window.matchMedia('(max-width: 900px)'); const f = () => setNarrow(mq.matches); mq.addEventListener('change', f); return () => mq.removeEventListener('change', f) }, [])
   const [data, setData] = useState<Awaited<ReturnType<typeof adminData>> | null>(null)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
@@ -106,6 +113,18 @@ export function AdminPanel() {
   const [qr, setQr] = useState('')
   const [text, setText] = useState('')
   const [report, setReport] = useState<NonNullable<typeof data>['reports'][number] | null>(null)
+  // opened from an admin notification: go straight to the right section (and the exact report)
+  const deepLinked = useRef(false)
+  useEffect(() => {
+    if (!data || deepLinked.current) return
+    deepLinked.current = true
+    const q = new URLSearchParams(window.location.search)
+    const sec = q.get('section')
+    if (!sec || !canAdmin(data.role, sec)) return
+    setSection(sec); setHome(false)
+    const rid = q.get('rid')
+    if (rid) { const r = data.reports.find(x => x.id === rid); if (r) setReport(r) }
+  }, [data])
   const fetchData = useServerFn(adminData)
   const perform = useServerFn(adminAction)
   const manageFn = useServerFn(adminManageAdmin)
@@ -477,7 +496,7 @@ export function AdminPanel() {
         {r && (
           <span className="pill" style={{ background: '#6d5dfc', color: '#fff' }}>
             {ROLE_AR[r] ?? r}
-            {modeOf(r ? u.id : '') ? ` · ${modeOf(u.id) === 'password' ? 'إيميل وباسورد' : '2FA'}` : ''}
+{modeOf(r ? u.id : '') ? ` · ${modeOf(u.id) === 'password' ? 'إيميل وباسورد' : '2FA'}` : ''}
           </span>
         )}
         <span className="pill">{devicesOf(u.id).length} جهاز</span>
@@ -567,7 +586,7 @@ export function AdminPanel() {
         <div className="admin-sidebar-bottom">
           <IconButton label="تبديل المظهر" onClick={toggle}>
             {dark ? <Sun /> : <Moon />}
-          </IconButton>
+ </IconButton>
           <Button
             variant="ghost"
             onClick={async () => {
@@ -581,6 +600,7 @@ export function AdminPanel() {
       </aside>
       <section className="admin-main">
         <header className="admin-header">
+          {narrow && !home && <button type="button" className="admin-back" aria-label="رجوع للأقسام" onClick={() => setHome(true)}><ChevronRight size={20} /></button>}
           <div>
             <p>لوحة التحكم / {current.label}</p>
             <h1>{current.label}</h1>
@@ -588,7 +608,28 @@ export function AdminPanel() {
           <Shield />
           <span className="admin-role">{data.role}</span>
         </header>
-        {section === 'overview' ? (
+        {narrow && home ? (
+          <div className="fx-launch">
+            <div className="fx-launch-grid">
+              {permitted.map((x) => {
+                const n = badgeOf(x.id)
+                return (
+                  <button type="button" key={x.id} onClick={() => { setSection(x.id); setHome(false) }}>
+                    <span className="ic"><x.icon size={21} /></span>
+                    {x.label}
+                    {n > 0 && <b>{n > 99 ? '99+' : n}</b>}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="fx-launch-top">
+              <IconButton label="تبديل المظهر" onClick={toggle}>{dark ? <Sun /> : <Moon />}</IconButton>
+              <Button variant="ghost" onClick={async () => { await supabase.auth.signOut(); setState('denied') }}><LogOut /> تسجيل الخروج</Button>
+            </div>
+          </div>
+        ) : section === 'inbox' ? (
+          <AdminInboxPage />
+        ) : section === 'overview' ? (
           <>
             <div className="metrics-grid">
               {[
@@ -1051,6 +1092,7 @@ export function AdminPanel() {
                   </small>
                 </span>
               </div>
+
             ))}
             <h2>آخر مرات فتح المحادثات ({data.parentalViews.length})</h2>
             {!data.parentalViews.length && <p className="subtle">لسه محدش فتح محادثات حد.</p>}
@@ -1144,7 +1186,7 @@ export function AdminPanel() {
             ))}
           </>
         ) : section === 'premium' ? (
-          <AdminPremium />
+          <AdminFeatures />
         ) : section === 'support' ? (
           <AdminSupport />
         ) : section === 'ai' ? (
@@ -1318,7 +1360,7 @@ export function AdminPanel() {
                   {data.isMain &&
                     u &&
                     u.id !==
-                      data.team.find((x) => x.role === 'general_manager' && x.user_id === t.user_id)
+data.team.find((x) => x.role === 'general_manager' && x.user_id === t.user_id)
                         ?.user_id && (
                       <Button
                         variant="destructive"
