@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { AiPanel } from './ai-panel'
 import { Dock } from './dock'
+import { BulkSendModal } from './scheduled'
 import { MessageMenu, ChatRowMenu, AddFriendModal, NewChatModal, CreateModal, ChatInfoModal } from './overlays'
 import { StickerActionSheet, StickerMaker } from './stickers'
 import { toast } from 'sonner'
@@ -76,7 +77,8 @@ function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
       onFavorite={() => void toggleFavorite(rowMenu)} onHide={() => { const id = rowMenu.id; setRowMenu(null); if (vault.hasPassword) { void vault.hide(id); toast.success('اتخبّت. لفتحها اكتب الباسورد في خانة البحث', { duration: 8000 }); if (selectedId === id) setSelectedId(null) } else { setPendingHide(id); setVaultOpen(true) } }} onDelete={() => void deleteChatForMe(rowMenu)} />}
 
     {modal === 'addfriend' && <AddFriendModal incoming={incoming} people={people} avatars={avatars} onAccept={id => { const f = incoming.find(x => x.id === id); if (f) void respondFriendship(f, true) }} onReject={id => { const f = incoming.find(x => x.id === id); if (f) void respondFriendship(f, false) }} onChanged={() => void loadData()} onClose={() => setModal('')} />}
-    {modal === 'newchat' && <NewChatModal friends={friends} avatars={avatars} onPick={id => void startDirectWith(id)} onGroup={() => openModal('group')} onClose={() => setModal('')} />}
+    {modal === 'newchat' && <NewChatModal friends={friends} avatars={avatars} onPick={id => void startDirectWith(id)} onGroup={() => openModal('group')} onBulk={() => setModal('bulk')} onClose={() => setModal('')} />}
+    {modal === 'bulk' && user && <BulkSendModal uid={user.id} friends={friends} avatars={avatars} onClose={() => setModal('')} onDone={() => void loadData()} />}
     {(modal === 'group' || modal === 'community' || modal === 'channel') && <CreateModal mode={modal} friends={friends} avatars={avatars} busy={busy} onClose={() => setModal('')}
       onCreate={(name, desc, pk, opts) => { setFormValue(name); setFormExtra(desc); setPicked(pk); void (async () => {
         setBusy(true)
