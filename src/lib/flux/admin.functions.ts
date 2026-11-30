@@ -42,8 +42,21 @@ async function adminAccess(context: Ctx): Promise<{ role: string; mode: 'mfa' | 
 }
 const isMain = (c: Ctx) => (c.claims.email ?? '').toLowerCase() === MAIN_ADMIN_EMAIL && c.claims.aal === 'aal2'
 
+/** Someone who is not on the admin team opened the admin page: keep a record, and tell the general manager (at most one note per person per hour). */
+async function logAdminProbe(c: Ctx) {
+  try {
+    const { supabaseAdmin } = await import('@/integrations/supabase/client.server')
+    const db = loose(supabaseAdmin)
+    const since = new Date(Date.now() - 3600e3).toISOString()
+    const recent = await db.from('admin_probe_log').select('id').eq('user_id', c.userId).gte('at', since).limit(1)
+    if (recent.error || (recent.data ?? []).length) return // not installed yet, or already logged this hour
+    await db.from('admin_probe_log').insert({ user_id: c.userId, email: c.claims.email ?? null, path: '/admin' })
+    await db.from('admin_notifications').insert({ kind: 'system', title: 'محاولة دخول للوحة الإدارة', body: `${c.claims.email ?? 'حساب'} فتح صفحة الإدارة وهو مش في فريق الإدارة`, ref: { user_id: c.userId } })
+  } catch { /* logging must never break the page */ }
+}
+
 export const adminData = createServerFn({method:'GET'}).middleware([requireSupabaseAuth]).handler(async({context})=>{
- const access=await adminAccess(context as unknown as Ctx); if(!access) throw new Error('Not found')
+ const access=await adminAccess(context as unknown as Ctx); if(!access){await logAdminProbe(context as unknown as Ctx);throw new Error('Not found')}
  const role=access.role
  const {supabaseAdmin}=await import('@/integrations/supabase/client.server')
  const usersRaw=canAdmin(role,'users')?await supabaseAdmin.from('profiles').select('*'):null
