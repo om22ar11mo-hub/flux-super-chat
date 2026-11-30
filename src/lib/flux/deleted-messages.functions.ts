@@ -19,7 +19,9 @@ const isMain = (c: unknown) => emailOf(c) === MAIN_ADMIN_EMAIL && (c as Ctx).cla
 async function enabledFor(sb: Loose, c: unknown): Promise<boolean> {
   if (emailOf(c) === MAIN_ADMIN_EMAIL) return true
   const r = await sb.from('user_features').select('deleted_messages').eq('user_id', (c as Ctx).userId).maybeSingle()
-  return !!r.data?.deleted_messages
+  // timed grants + the free/paid switch from the admin panel (v13); the old on/off flag still counts until a timed grant replaces it
+  const { featureActive } = await import('./features.server')
+  return featureActive(sb, (c as Ctx).userId, 'deleted_messages', !!r.data?.deleted_messages)
 }
 
 type ArchiveRow = { message_id: string; conversation_id: string; sender_id: string; kind: string; body: string; attachment_path: string | null; message_created_at: string | null; deleted_at: string }
