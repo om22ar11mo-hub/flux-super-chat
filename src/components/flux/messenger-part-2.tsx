@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useMemo } from 'react'
 import { supabase } from '@/integrations/supabase/client'
 import { toast } from 'sonner'
 import { applyTextScale, getAppearance } from '@/lib/flux/appearance'
-import { signedUrl } from '@/lib/flux/media'
+import { signedUrl, peekSigned } from '@/lib/flux/media'
 import { isMentionOf } from './msg-extras'
 import { startAccountSync } from '@/lib/flux/accounts'
 import { registerDevice, getDeviceKey } from '@/lib/flux/device'
@@ -19,14 +19,28 @@ export function useMessengerPart2(prev: Part1) {
 
 
 
+  const loadBusy = useRef(false)
+  const loadAgain = useRef(false)
+  /**
+   * Load the chat list. Fast on purpose:
+   *  - everything that does not depend on something else is asked at the same time (it was a long one-after-another chain),
+   *  - the list and names are shown as soon as they are ready; photos are signed after that and never block the screen,
+   *  - while one load is running, extra calls (every new message used to start a full reload) are merged into ONE more run.
+   */
   const loadData = useCallback(async () => {
     if (!user) return
-    const uid = user.id
+    if (loadBusy.current) { loadAgain.current = true; return }
+    loadBusy.current = true
+    try { await runLoad(user.id) } finally {
+      loadBusy.current = false
+      if (loadAgain.current) { loadAgain.current = false; void loadData() }
+    }
+    async function runLoad(uid: string) {
     void syncPrivacy(uid)
-    const saved = savedRef.current ? { data: savedRef.current } : await supabase.rpc('start_flux_conversation', { peer: uid })
-    if (saved.data) savedRef.current = saved.data as string
-    try { await (supabase as unknown as { rpc: (f: string) => PromiseLike<unknown> }).rpc('flux_expire_suspensions') } catch { /* v6 SQL not installed yet */ }
-    const [mine, convRows, fr, comm, cm, st, cl, sv] = await Promise.all([
+    void (async () => { try { await (supabase as unknown as { rpc: (f: string) => PromiseLike<unknown> }).rpc('flux_expire_suspensions') } catch { /* v6 SQL not installed yet */ } })()
+    const savedP = savedRef.current ? Promise.resolve({ data: savedRef.current as string | null }) : supabase.rpc('start_flux_conversation', { peer: uid })
+    const [saved, mine, convRows, fr, comm, cm, st, cl, sv, lastMsgs, vc, nk, gp, am, rc, rx] = await Promise.all([
+      savedP,
       supabase.from('conversation_members').select('conversation_id,favorite,last_read_at').eq('user_id', uid),
       supabase.from('conversations').select('id,title,kind,created_by'),
       supabase.from('friendships').select('*'),
@@ -34,14 +48,19 @@ export function useMessengerPart2(prev: Part1) {
       supabase.from('community_members').select('community_id,user_id'),
       supabase.from('statuses').select('*').gt('expires_at', new Date().toISOString()).order('created_at'),
       supabase.from('call_logs').select('*').order('created_at', { ascending: false }).limit(50),
-      supabase.from('status_views').select('status_id').eq('viewer_id', uid)
+      supabase.from('status_views').select('status_id').eq('viewer_id', uid),
+      supabase.from('messages').select('id,conversation_id,body,sender_id,created_at').order('created_at', { ascending: false }).limit(500),
+      sbx.from('conversations').select('id').eq('verified', true),
+      sbx.from('contact_names').select('contact_id,name').eq('owner_id', uid),
+      sbx.from('conversations').select('id,avatar_path').not('avatar_path', 'is', null),
+      sbx.from('conversation_members').select('conversation_id').eq('user_id', uid).eq('role', 'admin'),
+      rpcLoose('flux_room_counts', {}),
+      sbx.from('message_reactions').select('message_id,user_id,emoji,created_at').order('created_at', { ascending: false }).limit(150),
     ])
+    if (saved.data) savedRef.current = saved.data as string
     setViewedIds(prev => { const n = new Set((sv.data ?? []).map(x => x.status_id as string)); prev.forEach(x => n.add(x)); return n })
     const ids = (convRows.data ?? []).map(c => c.id)
-    const [allMembers, lastMsgs] = await Promise.all([
-      ids.length ? supabase.from('conversation_members').select('conversation_id,user_id').in('conversation_id', ids) : Promise.resolve({ data: [] as { conversation_id: string; user_id: string }[] }),
-      supabase.from('messages').select('id,conversation_id,body,sender_id,created_at').order('created_at', { ascending: false }).limit(500)
-    ])
+    const allMembers: { data: { conversation_id: string; user_id: string; last_read_at?: string | null }[] | null } = ids.length ? await sbx.from('conversation_members').select('conversation_id,user_id,last_read_at').in('conversation_id', ids) : { data: [] }
 
     const personIds = new Set<string>([uid])
     allMembers.data?.forEach(m => personIds.add(m.user_id))
@@ -52,39 +71,48 @@ export function useMessengerPart2(prev: Part1) {
     // `verified` comes from the v9 SQL; until it is installed the plain list is used
     let profs = await sbx.from('profiles').select('id,username,display_name,avatar_url,public_id,verified').in('id', [...personIds])
     if (profs.error) profs = await sbx.from('profiles').select('id,username,display_name,avatar_url,public_id').in('id', [...personIds])
-    const vc = await sbx.from('conversations').select('id').eq('verified', true)
     const vconv = new Set<string>(((vc.data ?? []) as { id: string }[]).map(x => x.id))
     const map: Record<string, Person> = {}
-    const nk = await sbx.from('contact_names').select('contact_id,name').eq('owner_id', uid)
     const nick: Record<string, string> = {}
     ;((nk.data ?? []) as { contact_id: string; name: string }[]).forEach(x => { nick[x.contact_id] = x.name })
     ;((profs.data ?? []) as Person[]).forEach(p => { map[p.id] = nick[p.id] && p.id !== uid ? { ...p, display_name: nick[p.id]! } : p })
     setPeople(prev => JSON.stringify(prev) === JSON.stringify(map) ? prev : map)
     setMe(prev => (prev && JSON.stringify(prev) === JSON.stringify(map[uid]) ? prev : map[uid] ?? null))
 
-    const av: Record<string, string> = {}
-    await Promise.all(Object.values(map).filter(p => p.avatar_url).map(async p => { av[p.id] = await signedUrl('avatars', p.avatar_url) }))
-    // group / community photos + the chats where I am an admin (columns come from flux_sql_part3.sql; errors are ignored)
-    const gp = await sbx.from('conversations').select('id,avatar_path').not('avatar_path', 'is', null)
     const paths: Record<string, string> = {}
-    await Promise.all(((gp.data ?? []) as { id: string; avatar_path: string }[]).map(async g => { paths[g.id] = g.avatar_path; av['c:' + g.id] = await signedUrl('avatars', g.avatar_path) }))
+    ;((gp.data ?? []) as { id: string; avatar_path: string }[]).forEach(g => { paths[g.id] = g.avatar_path })
     setConvPaths(prev => JSON.stringify(prev) === JSON.stringify(paths) ? prev : paths)
-    const am = await sbx.from('conversation_members').select('conversation_id').eq('user_id', uid).eq('role', 'admin')
     setAdminConvs(new Set(((am.data ?? []) as { conversation_id: string }[]).map(x => x.conversation_id)))
-    setAvatars(prev => JSON.stringify(prev) === JSON.stringify(av) ? prev : av)
 
     // member counts come from the server (a channel hides its members, so counting rows here would give 1)
     const counts = new Map<string, number>()
-    const rc = await rpcLoose('flux_room_counts', {})
     if (!rc.error) ((rc.data ?? []) as { community_id: string; n: number }[]).forEach(x => counts.set(x.community_id, Number(x.n)))
     const commList = (comm.data ?? []).map(c => ({ ...c, members: counts.get(c.id) ?? (cm.data ?? []).filter(m => m.community_id === c.id).length, joined: (cm.data ?? []).some(m => m.community_id === c.id && m.user_id === uid) }))
     setCommunities(commList)
 
+    // newest reaction per chat: it counts as the latest thing that happened there (like a new message)
+    const msgById = new Map((lastMsgs.data ?? []).map(m => [m.id as string, m]))
+    const reactByConv = new Map<string, { who: string; emoji: string; at: string; body: string }>()
+    ;((rx.data ?? []) as { message_id: string; user_id: string; emoji: string; created_at: string }[]).forEach(r => {
+      const m = msgById.get(r.message_id)
+      if (!m || reactByConv.has(m.conversation_id as string)) return
+      reactByConv.set(m.conversation_id as string, { who: r.user_id === uid ? 'أنت' : label(map[r.user_id]), emoji: r.emoji, at: r.created_at, body: friendlyBody(m.body as string).slice(0, 40) })
+    })
+    const showSeen = readReceiptsOn(uid)
     const list: Conv[] = (convRows.data ?? []).filter(c => (mine.data ?? []).some(m => m.conversation_id === c.id)).map(c => {
       const members = (allMembers.data ?? []).filter(m => m.conversation_id === c.id).map(m => m.user_id)
       const myRow = mine.data?.find(m => m.conversation_id === c.id)
       const msgs = (lastMsgs.data ?? []).filter(m => m.conversation_id === c.id)
       const last = msgs[0]
+      const others = (allMembers.data ?? []).filter(m => m.conversation_id === c.id && m.user_id !== uid) as { last_read_at?: string | null }[]
+      const reaction = reactByConv.get(c.id)
+      const reactionNewer = !!reaction && (!last || reaction.at > last.created_at)
+      const pid = c.kind === 'direct' ? members.find(x => x !== uid) : undefined
+      const call = pid ? (cl.data ?? []).find(x => (x.caller_id === pid && x.recipient_id === uid) || (x.caller_id === uid && x.recipient_id === pid)) : undefined
+      const callNewer = !!call && (!last || call.created_at > last.created_at) && (!reaction || call.created_at > reaction.at)
+      const callText = call ? (() => { const secs = call.duration_seconds ?? 0; const v = call.kind === 'video'; const out = call.caller_id === uid; const done = secs > 0 || call.status === 'completed' || call.status === 'answered'; return `${v ? '📹' : '📞'} ${done ? `مكالمة ${v ? 'فيديو' : 'صوتية'} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : out ? `مكالمة ${v ? 'فيديو' : 'صوتية'} · ما ردّش` : `مكالمة ${v ? 'فيديو' : 'صوتية'} فايتة`}` })() : ''
+      const lastMine = !reactionNewer && !callNewer && !!last && last.sender_id === uid
+      const lastSeen = lastMine && showSeen && others.some(o => !!o.last_read_at && o.last_read_at >= last!.created_at)
       const community = commList.find(x => x.conversation_id === c.id)
       const peerId = members.find(m => m !== uid)
       return {
@@ -95,8 +123,9 @@ export function useMessengerPart2(prev: Part1) {
         self: c.kind === 'direct' && !peerId,
         peer: peerId && c.kind === 'direct' ? map[peerId] : undefined,
         favorite: !!myRow?.favorite,
-        lastBody: last ? `${c.kind === 'group' && last.sender_id !== uid ? label(map[last.sender_id]) + ': ' : ''}${friendlyBody(last.body)}` : (c.kind === 'direct' && !peerId ? 'أرسل رسائل لنفسك واحفظها هنا' : 'ابدأ المحادثة'),
-        lastAt: last?.created_at ?? '',
+        lastMine, lastSeen,
+        lastBody: callNewer ? callText : reactionNewer && !callNewer ? `${reaction!.who} تفاعل ${reaction!.emoji} على «${reaction!.body}»` : last ? `${c.kind === 'group' && last.sender_id !== uid ? label(map[last.sender_id]) + ': ' : ''}${friendlyBody(last.body)}` : (c.kind === 'direct' && !peerId ? 'أرسل رسائل لنفسك واحفظها هنا' : 'ابدأ المحادثة'),
+        lastAt: callNewer ? call!.created_at : reactionNewer ? reaction!.at : (last?.created_at ?? ''),
         unread: c.id === selectedRef.current ? 0 : msgs.filter(m => m.sender_id !== uid && myRow?.last_read_at && m.created_at > myRow.last_read_at).length,
         mentions: c.id === selectedRef.current ? 0 : msgs.filter(m => m.sender_id !== uid && myRow?.last_read_at && m.created_at > myRow.last_read_at && isMentionOf(m.body ?? '', map[uid]?.username)).length,
         lastRead: myRow?.last_read_at ?? undefined,
@@ -112,12 +141,31 @@ export function useMessengerPart2(prev: Part1) {
     if (saved.data && !list.some(c => c.id === saved.data)) {
       list.unshift({ id: saved.data, kind: 'direct', title: null, members: [uid], self: true, favorite: false, lastBody: 'أرسل رسائل لنفسك واحفظها هنا', lastAt: '', unread: 0 })
     }
+    if (saved.data && !list.some(c => c.id === saved.data)) {
+      list.unshift({ id: saved.data as string, kind: 'direct', title: null, members: [uid], self: true, favorite: false, lastBody: 'أرسل رسائل لنفسك واحفظها هنا', lastAt: '', unread: 0 })
+    }
     setConvs(list)
     markLoaded()
     setFriendships((fr.data ?? []) as Friendship[])
     setStatuses((st.data ?? []) as Status[])
-    try { localStorage.setItem('flux-cache:' + uid, JSON.stringify({ convs: list, people: map, communities: commList, statuses: st.data ?? [] })) } catch { /* storage full or unavailable */ }
     setCalls((cl.data ?? []) as { id: string; caller_id: string; recipient_id: string; status: string; created_at: string; kind?: string | null; started_at?: string | null; answered_at?: string | null; ended_at?: string | null; duration_seconds?: number | null }[])
+
+    // photos last: the ones already signed show at once, the rest fill in without blocking anything
+    const av: Record<string, string> = {}
+    const pending: Promise<void>[] = []
+    const addAv = (key: string, path: string | null | undefined) => {
+      if (!path) return
+      const hit = peekSigned('avatars', path)
+      if (hit) { av[key] = hit; return }
+      pending.push(signedUrl('avatars', path).then(u => { if (u) av[key] = u }))
+    }
+    Object.values(map).forEach(p => addAv(p.id, p.avatar_url))
+    Object.entries(paths).forEach(([cid, path]) => addAv('c:' + cid, path))
+    setAvatars(prev => ({ ...prev, ...av }))
+    if (pending.length) await Promise.all(pending)
+    setAvatars(prev => JSON.stringify(prev) === JSON.stringify(av) ? prev : av)
+    try { localStorage.setItem('flux-cache:' + uid, JSON.stringify({ convs: list, people: map, communities: commList, statuses: st.data ?? [], avatars: av, at: Date.now() })) } catch { /* storage full or unavailable */ }
+    }
   }, [user])
 
 
@@ -128,8 +176,9 @@ export function useMessengerPart2(prev: Part1) {
   useEffect(() => {
     if (!user) return
     try {
-      const c = JSON.parse(localStorage.getItem('flux-cache:' + user.id) ?? 'null') as { convs?: Conv[]; people?: Record<string, Person>; communities?: Community[]; statuses?: Status[] } | null
+      const c = JSON.parse(localStorage.getItem('flux-cache:' + user.id) ?? 'null') as { convs?: Conv[]; people?: Record<string, Person>; communities?: Community[]; statuses?: Status[]; avatars?: Record<string, string>; at?: number } | null
       if (!c) return
+      if (c.avatars && c.at && Date.now() - c.at < 20 * 3600 * 1000) setAvatars(prev => Object.keys(prev).length ? prev : c.avatars!)
       if (c.convs) setConvs(prev => prev.length ? prev : c.convs!)
       if (c.people) setPeople(prev => Object.keys(prev).length ? prev : c.people!)
       if (c.communities) setCommunities(prev => prev.length ? prev : c.communities!)
@@ -227,6 +276,7 @@ useEffect(() => {
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, thread)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, later)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, later)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'statuses' }, later)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'status_views' }, later)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversation_members' }, later)
