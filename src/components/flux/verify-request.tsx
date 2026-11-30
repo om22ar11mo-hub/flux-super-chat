@@ -3,6 +3,7 @@ import { BadgeCheck, Clock, Crown, Sparkles, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { VerifiedBadge } from './verified'
+import { myFeatures, requestFeatures, type MyFeature } from '@/lib/flux/features.functions'
 
 // verification_requests is not in the generated types yet
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -19,6 +20,10 @@ export function VerifyRequestPanel({ uid, verified }: { uid: string; verified: b
   const [link, setLink] = useState('')
   const [busy, setBusy] = useState(false)
   const [missing, setMissing] = useState(false)
+  const [feats, setFeats] = useState<{ items: MyFeature[]; pending: boolean; ready: boolean } | null>(null)
+  const loadFeats = useCallback(() => { myFeatures().then(setFeats).catch(() => setFeats(null)) }, [])
+  useEffect(() => { loadFeats() }, [loadFeats])
+  async function askAll() { try { const r = await requestFeatures({ data: {} }); toast.success(`اتبعت طلبك لـ ${r.features} ميزة`); loadFeats() } catch (e) { toast.error(e instanceof Error ? e.message : 'حصل خطأ') } }
 
   const load = useCallback(async () => {
     const r = await db.from('verification_requests').select('id,kind,subject,reason,status,admin_note,created_at').eq('user_id', uid).order('created_at', { ascending: false }).limit(10)
@@ -54,6 +59,14 @@ export function VerifyRequestPanel({ uid, verified }: { uid: string; verified: b
       </ul>
       <small className="subtle" style={{ display: 'block', marginTop: 8 }}>المميزات دي مجانية دلوقتي لفترة محدودة، وبعدها ممكن تتحول لاشتراك مدفوع.</small>
     </section>
+    {feats?.ready && <section className="fx-card" style={{ padding: 16 }}>
+      <b>مميزاتك</b>
+      {feats.items.map(f => <div className="fx-row" key={f.key} style={{ padding: '8px 0' }}>
+        <span><b style={{ fontSize: 13.5 }}>{f.label}</b>{f.description && <small>{f.description}</small>}</span>
+        <em className={`fx-tag`} style={f.active ? undefined : { background: 'rgba(245,158,11,.2)', color: '#f59e0b' }}>{f.free ? 'مجانية' : f.active ? (f.until ? `متفعّلة لحد ${new Date(f.until).toLocaleDateString('ar-EG')}` : 'متفعّلة دايم') : 'مدفوعة'}</em>
+      </div>)}
+      {feats.items.some(f => !f.active) && (feats.pending ? <small className="subtle">طلبك قيد المراجعة</small> : <button type="button" className="acct-save" onClick={() => void askAll()}>اطلب تفعيل كل المميزات</button>)}
+    </section>}
 
     {verified && <div className="fx-official-chip" style={{ alignSelf: 'flex-start' }}><VerifiedBadge size={13} /> حسابك موثّق بالفعل</div>}
 
