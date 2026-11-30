@@ -1,3 +1,5 @@
+import { hasBiometric, removeBiometric } from './biometric'
+
 /** App lock: a PIN asked when FLUX opens or comes back after a while. Stored only on this device (salted hash). */
 const KEY = 'flux-applock'
 type Lock = { salt: string; hash: string; delay: number /* seconds in background before locking again */; len?: number /* digits of the PIN, so the screen can open by itself */ }
@@ -13,7 +15,11 @@ export async function setPin(pin: string, delay = 30): Promise<void> {
 }
 export function setDelay(delay: number): void { const l = readLock(); if (l) localStorage.setItem(KEY, JSON.stringify({ ...l, delay })) }
 export async function checkPin(pin: string): Promise<boolean> { const l = readLock(); return !!l && (await sha(l.salt + pin)) === l.hash }
-export function removeLock(): void { try { localStorage.removeItem(KEY) } catch { /* ignore */ } }
+export function removeLock(): void { try { localStorage.removeItem(KEY) } catch { /* ignore */ } removeBiometric(BIO_ID) }
+
+/** Fingerprint / face / screen-lock for the app lock (kept on this device only; the PIN always still works). */
+export const BIO_ID = 'applock'
+export const lockHasBiometric = () => hasBiometric(BIO_ID)
 
 /** Used by "forgot PIN": wipes every chat copy kept on this device (caches, queued messages, saved accounts, the lock itself).
  *  Theme, color mode and language are kept. The messages stay safe on the server. */
