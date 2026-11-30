@@ -127,5 +127,10 @@ html[data-theme='light']:not(.dark) {
 html[data-theme='clay'] .fx-dock-btn, html[data-theme='clay'] .contact-row, html[data-theme='clay'] .fx-ai-card { box-shadow: var(--raise); border-color: transparent; backdrop-filter: none; }
 html[data-theme='clay'] .fx-dock-btn.active { box-shadow: var(--prim-shadow); }
 
-/* smooth day/night switch */
-html.fx-switching, html.fx-switching * { transition: background-color .35s ease, color .35s ease, border-color .35s ease, box-shadow .35s ease !important; }
+/* day/night + theme switch: a circle that spreads from the tap point (see theme.tsx). Only the two page snapshots move, nothing else transitions. */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 2; }
+html.fx-vt-rev::view-transition-old(root) { z-index: 3; }
+html.fx-vt-rev::view-transition-new(root) { z-index: 1; }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
