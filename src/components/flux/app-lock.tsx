@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
-import { Check, Lock, LockOpen, Mail, TriangleAlert } from 'lucide-react'
-import { checkPin, readLock, rememberLen, wipeLocalData } from '@/lib/flux/applock'
+import { Check, Fingerprint, Lock, LockOpen, Mail, TriangleAlert } from 'lucide-react'
+import { BIO_ID, checkPin, lockHasBiometric, readLock, rememberLen, wipeLocalData } from '@/lib/flux/applock'
+import { verifyBiometric } from '@/lib/flux/biometric'
 import { supabase } from '@/integrations/supabase/client'
 import { signOutLogged } from '@/lib/flux/signout-log'
 
@@ -59,27 +60,32 @@ export function AppLock() {
   }, [])
   useEffect(() => { if (wait <= 0) return; const t = window.setTimeout(() => setWait(w => w - 1), 1000); return () => window.clearTimeout(t) }, [wait])
 
-  const finish = useCallback((ok: boolean, count: number) => {
-    setBusy(true)
-    setAnim('wave')
-    const t1 = 220 + count * 30, t2 = t1 + 170, t3 = t2 + 280
-    later(t1, () => setAnim('gather'))
-    later(t2, () => setAnim('spin'))
-    later(t3, () => {
-      if (ok) {
-        // the merged orb turns into a ring that draws itself, then a check mark, then the app opens
-        fails.current = 0; setAnim('ring'); rememberLen(count)
-        later(430, () => { setOpening(true); later(260, () => { setLocked(false); setPin(''); setAnim(''); setOpening(false); setBusy(false) }) })
-        return
-      }
-      setAnim('vanish')
-      fails.current += 1
-      setBad(true)
-      try { navigator.vibrate?.(140) } catch { /* not supported */ }
-      if (fails.current >= MAX_FAILS) { fails.current = 0; setWait(30); setMsg('') } else setMsg(`الرقم غلط. باقي ${MAX_FAILS - fails.current} ${MAX_FAILS - fails.current === 1 ? 'محاولة' : 'محاولات'}`)
-      later(1000, () => { setBad(false); setPin(''); setAnim(''); setBusy(false) })
-    })
+  /** Right PIN (or fingerprint): the dots melt away, a check mark draws itself and the app opens at once (about half a second). */
+  const openNow = useCallback((count: number) => {
+    setBusy(true); fails.current = 0
+    if (count) rememberLen(count)
+    setAnim('ring')
+    later(300, () => { setOpening(true); later(200, () => { setLocked(false); setPin(''); setAnim(''); setOpening(false); setBusy(false) }) })
   }, [])
+  const finish = useCallback((ok: boolean, count: number) => {
+    if (ok) { openNow(count); return }
+    setBusy(true)
+    setAnim('vanish')
+    fails.current += 1
+    setBad(true)
+    try { navigator.vibrate?.(120) } catch { /* not supported */ }
+    if (fails.current >= MAX_FAILS) { fails.current = 0; setWait(30); setMsg('') } else setMsg(`الرقم غلط. باقي ${MAX_FAILS - fails.current} ${MAX_FAILS - fails.current === 1 ? 'محاولة' : 'محاولات'}`)
+    later(650, () => { setBad(false); setPin(''); setAnim(''); setBusy(false) })
+  }, [openNow])
+
+  // fingerprint / face first (if the person turned it on); if it is cancelled or fails the PIN pad is already there
+  const bioBusy = useRef(false)
+  const tryBio = useCallback(async () => {
+    if (bioBusy.current || !lockHasBiometric()) return
+    bioBusy.current = true
+    try { if (await verifyBiometric(BIO_ID)) openNow(0) } finally { bioBusy.current = false }
+  }, [openNow])
+  useEffect(() => { if (locked) void tryBio() }, [locked, tryBio])
 
   const pressRef = useRef<(d: string) => void>(() => {})
   const onKey = useCallback((d: string) => pressRef.current(d), [])
@@ -125,7 +131,7 @@ export function AppLock() {
       <h3>أدخل الرقم السري</h3>
       <p className={`fxl-msg ${bad || wait > 0 ? 'bad' : ''}`} aria-live="polite">{hint}</p>
       <div className="fxl-stage">
-        <div className={`fxl-sp ${anim === 'wave' ? 'wave' : ''} ${anim === 'gather' || anim === 'spin' || anim === 'vanish' || anim === 'ring' ? 'gather' : ''} ${anim === 'spin' || anim === 'vanish' || anim === 'ring' ? 'spin' : ''} ${anim === 'vanish' || anim === 'ring' ? 'vanish' : ''}`}>
+        <div className={`fxl-sp ${anim === 'vanish' || anim === 'ring' ? 'vanish' : ''}`}>
           {Array.from({ length: slots }, (_, i) => {
             const a = (i * 2 * Math.PI) / slots - Math.PI / 2
             return <span key={i} className={`fxl-dot ${i < pin.length ? 'on' : ''}`} style={{ animationDelay: `${i * 30}ms`, ['--gx' as string]: `${RING * Math.cos(a) - (i - c) * PITCH}px`, ['--gy' as string]: `${RING * Math.sin(a)}px` }} />
@@ -143,7 +149,7 @@ export function AppLock() {
       </div>
       <div className="fxl-bar">
         <button type="button" className="fxl-tx" onClick={() => { if (!busy) setSheet('warn') }}>نسيت؟</button>
-        <button type="button" className="fxl-tx" onClick={back}>{pin.length ? 'حذف' : ' '}</button>
+        {lockHasBiometric() && !pin.length ? <button type="button" className="fxl-tx" aria-label="فتح بالبصمة" onClick={() => void tryBio()}><Fingerprint size={20} /></button> : <button type="button" className="fxl-tx" onClick={back}>{pin.length ? 'حذف' : ' '}</button>}
       </div>
     </div>
 
