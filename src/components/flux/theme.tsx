@@ -58,27 +58,64 @@ function resolveIsDark(mode: ColorMode): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
-function applyThemeAndMode(theme: ThemeId, mode: ColorMode) {
-  if (typeof document === 'undefined') return
-  const root = document.documentElement
-  const isDark = resolveIsDark(mode)
+/** Where the last tap / click happened: the day-night and theme change spreads from there. */
+type Origin = { x: number; y: number }
+let lastPoint: Origin | null = null
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', e => { lastPoint = { x: e.clientX, y: e.clientY } }, { capture: true, passive: true })
+  window.addEventListener('keydown', () => { lastPoint = null }, { capture: true, passive: true })
+}
 
-  root.classList.add('fx-switching')
-  window.setTimeout(() => root.classList.remove('fx-switching'), 420)
+type VTDocument = Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } }
+
+function paint(theme: ThemeId, mode: ColorMode, isDark: boolean) {
+  const root = document.documentElement
   root.dataset['theme'] = theme
   root.dataset['mode'] = mode
   root.classList.toggle('dark', isDark)
 }
 
+/**
+ * Apply theme + mode. With `animate` the change is a circle of light that grows from the tap point (View Transitions API);
+ * going back to dark, the light circle shrinks into the same point. No per-element CSS transitions are used any more
+ * (they made every element animate at once and the switch stuttered). Browsers without the API just switch instantly.
+ */
+function applyThemeAndMode(theme: ThemeId, mode: ColorMode, animate?: Origin | 'auto') {
+  if (typeof document === 'undefined') return
+  const root = document.documentElement
+  const isDark = resolveIsDark(mode)
+  if (root.dataset['theme'] === theme && root.dataset['mode'] === mode && root.classList.contains('dark') === isDark) return
+  const doc = document as VTDocument
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  if (!animate || reduce || !doc.startViewTransition || !root.dataset['theme']) { paint(theme, mode, isDark); return }
+
+  const wasDark = root.classList.contains('dark')
+  const from: Origin = animate === 'auto' ? (lastPoint ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 }) : animate
+  const radius = Math.hypot(Math.max(from.x, window.innerWidth - from.x), Math.max(from.y, window.innerHeight - from.y))
+  const shrink = wasDark === false && isDark === true // light -> dark: the light circle folds back into the tap point
+  root.classList.add('fx-vt')
+  if (shrink) root.classList.add('fx-vt-rev')
+  let t: { ready: Promise<void>; finished: Promise<void> }
+  try { t = doc.startViewTransition(() => paint(theme, mode, isDark)) } catch { root.classList.remove('fx-vt', 'fx-vt-rev'); paint(theme, mode, isDark); return }
+  void t.ready.then(() => {
+    const circle = [`circle(0px at ${from.x}px ${from.y}px)`, `circle(${radius}px at ${from.x}px ${from.y}px)`]
+    root.animate(
+      { clipPath: shrink ? [...circle].reverse() : circle },
+      { duration: 620, easing: 'cubic-bezier(.4,0,.15,1)', pseudoElement: shrink ? '::view-transition-old(root)' : '::view-transition-new(root)', fill: 'both' } as KeyframeAnimationOptions,
+    )
+  }).catch(() => { /* skipped by a newer switch */ })
+  void t.finished.catch(() => { /* ignore */ }).finally(() => root.classList.remove('fx-vt', 'fx-vt-rev'))
+}
+
 export function setTheme(id: ThemeId) {
   try { localStorage.setItem(THEME_KEY, id) } catch { /* ignore */ }
-  applyThemeAndMode(id, readMode())
+  applyThemeAndMode(id, readMode(), 'auto')
   notify()
 }
 
 export function setColorMode(mode: ColorMode) {
   try { localStorage.setItem(MODE_KEY, mode) } catch { /* ignore */ }
-  applyThemeAndMode(readTheme(), mode)
+  applyThemeAndMode(readTheme(), mode, 'auto')
   notify()
 }
 
