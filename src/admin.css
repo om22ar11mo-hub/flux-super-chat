@@ -139,7 +139,11 @@
 .fx-tag { display: inline-flex; align-items: center; gap: 6px }
 .fx-tag button { width: 18px; height: 18px }
 .fx-row { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-top: 1px solid var(--glass-brd); flex-wrap: wrap }
-.fx-row > span:first-child { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 4px }
+.fx-row > span:first-child:not(.flux-avatar) { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 4px }
+/* member / chat-info pages: avatar keeps its round size, the row never wraps */
+.fx-page .fx-row { flex-wrap: nowrap; padding: 8px 10px; border-top: 0 }
+.fx-page .fx-row > .flux-avatar { flex: none }
+.fx-page .fx-row > .grow { flex: 1 1 0; min-width: 0 }
 .fx-row small { color: var(--muted-foreground); font-size: 12px }
 .fx-acts { display: flex; gap: 8px }
 .fx-free { display: inline-flex; align-items: center; gap: 8px }
