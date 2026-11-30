@@ -1,4 +1,9 @@
 import { IconButton, Avatar, Logo } from './primitives'
+import { MsgHistorySheet } from './msg-history'
+import { CallLine } from './call-line'
+import { useFeatureExpiryWarning } from './feature-expiry'
+import { ScheduleSheet, useScheduledCount, useSendDue } from './scheduled'
+import { useDeletedFeature } from './deleted-messages'
 import { ChevronLeft, ChevronUp, ChevronDown, Search, Pin as PinIcon, Phone, Video, MoreVertical, X, CheckCheck, Clock, ArrowDown, Radio, Smile, Plus, Send, Mic, Sparkles } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { usePinnedMessages } from '@/lib/flux/pins'
@@ -46,6 +51,15 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
   const [findOpen, setFindOpen] = useState(false)
   const [findQ, setFindQ] = useState('')
   const [findAt, setFindAt] = useState(0)
+  const premium = useDeletedFeature() === true
+  const peerId = selected?.kind === 'direct' ? selected.peer?.id : undefined
+  const chatCalls = useMemo(() => (peerId && user ? m.calls.filter(c => (c.caller_id === peerId && c.recipient_id === user.id) || (c.caller_id === user.id && c.recipient_id === peerId)).slice().sort((a, b) => a.created_at.localeCompare(b.created_at)) : []), [m.calls, peerId, user])
+  const callsBetween = (from: string, to: string) => chatCalls.filter(c => c.created_at > from && c.created_at <= to)
+  const [histFor, setHistFor] = useState<string | null>(null)
+  const [schedBody, setSchedBody] = useState<string | null>(null)
+  const schedCount = useScheduledCount(selected?.id)
+  useSendDue(user?.id, m.loadData)
+  useFeatureExpiryWarning(user?.id)
   const hits = useMemo(() => { const q = findQ.trim().toLowerCase(); return q.length < 1 ? [] : messages.filter(x => !x.deleted_at && x.kind === 'text' && x.body.toLowerCase().includes(q)).map(x => x.id) }, [findQ, messages])
   const jumpTo = (id: string | undefined) => {
     if (!id) return
@@ -91,7 +105,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
           <button type="button" aria-label="الأحدث" disabled={!hits.length} onClick={() => { const n = (findAt + 1) % hits.length; setFindAt(n); jumpTo(hits[n]) }} style={{ background: 'none', border: 0, color: 'inherit' }}><ChevronDown size={18} /></button>
           <button type="button" aria-label="إغلاق البحث" onClick={() => { setFindOpen(false); setFindQ('') }} style={{ background: 'none', border: 0, color: 'inherit' }}><X size={18} /></button>
         </div>}
-        {pinnedMsgs.length > 0 && <button type="button" dir="rtl" onClick={() => jumpTo(pinnedMsgs[pinnedMsgs.length - 1]!.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '8px 14px', border: 0, borderBottom: '1px solid rgba(127,127,127,.2)', background: 'var(--glass, rgba(127,127,127,.12))', color: 'inherit', textAlign: 'start', cursor: 'pointer' }}>
+{pinnedMsgs.length > 0 && <button type="button" dir="rtl" onClick={() => jumpTo(pinnedMsgs[pinnedMsgs.length - 1]!.id)} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '8px 14px', border: 0, borderBottom: '1px solid rgba(127,127,127,.2)', background: 'var(--glass, rgba(127,127,127,.12))', color: 'inherit', textAlign: 'start', cursor: 'pointer' }}>
           <PinIcon size={16} style={{ color: 'var(--primary, #6d5dfc)', flexShrink: 0 }} />
           <span style={{ flex: 1, minWidth: 0 }}><b style={{ fontSize: 12.5, color: 'var(--primary, #6d5dfc)' }}>رسالة مثبتة{pinnedMsgs.length > 1 ? ` (${pinnedMsgs.length})` : ''}</b><span style={{ display: 'block', fontSize: 13.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: .85 }}>{friendlyBody(pinnedMsgs[pinnedMsgs.length - 1]!.body)}</span></span>
         </button>}
@@ -104,6 +118,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
             const rList = reactions[m.id] ?? []
             const newDay = mi === 0 || dayKey(messages[mi - 1]!.created_at) !== dayKey(m.created_at)
             return <Fragment key={m._k ?? m.id}>
+            {callsBetween(mi === 0 ? '' : messages[mi - 1]!.created_at, m.created_at).map(c => <CallLine key={`call-${c.id}`} c={c} me={user.id} onCall={k => startCall(peerId, k)} />)}
             {newDay && <div className="fx-day">{dayLabel(m.created_at)}</div>}
             
             <div className={`message-bubble no-select ${isMe ? 'outgoing' : 'incoming'} ${m.deleted_at ? 'deleted' : ''} ${m.id.startsWith('temp-') ? 'sending' : ''}`} id={`msg-${m.id}`} style={isStickerBody(m.body) && m.kind === 'image' ? { background: 'transparent', boxShadow: 'none' } : undefined} {...lp(() => setActionFor(m))}
@@ -118,7 +133,8 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
               {m.kind === 'text' && (() => { const sm = STORY_TOKEN.exec(m.body); const body = sm ? m.body.replace(STORY_TOKEN, '') : m.body; return <>{sm && <StoryRef id={sm[1]!} />}<MentionText body={body} me={me?.username} /></> })()}
                         <div className="message-meta">
                 <time>{timeLabel(m.created_at)}</time>
-                {m.updated_at && !m.deleted_at && <span className="edited-badge" style={{ fontSize: '10px', opacity: 0.7 }}>(مُعدلة)</span>}
+                {m.updated_at && !m.deleted_at && (premium ? <button type="button" className="edited-badge" style={{ fontSize: '10px', background: 'none', border: 0, padding: 0, color: '#f59e0b', fontWeight: 700, cursor: 'pointer' }} onClick={e => { e.stopPropagation(); setHistFor(m.id) }}>(مُعدلة · شوف الأصل)</button> : <span className="edited-badge" style={{ fontSize: '10px', opacity: 0.7 }}>(مُعدلة)</span>)}
+                {m.deleted_at && premium && <button type="button" style={{ fontSize: '10px', background: 'none', border: 0, padding: 0, color: '#e5484d', fontWeight: 700, cursor: 'pointer' }} onClick={e => { e.stopPropagation(); setHistFor(m.id) }}>(محذوفة · شوف الأصل)</button>}
                 {isMe && (
                   m.id.startsWith('temp-') ? (
                     <span title="جاري الرفع..." style={{ display: 'inline-block', animation: 'spin 1s linear infinite' }}>⏳</span>
@@ -136,6 +152,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
             </div>
             </Fragment>
           })}
+          {callsBetween(messages.length ? messages[messages.length - 1]!.created_at : '', '9999').map(c => <CallLine key={`call-${c.id}`} c={c} me={user.id} onCall={k => startCall(peerId, k)} />)}
           {typingState && <div dir="rtl" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '6px 12px', padding: '9px 14px', borderRadius: 18, width: 'fit-content', background: 'var(--glass, rgba(127,127,127,.16))' }}>
             {typingState === 'recording'
               ? <><Mic size={15} style={{ color: '#ef4444' }} /><Equalizer /><small>{typingWho}بيسجّل…</small></>
@@ -162,6 +179,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
             <IconButton label="مرفق" onClick={() => setShowAttach(!showAttach)}><Plus /></IconButton>
             <input type="file" ref={fileRef} hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void sendFile(f) }} />
           </div>
+          {schedCount > 0 && <span className="fx-sched-clock"><IconButton label="رسائل مجدولة" onClick={() => setSchedBody('')}><Clock /></IconButton><b>{schedCount}</b></span>}
           <textarea
             ref={taRef}
             value={input}
@@ -171,7 +189,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
             style={{ maxHeight: 140, overflowY: 'auto' }}
           />
           {input.trim() ? (
-            <IconButton label="إرسال" onClick={() => void sendText()} className="send-btn"><Send /></IconButton>
+            <span {...lp(() => { if (!editing && input.trim()) setSchedBody(input.trim()) })} style={{ display: 'inline-flex', touchAction: 'manipulation' }}><IconButton label="إرسال (اضغط مطوّل للجدولة)" onClick={() => void sendText()} className="send-btn"><Send /></IconButton></span>
           ) : (
             <IconButton
               label={recSec >= 0 ? 'إيقاف وإرسال' : 'تسجيل صوتي'}
@@ -189,5 +207,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
         </div>
       )}
     </section>
+    {schedBody !== null && selected && user && <ScheduleSheet uid={user.id} convId={selected.id} body={schedBody} onClose={() => setSchedBody(null)} onScheduled={() => setInput('')} />}
+    {histFor && selected && <MsgHistorySheet convId={selected.id} msgId={histFor} onClose={() => setHistFor(null)} />}
   </>
 }
