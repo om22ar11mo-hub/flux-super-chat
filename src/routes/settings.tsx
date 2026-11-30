@@ -20,7 +20,8 @@ import { SupportSheet } from '@/components/flux/inbox'
 import { AccountsList } from '@/components/flux/accounts-sheet'
 import { signOutLogged } from '@/lib/flux/signout-log'
 import { photoToWallpaper, setAppearance, useAppearance } from '@/lib/flux/appearance'
-import { readLock, removeLock, setDelay, setPin } from '@/lib/flux/applock'
+import { BIO_ID, lockHasBiometric, readLock, removeLock, setDelay, setPin } from '@/lib/flux/applock'
+import { biometricSupported, enrollBiometric, removeBiometric } from '@/lib/flux/biometric'
 import { DeviceLinkPanel } from '@/components/flux/device-link'
 import { ParentalPanel } from '@/components/flux/parental'
 import { DeletedMessagesPanel, useDeletedFeature } from '@/components/flux/deleted-messages'
@@ -184,6 +185,14 @@ function PrivacyPanel({ uid }: { uid: string }) {
   const [pin, setPinV] = useState('')
   const [pin2, setPin2] = useState('')
   const [busy, setBusy] = useState(false)
+  const [bio, setBio] = useState(lockHasBiometric())
+  const [bioOk, setBioOk] = useState(false)
+  useEffect(() => { void biometricSupported().then(setBioOk) }, [])
+  async function toggleBio(v: boolean) {
+    if (!v) { removeBiometric(BIO_ID); setBio(false); toast.success('اتقفلت البصمة. هيفتح بالرقم السري'); return }
+    const ok = await enrollBiometric(BIO_ID)
+    setBio(ok); if (ok) toast.success('اتفعّلت البصمة. هتظهر أول ما تفتح التطبيق'); else toast.error('ماتفعّلتش البصمة. جرّب تاني أو كمّل بالرقم السري')
+  }
 
   async function enable() {
     if (!/^\d{4,6}$/.test(pin)) { toast.error('الرقم السري 4 إلى 6 أرقام'); return }
@@ -227,7 +236,8 @@ function PrivacyPanel({ uid }: { uid: string }) {
         <select value={lock.delay} onChange={e => { setDelay(Number(e.target.value)); setLock(readLock()) }}>
           <option value={0}>فوراً</option><option value={30}>30 ثانية</option><option value={120}>دقيقتين</option><option value={600}>10 دقايق</option>
         </select></label>
-      <button type="button" className="acct-ghost" onClick={() => { if (window.confirm('تشيل قفل التطبيق؟')) { removeLock(); setLock(null) } }}>إلغاء القفل</button>
+      {bioOk && <div className="fx-switch-row"><span><b>فتح بالبصمة</b><small>أول ما تفتح FLUX تظهر البصمة الأول. لو مالزمتش أو ماتقبلتش، تكتب الرقم السري عادي.</small></span><FxSwitch on={bio} label="فتح بالبصمة" onChange={v => void toggleBio(v)} /></div>}
+      <button type="button" className="acct-ghost" onClick={() => { if (window.confirm('تشيل قفل التطبيق؟')) { removeLock(); setLock(null); setBio(false) } }}>إلغاء القفل</button>
     </>}
     <hr style={{ opacity: .2, width: '100%' }} />
     <div className="acct-line"><span>لو شكّيت إن حد دخل حسابك، اخرج من كل الأجهزة التانية.</span></div>
