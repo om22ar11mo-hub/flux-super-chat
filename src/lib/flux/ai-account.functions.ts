@@ -50,14 +50,11 @@ export const askFluxAiAllChats = createServerFn({ method: 'POST' })
     const ids = [...new Set(((mem.data ?? []) as { conversation_id: string }[]).map(m => m.conversation_id))].filter(i => !hidden.has(i))
     let context_text = ''
     if (ids.length) {
-      const msgs = await sb.from('messages').select('conversation_id,sender_id,body,created_at').in('conversation_id', ids).eq('kind', 'text').is('deleted_at', null).order('created_at', { ascending: false }).limit(900)
-      const rows = (msgs.data ?? []) as { conversation_id: string; sender_id: string; body: string; created_at: string }[]
-      const byConv = new Map<string, typeof rows>()
-      for (const r of rows) { const l = byConv.get(r.conversation_id) ?? []; if (l.length < PER_CHAT) { l.push(r); byConv.set(r.conversation_id, l) } }
-      const convIds = [...byConv.keys()].slice(0, MAX_CHATS)
+      // Only what the question needs goes to the AI: if it names a person / chat, only those chats (a few more messages each);
+      // otherwise just a short overview (the last 2 messages of each recent chat).
       const [convs, members] = await Promise.all([
-        sb.from('conversations').select('id,title').in('id', convIds),
-        sb.from('conversation_members').select('conversation_id,user_id').in('conversation_id', convIds),
+        sb.from('conversations').select('id,title').in('id', ids),
+        sb.from('conversation_members').select('conversation_id,user_id').in('conversation_id', ids),
       ])
       const memberRows = (members.data ?? []) as { conversation_id: string; user_id: string }[]
       const uids = [...new Set(memberRows.map(m => m.user_id))]
@@ -66,13 +63,25 @@ export const askFluxAiAllChats = createServerFn({ method: 'POST' })
       ;((pr.data ?? []) as { id: string; display_name: string | null; username: string }[]).forEach(p => { name[p.id] = p.display_name || p.username })
       const title: Record<string, string> = {}
       ;((convs.data ?? []) as { id: string; title: string | null }[]).forEach(c => { title[c.id] = c.title || '' })
+      const chatName = (cid: string) => title[cid] || memberRows.filter(m => m.conversation_id === cid && m.user_id !== me).map(m => name[m.user_id] ?? '').filter(Boolean).slice(0, 4).join('، ') || 'محادثة'
+      const norm = (t: string) => t.toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه')
+      const q = norm(data.question)
+      const matched = ids.filter(cid => norm(chatName(cid)).split(/[\s،,_.-]+/).some(w => w.length >= 3 && q.includes(w)))
+      const focus = matched.slice(0, 4)
+      const msgs = focus.length
+        ? await sb.from('messages').select('conversation_id,sender_id,body,created_at').in('conversation_id', focus).eq('kind', 'text').is('deleted_at', null).order('created_at', { ascending: false }).limit(200)
+        : await sb.from('messages').select('conversation_id,sender_id,body,created_at').in('conversation_id', ids).eq('kind', 'text').is('deleted_at', null).order('created_at', { ascending: false }).limit(400)
+      const rows = (msgs.data ?? []) as { conversation_id: string; sender_id: string; body: string; created_at: string }[]
+      const perChat = focus.length ? 40 : 2
+      const byConv = new Map<string, typeof rows>()
+      for (const r of rows) { const l = byConv.get(r.conversation_id) ?? []; if (l.length < perChat) { l.push(r); byConv.set(r.conversation_id, l) } }
+      const convIds = [...byConv.keys()].slice(0, focus.length ? 4 : MAX_CHATS)
       const parts: string[] = []
       for (const cid of convIds) {
-        const others = memberRows.filter(m => m.conversation_id === cid && m.user_id !== me).map(m => name[m.user_id] ?? '').filter(Boolean).slice(0, 4).join('، ')
-        const lines = [...(byConv.get(cid) ?? [])].reverse().map(r => `${r.sender_id === me ? 'أنا' : (name[r.sender_id] ?? 'الطرف الآخر')}: ${String(r.body).slice(0, 300)}`)
-        parts.push(`### محادثة: ${title[cid] || others || 'محادثة'}\n${lines.join('\n')}`)
+        const lines = [...(byConv.get(cid) ?? [])].reverse().map(r => `${r.sender_id === me ? 'أنا' : (name[r.sender_id] ?? 'الطرف الآخر')}: ${String(r.body).slice(0, focus.length ? 400 : 160)}`)
+        parts.push(`### محادثة: ${chatName(cid)}\n${lines.join('\n')}`)
       }
-      context_text = parts.join('\n\n').slice(0, MAX_CHARS)
+      context_text = parts.join('\n\n').slice(0, focus.length ? MAX_CHARS : Math.floor(MAX_CHARS / 2))
     }
     const log = async (status: string, answer: string | null, error: string | null) => {
       try { await sb.from('ai_usage').insert({ user_id: me, mode: 'ask', question: `[كل الشاتات] ${data.question}`.slice(0, 300), answer: answer?.slice(0, 600) ?? null, status, error: error?.slice(0, 300) ?? null }) } catch { /* logging must never break the feature */ }
