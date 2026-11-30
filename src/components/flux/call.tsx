@@ -100,7 +100,7 @@ export function useFluxCall(userId: string | null, myName: string): CallState {
     setPhase('idle'); setSeconds(0); setMuted(false); setCameraOff(false); setSpeaker(true); setDimMode('off')
   }, [])
 
-  const send = useCallback((msg: Signal) => {
+const send = useCallback((msg: Signal) => {
     void room.current?.send({ type: 'broadcast', event: 'sig', payload: msg })
   }, [])
 
@@ -310,14 +310,15 @@ void notifyCall({ data: { to, kind: k } }).catch(() => undefined)
       if (!audioCtx.current && AC) audioCtx.current = new AC()
       if (audioCtx.current?.state === 'suspended') void audioCtx.current.resume().catch(() => undefined)
     } catch { /* audio unavailable */ }
-    const bell = (freq: number, start: number, dur: number, vol: number) => {
+    // soft, pleasant tones (a short "marimba" note: quick attack, smooth decay, a faint upper partial), not a harsh bell
+    const note = (freq: number, start: number, dur: number, vol: number) => {
       const ctx = audioCtx.current
       if (!ctx || ctx.state !== 'running') return
       const t0 = ctx.currentTime + start
       const g = ctx.createGain()
-      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
       g.connect(ctx.destination)
-      ;([[1, 'sine', 1], [2, 'triangle', 0.35], [3, 'sine', 0.15]] as const).forEach(([mul, type, amp]) => {
+      ;([[1, 'sine', 1], [2, 'sine', 0.22], [4, 'sine', 0.05]] as const).forEach(([mul, type, amp]) => {
         const o = ctx.createOscillator(); const og = ctx.createGain()
         o.type = type; o.frequency.value = freq * mul; og.gain.value = amp
         o.connect(og); og.connect(g); o.start(t0); o.stop(t0 + dur + 0.05)
@@ -325,16 +326,18 @@ void notifyCall({ data: { to, kind: k } }).catch(() => undefined)
     }
     const cycle = () => {
       if (phase === 'incoming') {
-        // melody: two bursts of four notes, then silence
-        const seq = [1047, 1319, 1047, 1319, 1568, 1319, 1568, 1319]
-        seq.forEach((f, i) => bell(f, i * 0.16 + (i >= 4 ? 0.25 : 0), 0.34, 0.55))
-        navigator.vibrate?.([700, 250, 700, 250, 700])
+        // a friendly rising phrase, played twice, then a pause
+        const phrase = [659.25, 783.99, 987.77, 783.99, 659.25, 880, 1174.66]
+        phrase.forEach((f, i) => note(f, i * 0.19, 0.5, 0.2))
+        phrase.forEach((f, i) => note(f, 1.7 + i * 0.19, 0.5, 0.2))
+        navigator.vibrate?.([400, 200, 400, 200, 400])
       } else {
-        bell(425, 0, 1.1, 0.25); bell(480, 0, 1.1, 0.2)
+        // calling: two soft notes, like a gentle "ding-dong" while waiting for an answer
+        note(523.25, 0, 0.55, 0.12); note(659.25, 0.5, 0.7, 0.12)
       }
     }
     cycle()
-    ringTimer.current = window.setInterval(cycle, phase === 'incoming' ? 3200 : 4000)
+    ringTimer.current = window.setInterval(cycle, phase === 'incoming' ? 4200 : 3600)
     return () => { window.clearInterval(ringTimer.current); ringTimer.current = undefined; navigator.vibrate?.(0) }
   }, [phase])
 
@@ -417,7 +420,7 @@ export function CallOverlay({ call }: { call: CallState }) {
                   <>
             <button className={`call-btn ${call.muted ? 'call-btn-off' : ''}`} onClick={call.toggleMute} aria-label="كتم الصوت">{call.muted ? <MicOff /> : <Mic />}</button>
             {call.kind === 'video' && <button className={`call-btn ${call.cameraOff ? 'call-btn-off' : ''}`} onClick={call.toggleCamera} aria-label="إيقاف الكاميرا">{call.cameraOff ? <VideoOff /> : <Video />}</button>}
-            {call.phase === 'active' && <button className={`call-btn ${call.speaker ? 'call-btn-on' : ''}`} onClick={call.toggleSpeaker} aria-label="مكبر الصوت">{call.speaker ? <Volume2 /> : <Volume1 />}</button>}
+            {<button className={`call-btn ${call.speaker ? 'call-btn-on' : ''}`} onClick={call.toggleSpeaker} aria-label="مكبر الصوت">{call.speaker ? <Volume2 /> : <Volume1 />}</button>}
             {call.phase === 'active' && call.kind === 'audio' && <button className="call-btn" onClick={call.toggleDim} aria-label="شاشة سوداء"><Moon /></button>}
             <button className="call-btn call-decline" onClick={call.hangup} aria-label="إنهاء المكالمة"><PhoneOff /></button>
           </>
