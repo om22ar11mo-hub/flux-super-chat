@@ -136,6 +136,7 @@ export function AdminPanel() {
   const [adminPw, setAdminPw] = useState('')
   const [newAcc, setNewAcc] = useState(false)
   const [accEmail, setAccEmail] = useState('')
+  const [bigPhoto, setBigPhoto] = useState<{ src: string; name: string } | null>(null)
   const [accUser, setAccUser] = useState('')
   const [storyText, setStoryText] = useState('')
   const [storyBg, setStoryBg] = useState('#6d5dfc')
@@ -172,11 +173,24 @@ export function AdminPanel() {
     suspended: 'موقوف',
     frozen: 'مجمّد',
   }
+  const photoOf = (id: string) => (data?.users.find((x) => x.id === id) as { avatar_signed?: string | null } | undefined)?.avatar_signed ?? null
+  const whoRow = (id: string) => {
+    const u = data?.users.find((x) => x.id === id)
+    return (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, verticalAlign: 'middle' }}>
+        <Avatar name={u ? u.display_name || u.username : '?'} src={photoOf(id)} small />
+        <span style={{ display: 'inline-flex', flexDirection: 'column', lineHeight: 1.35 }}>
+          <b>{u ? u.display_name || u.username : 'مستخدم'}</b>
+          <small dir="ltr">{u ? `@${u.username}${u.email ? ` · ${u.email}` : ''}` : ''}</small>
+        </span>
+      </span>
+    )
+  }
   const statusOf = (id: string) => data?.users.find((x) => x.id === id)?.status ?? 'active'
   const who = (id: string) => {
     const u = data?.users.find((x) => x.id === id)
     return u
-      ? `${u.display_name || u.username} (@${u.username})${(u as { verified?: boolean | null }).verified ? ' ✔ موثّق' : ''}`
+      ? `${u.display_name || u.username} (@${u.username}${u.email ? ` · ${u.email}` : ''})${(u as { verified?: boolean | null }).verified ? ' ✔ موثّق' : ''}`
       : 'مستخدم'
   }
 
@@ -543,6 +557,18 @@ export function AdminPanel() {
 
   return (
     <main className="admin-page" dir="rtl">
+      {bigPhoto && (
+        <div
+          role="dialog"
+          aria-label={bigPhoto.name}
+          onClick={() => setBigPhoto(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 9500, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 16, background: 'rgba(0,0,0,.85)' }}
+        >
+          <img src={bigPhoto.src} alt={bigPhoto.name} style={{ maxWidth: '100%', maxHeight: '80dvh', objectFit: 'contain', borderRadius: 16 }} />
+          <b style={{ color: '#fff' }}>{bigPhoto.name}</b>
+          <small style={{ color: 'rgba(255,255,255,.7)' }}>اضغط في أي مكان للإغلاق</small>
+        </div>
+      )}
       <aside className="admin-sidebar">
         <Logo />
         <span className="admin-caption">
@@ -747,7 +773,18 @@ export function AdminPanel() {
                 .map((u, i) => (
                   <div className="admin-table-row" key={u.id}>
                     <div>
-                      <Avatar name={u.display_name || u.username} color={i} small />
+                      <button
+                        type="button"
+                        aria-label="عرض الصورة"
+                        disabled={!(u as { avatar_signed?: string | null }).avatar_signed}
+                        onClick={() => {
+                          const src = (u as { avatar_signed?: string | null }).avatar_signed
+                          if (src) setBigPhoto({ src, name: u.display_name || u.username })
+                        }}
+                        style={{ background: 'none', border: 0, padding: 0, cursor: (u as { avatar_signed?: string | null }).avatar_signed ? 'zoom-in' : 'default' }}
+                      >
+                        <Avatar name={u.display_name || u.username} color={i} src={(u as { avatar_signed?: string | null }).avatar_signed} small />
+                      </button>
                       <span>
                         <b>
                           {openAgainst(u.id) && (
@@ -1404,7 +1441,7 @@ data.team.find((x) => x.role === 'general_manager' && x.user_id === t.user_id)
           )}
           {report && (
             <p className="subtle">
-              المبلَّغ عنه: <b>{who(report.reported_id)}</b> · المبلِّغ: <b>{who(report.reporter_id)}</b>
+              المبلَّغ عنه: {whoRow(report.reported_id)} · المبلِّغ: {whoRow(report.reporter_id)}
             </p>
           )}
           {report && (
