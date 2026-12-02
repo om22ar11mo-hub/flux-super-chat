@@ -7,9 +7,10 @@ export const MAX_STORY_SECONDS = 120
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 /** WhatsApp-style trimmer: a strip of video frames with two drag handles (start / end), max 2 minutes. */
-export function VideoTrimmer({ file, src, onTrimmed, onSeek, onRange }: {
-  file: File; src: string; onTrimmed: (f: File) => void; onSeek?: (t: number) => void; onRange?: (a: number, b: number) => void
+export function VideoTrimmer({ file, src, onTrimmed, onSeek, onRange, maxSeconds = MAX_STORY_SECONDS, hideCut = false }: {
+  file: File; src: string; onTrimmed: (f: File) => void; onSeek?: (t: number) => void; onRange?: (a: number, b: number) => void; maxSeconds?: number; hideCut?: boolean
 }) {
+  const MAXS = maxSeconds
   const [dur, setDur] = useState(0)
   const [a, setA] = useState(0); const [b, setB] = useState(0)
   const [thumbs, setThumbs] = useState<string[]>([])
@@ -26,7 +27,7 @@ export function VideoTrimmer({ file, src, onTrimmed, onSeek, onRange }: {
       await new Promise<void>(res => { v.onloadedmetadata = () => res(); v.onerror = () => res() })
       const d = Number.isFinite(v.duration) ? v.duration : 0
       if (!alive || !d) return
-      const end = Math.min(d, MAX_STORY_SECONDS)
+      const end = Math.min(d, MAXS)
       setDur(d); setA(0); setB(end); rng.current = { a: 0, b: end }; onRange?.(0, end)
       const N = 10; const W = 72; const H = 96
       const c = document.createElement('canvas'); c.width = W; c.height = H
@@ -51,8 +52,8 @@ export function VideoTrimmer({ file, src, onTrimmed, onSeek, onRange }: {
     const r = el.getBoundingClientRect()
     const t = Math.min(dur, Math.max(0, ((clientX - r.left) / r.width) * dur))
     let na = rng.current.a; let nb = rng.current.b
-    if (which === 'a') { na = Math.min(t, nb - 1); if (nb - na > MAX_STORY_SECONDS) na = nb - MAX_STORY_SECONDS; na = Math.max(0, na) }
-    else { nb = Math.max(t, na + 1); if (nb - na > MAX_STORY_SECONDS) nb = na + MAX_STORY_SECONDS; nb = Math.min(dur, nb) }
+    if (which === 'a') { na = Math.min(t, nb - 1); if (nb - na > MAXS) na = nb - MAXS; na = Math.max(0, na) }
+    else { nb = Math.max(t, na + 1); if (nb - na > MAXS) nb = na + MAXS; nb = Math.min(dur, nb) }
     rng.current = { a: na, b: nb }; setA(na); setB(nb); onRange?.(na, nb); onSeek?.(which === 'a' ? na : nb)
   }
 
@@ -91,10 +92,10 @@ export function VideoTrimmer({ file, src, onTrimmed, onSeek, onRange }: {
         onPointerMove={e => { if (drag.current === 'b') move(e.clientX) }} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}>{grip}</div>
     </div>
     <div dir="rtl" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-      <small>المقطع {fmt(len)} من {fmt(dur)}{len > MAX_STORY_SECONDS + 0.5 ? ' (الحد دقيقتين)' : ''}</small>
-      <button type="button" className="fx-chip" disabled={busy || len < 1} onClick={() => void run()}>
+      <small>المقطع {fmt(len)} من {fmt(dur)}{len > MAXS + 0.5 ? ' (الحد الأقصى ' + fmt(MAXS) + ')' : ''}</small>
+      {!hideCut && <button type="button" className="fx-chip" disabled={busy || len < 1} onClick={() => void run()}>
         {busy ? <><Loader2 size={14} className="spin" /> {Math.round(prog * 100)}%</> : <><Scissors size={14} /> {big ? 'قص / ضغط (مطلوب)' : 'قص'}</>}
-      </button>
+      </button>}
     </div>
     {busy && <small dir="rtl">سيب الصفحة مفتوحة. القص بياخد نفس مدة المقطع.</small>}
   </div>
