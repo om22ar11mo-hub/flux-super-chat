@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as RPointerEvent } from 'react'
-import { ImagePlus, Loader2, Plus, Trash2, Star, Pencil, Bookmark, Volume2 } from 'lucide-react'
+import { ImagePlus, Loader2, Plus, Trash2, Star, Pencil, Bookmark, Volume2, Camera, Type as TypeIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { useSignedUrl } from '@/lib/flux/media'
@@ -225,6 +225,8 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
   const [snd, setSnd] = useState<StickerSnd | null>(null)
   const cv = useRef<HTMLCanvasElement>(null)
   const pick = useRef<HTMLInputElement>(null)
+  const camRef = useRef<HTMLInputElement>(null)
+  const pickLong = useRef(false); const pickTimer = useRef(0)
   const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
   const drawing = useRef(false)
 
@@ -295,6 +297,14 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
     }
     drag.current = null
   }
+  /** text-only sticker: a colourful background, then write on it */
+  function startText() {
+    const c = document.createElement('canvas'); c.width = SIZE; c.height = SIZE
+    const ctx = c.getContext('2d')!; const g = ctx.createLinearGradient(0, 0, SIZE, SIZE)
+    const pal = [['#7c6df2', '#c084fc'], ['#f97316', '#ec4899'], ['#0ea5e9', '#22d3ee'], ['#10b981', '#84cc16'], ['#e11d48', '#f59e0b']][Math.floor(Math.random() * 5)]!
+    g.addColorStop(0, pal[0]!); g.addColorStop(1, pal[1]!); ctx.fillStyle = g; ctx.fillRect(0, 0, SIZE, SIZE)
+    const i = new Image(); i.onload = () => { setImg(i); setOff({ x: 0, y: 0 }); setZoom(1); setFree([]); setFreeDone(false); setShape('none'); setTab('text') }; i.src = c.toDataURL('image/png')
+  }
   function pickShape(s: Shape) { setShape(s); setOff({ x: 0, y: 0 }); if (s === 'free') { setFree([]); setFreeDone(false) } }
 
   async function save() {
@@ -318,7 +328,17 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
     <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
       <canvas ref={cv} width={SIZE} height={SIZE} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         style={{ width: 'min(300px, 78vw)', aspectRatio: '1', borderRadius: 16, touchAction: 'none', cursor: img ? 'grab' : 'default', background: 'repeating-conic-gradient(rgba(127,127,127,.25) 0% 25%, transparent 0% 50%) 50% / 16px 16px' }} />
-      {!img && <button type="button" className="fx-primary wide" onClick={() => pick.current?.click()}><ImagePlus size={16} /> اختار صورة</button>}
+      {!img && <div style={{ display: 'flex', gap: 14, justifyContent: 'center', width: '100%', padding: '6px 0' }}>
+        {[
+          { k: 'cam', I: Camera, t: 'كاميرا', on: () => camRef.current?.click() },
+          { k: 'txt', I: TypeIcon, t: 'نص', on: startText },
+          { k: 'gal', I: ImagePlus, t: 'المعرض', on: () => { if (pickLong.current) { pickLong.current = false; return } const el = pick.current; if (el) { el.accept = 'image/*'; el.click() } } },
+        ].map(x => <button key={x.k} type="button" onClick={x.on}
+          onPointerDown={x.k === 'gal' ? () => { pickLong.current = false; window.clearTimeout(pickTimer.current); pickTimer.current = window.setTimeout(() => { pickLong.current = true; const el = pick.current; if (el) { el.accept = ''; el.click() } }, 450) } : undefined}
+          onPointerUp={() => window.clearTimeout(pickTimer.current)} onPointerLeave={() => window.clearTimeout(pickTimer.current)} onContextMenu={e => e.preventDefault()}
+          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, background: 'none', border: 0, color: 'inherit', cursor: 'pointer' }}>
+          <span style={{ width: 76, height: 76, borderRadius: 26, display: 'grid', placeItems: 'center', background: 'var(--glass)', border: '1px solid var(--glass-brd)' }}><x.I size={28} /></span><small>{x.t}</small></button>)}
+      </div>}
       {img && <>
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="button" className="fx-chip" aria-pressed={tab === 'shape'} style={on(tab === 'shape')} onClick={() => setTab('shape')}>✂ الشكل</button>
@@ -343,6 +363,7 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
         <button type="button" className="fx-primary wide" disabled={busy} onClick={() => void save()}>{busy ? 'جاري الحفظ…' : 'حفظ الملصق'}</button>
       </>}
       <input ref={pick} hidden type="file" accept="image/*" onChange={e => { load(e.target.files?.[0]); e.target.value = '' }} />
+      <input ref={camRef} hidden type="file" accept="image/*" capture="environment" onChange={e => { load(e.target.files?.[0]); e.target.value = '' }} />
     </div>
   </Sheet>
 }
