@@ -85,7 +85,7 @@ export function AppLock() {
     bioBusy.current = true
     try { if (await verifyBiometric(BIO_ID)) openNow(0) } finally { bioBusy.current = false }
   }, [openNow])
-  useEffect(() => { if (locked) void tryBio() }, [locked, tryBio])
+  // the system fingerprint sheet no longer pops up by itself over the PIN pad: the pad is shown first and the fingerprint button starts it
 
   const pressRef = useRef<(d: string) => void>(() => {})
   const onKey = useCallback((d: string) => pressRef.current(d), [])
