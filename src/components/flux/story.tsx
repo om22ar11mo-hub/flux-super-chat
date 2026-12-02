@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { X, Eye, Volume2, VolumeX, Type, Image as ImageIcon, Send, Clock, Loader2, MoreVertical, Trash2, Pencil, Lock, Check, Heart, Flag, Repeat2, Music, Star } from 'lucide-react'
+import { X, Eye, Volume2, VolumeX, Type, Image as ImageIcon, Send, Clock, Loader2, MoreVertical, Trash2, Pencil, Lock, Check, Heart, Flag, Repeat2, Music, Star, Pencil as PenIcon, Smile as SmileIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { signedUrl, useSignedUrl, agoLabel, uploadMedia } from '@/lib/flux/media'
@@ -9,6 +9,7 @@ import { VerifiedBadge, VName, OfficialAvatar } from './verified'
 import { Avatar } from './primitives'
 import { VideoTrimmer } from './trimmer'
 import { Sheet } from './overlays'
+import { StoryEditor, BurnBar, burnImage, burnVideo, layerEmpty, EMPTY_LAYER, toastErr, type Layer } from './story-editor'
 import { FxVideoPreview, MusicSheet, type MusicPick } from './story-tools'
 import { CloseFriendsSheet } from './story-circles'
 import { useOfficialId } from '@/lib/flux/official'
@@ -34,8 +35,8 @@ export function loadAudience(): { mode: AudMode; ids: string[] } {
 }
 
 /** Who can see the story: everyone / friends / friends except some / only some. */
-export function AudienceSheet({ mode, ids, friends, avatars, onSave, onClose }: {
-  mode: AudMode; ids: string[]; friends: SPerson[]; avatars: Record<string, string>; onSave: (m: AudMode, ids: string[]) => void; onClose: () => void
+export function AudienceSheet({ mode, ids, friends, avatars, onSave, onClose, onCloseFriends }: {
+  mode: AudMode; ids: string[]; friends: SPerson[]; avatars: Record<string, string>; onSave: (m: AudMode, ids: string[]) => void; onClose: () => void; onCloseFriends?: () => void
 }) {
   const [m, setM] = useState<AudMode>(mode)
   const [sel, setSel] = useState<string[]>(ids)
@@ -46,6 +47,7 @@ export function AudienceSheet({ mode, ids, friends, avatars, onSave, onClose }: 
       {(Object.keys(AUD_LABEL) as AudMode[]).map(k => <button type="button" key={k} className="fx-chip" aria-pressed={m === k}
         style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'flex-start', padding: '12px 14px', outline: m === k ? '2px solid currentColor' : undefined }}
         onClick={() => setM(k)}>{m === k ? <Check size={16} /> : <span style={{ width: 16 }} />}<span>{AUD_LABEL[k]}</span></button>)}
+      {onCloseFriends && <button type="button" className="fx-chip" style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'flex-start', padding: '12px 14px' }} onClick={() => { onClose(); onCloseFriends() }}><span style={{ width: 16, textAlign: 'center' }}>💜</span><span>الأصدقاء المقربون (تعديل القائمة)</span></button>}
       {pick && <>
         <p className="fx-vault-text">{m === 'except' ? 'اختار اللي مش عايزهم يشوفوا الحالة:' : 'اختار اللي هيشوفوا الحالة بس:'}</p>
         {friends.length === 0 && <p className="fx-empty">لسه معندكش أصدقاء.</p>}
@@ -347,11 +349,17 @@ if (!s) return null
 /* ------------------------------------------------------------------ */
 export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [], avatars = {} }: { me: string; initialFile?: File | null; onClose: () => void; onPosted: () => void; friends?: SPerson[]; avatars?: Record<string, string> }) {
   const [file, setFile] = useState<File | null>(initialFile ?? null)
+  const [orig, setOrig] = useState<File | null>(initialFile ?? null)
+  const [layer, setLayer] = useState<Layer>(EMPTY_LAYER)
+  const [editTool, setEditTool] = useState<'draw' | 'text' | 'emoji' | null>(null)
+  const [burn, setBurn] = useState<number | null>(null)
   const [preview, setPreview] = useState('')
   const [text, setText] = useState('')
   const [bg, setBg] = useState(0)
   const [busy, setBusy] = useState(false)
   const pick = useRef<HTMLInputElement>(null)
+  const pickLong = useRef(false)
+  const pickTimer = useRef(0)
   const pv = useRef<HTMLVideoElement>(null)
   const range = useRef({ a: 0, b: 0 })
   const [aud, setAud] = useState(loadAudience)
@@ -373,7 +381,19 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
     const isVid = f.type.startsWith('video/')
     if (f.size > (isVid ? 500 : 50) * 1024 * 1024) { toast.error(isVid ? 'الفيديو كبير جداً (الحد 500 ميغابايت)' : 'الصورة أكبر من 50 ميغابايت'); return }
     if (!f.type.startsWith('image/') && !f.type.startsWith('video/')) { toast.error('اختار صورة أو فيديو'); return }
-    setFile(f)
+    setFile(f); setOrig(f); setLayer(EMPTY_LAYER)
+  }
+
+  /** put the drawing / text / emoji into the picture (or video) itself */
+  async function applyLayer(l: Layer) {
+    setEditTool(null); setLayer(l)
+    if (!orig) return
+    if (layerEmpty(l)) { setFile(orig); return }
+    try {
+      if (orig.type.startsWith('video/')) { setBurn(0); setFile(await burnVideo(orig, l, setBurn)) }
+      else setFile(await burnImage(orig, l))
+    } catch (e) { toastErr(e); setFile(orig) }
+    setBurn(null)
   }
 
   async function post() {
@@ -418,7 +438,7 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
       <b>حالة جديدة</b>
       <span className="fx-compose-ttl"><Clock size={13} /> 24 ساعة</span>
     </header>
-    {file && kind === 'video' && preview && <VideoTrimmer key={`${file.name}-${file.size}`} file={file} src={preview} onTrimmed={setFile}
+    {file && kind === 'video' && preview && <VideoTrimmer key={`${file.name}-${file.size}`} file={file} src={preview} onTrimmed={f => { setFile(f); setOrig(f); setLayer(EMPTY_LAYER) }}
       onSeek={t => { if (pv.current) pv.current.currentTime = t }} onRange={(a, b) => { range.current = { a, b } }} />}
     <div className="fx-compose-stage" style={{ position: 'relative', ...(!file ? { background: STORY_BGS[bg] ?? STORY_BGS[0]! } : {}) }}>
       {file && kind === 'image' && preview && <img src={preview} alt="" />}
@@ -431,8 +451,14 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
       {!file && <div className="fx-compose-bgs">{STORY_BGS.map((g, k) => <button type="button" key={k} aria-label={`خلفية ${k + 1}`} className={bg === k ? 'on' : ''} style={{ background: g }} onClick={() => setBg(k)} />)}</div>}
       <div className="fx-compose-tools">
 <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto', flex: 1, minWidth: 0, paddingBottom: 2, WebkitOverflowScrolling: 'touch' }}>
-        <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => pick.current?.click()}><ImageIcon size={15} /> {file ? 'غيّر' : 'صورة / فيديو'}</button>
-        {file && <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setFile(null)}><Type size={15} /> نص</button>}
+        <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onPointerDown={() => { pickLong.current = false; window.clearTimeout(pickTimer.current); pickTimer.current = window.setTimeout(() => { pickLong.current = true; const el = pick.current; if (el) { el.accept = ''; el.click() } }, 450) }} onPointerUp={() => window.clearTimeout(pickTimer.current)} onPointerLeave={() => window.clearTimeout(pickTimer.current)} onContextMenu={e => e.preventDefault()}
+          onClick={() => { if (pickLong.current) { pickLong.current = false; return } const el = pick.current; if (el) { el.accept = 'image/*,video/*'; el.click() } }}><ImageIcon size={15} /> {file ? 'غيّر' : 'صورة / فيديو'}</button>
+        {file && <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => { setFile(null); setOrig(null); setLayer(EMPTY_LAYER) }}><Type size={15} /> نص فقط</button>}
+        {file && orig && <>
+          <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setEditTool('draw')}><PenIcon size={15} /> رسم</button>
+          <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setEditTool('text')}><Type size={15} /> كتابة</button>
+          <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setEditTool('emoji')}><SmileIcon size={15} /> ملصقات</button>
+        </>}
         <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-pressed={!!music} onClick={() => setMusicOpen(true)}><Music size={15} /> {music ? 'الأغنية ✓' : 'أغنية'}</button>
         <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-pressed={aud.mode === 'only'} onClick={() => setCloseOpen(true)}><Star size={15} /> المقربون</button>
         <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setAudOpen(true)}><Lock size={15} /> {audLabel(aud.mode, aud.ids.length)}</button>
@@ -441,9 +467,11 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
         <button type="button" className="fx-primary" style={{ flexShrink: 0 }} disabled={busy || (!file && !text.trim())} onClick={() => void post()}>{busy ? <Loader2 size={16} className="spin" /> : <Send size={16} />} نشر</button>
 </div>
     </footer>
+    {editTool && orig && <StoryEditor file={orig} initial={layer} tool={editTool} onCancel={() => setEditTool(null)} onDone={l => void applyLayer(l)} />}
+    <BurnBar pct={burn} />
     {closeOpen && <CloseFriendsSheet me={me} friends={friends} avatars={avatars} onApply={ids => { setAud({ mode: 'only', ids }); toast.success('الستوري هتظهر للمقربين بس') }} onClose={() => setCloseOpen(false)} />}
     {musicOpen && <MusicSheet current={music?.title ?? null} onPick={setMusic} onClear={() => setMusic(null)} onClose={() => setMusicOpen(false)} />}
-    {audOpen && <AudienceSheet mode={aud.mode} ids={aud.ids} friends={friends} avatars={avatars} onSave={(m, ids) => setAud({ mode: m, ids })} onClose={() => setAudOpen(false)} />}
+    {audOpen && <AudienceSheet mode={aud.mode} ids={aud.ids} friends={friends} avatars={avatars} onSave={(m, ids) => setAud({ mode: m, ids })} onClose={() => setAudOpen(false)} onCloseFriends={() => setCloseOpen(true)} />}
     <input ref={pick} hidden type="file" accept="image/*,video/*" onChange={e => { choose(e.target.files?.[0]); e.target.value = '' }} />
   </div>
 }
