@@ -6,6 +6,8 @@ import { InboxList, ChatListSkeleton } from './inbox'
 import { useFirstLoadDone } from '@/lib/flux/loaded'
 import { IncomingBanner } from './incoming-banner'
 import { NewPeopleStrip } from './new-people'
+import { StoryCircles } from './story-circles'
+import { useViewPrefs } from '@/lib/flux/viewprefs'
 import { AdminInboxRow } from './admin-inbox'
 import { ParentalRequestBanner } from './parental-banner'
 import { DeletedMark, useDeletedCounts } from './deleted-messages'
@@ -24,6 +26,9 @@ import { tabs, label, Empty } from './messenger-part-1'
 export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
   const { tr, setTab, setSelectedId, tab, setShowAi, dark, toggle, menuAction, me, avatars, user, selected, openModal, incoming, convs, search, setSearch, filter, setFilter, prefs, setPendingHide, setVaultOpen, vault, filtered, selectedId, openConv, lp, setRowMenu, convName, convAvatar, timeLabel, myStatuses, setViewer, setComposer, statusFileRef, sortedStatusUsers, statusGroups, viewedIds, people, otherStatusUsers, communities, joinCommunity, calls, startCall, setProfileFor } = m
   const officialId = useOfficialId()
+  const vp = useViewPrefs()
+  // the official FLUX chat can be hidden, but it comes back by itself when it has something unread
+  const shown = vp.hideOfficial && officialId ? filtered.filter(c => !(c.kind === 'direct' && c.peer?.id === officialId && !c.unread)) : filtered
   // long-press on a photo: a DM opens that person's menu (photo, name, call, info); a group opens the chat menu
   const avLp = (c: Conv) => {
     const h = lp(() => { if (c.peer) setProfileFor(c.peer.id); else setRowMenu(c) })
@@ -83,7 +88,8 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
 
       <div className="sidebar-content">
         {tab === 'chats' && <>
-          {filter === 'all' && !search.trim() && <NewPeopleStrip uid={user.id} friendships={m.friendships} people={m.people} avatars={avatars} convs={convs} incoming={incoming.length} onAdd={() => openModal('addfriend')} onChat={id => void m.startDirectWith(id)} onProfile={id => m.setProfileFor(id)} />}
+          {filter === 'all' && !search.trim() && vp.storyStyle === 'circles' && <StoryCircles meName={label(me ?? undefined)} meAvatar={avatars[user.id]} myCount={myStatuses.length} order={sortedStatusUsers} groups={statusGroups} viewed={viewedIds} people={people} avatars={avatars} officialId={officialId} onMine={() => setViewer({ list: myStatuses, index: 0 })} onAdd={() => setComposer({ file: null })} onOpen={(id, index) => setViewer({ list: statusGroups[id]!, index })} />}
+          {filter === 'all' && !search.trim() && !vp.hideSuggest && <NewPeopleStrip uid={user.id} friendships={m.friendships} people={m.people} avatars={avatars} convs={convs} incoming={incoming.length} onAdd={() => openModal('addfriend')} onChat={id => void m.startDirectWith(id)} onProfile={id => m.setProfileFor(id)} />}
           {incoming.length > 0 && <Button variant="ghost" className="contact-row request-row" onClick={() => openModal('addfriend')}>
             <span className="setting-icon avatar-0"><UserPlus /></span>
             <div className="contact-copy"><span className="contact-name">طلبات الصداقة</span><span className="contact-excerpt">لديك {incoming.length} طلب جديد</span></div>
@@ -95,8 +101,8 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
             <span className="fx-ico"><Lock size={18} /></span>
             <span><b>المحادثات المخفية</b><small>{vault.hasPassword ? `${vault.hidden.length} محادثة · محمية بباسورد` : 'اعمل باسورد لإخفاء محادثاتك'}</small></span>
           </button>}
-          {!firstDone && !filtered.length && <ChatListSkeleton />}
-          <InboxList uid={user.id} show={filter === 'all' && !search.trim()} rows={filtered.map((c, i) => ({ key: c.id, at: c.self ? '9999' : (c.lastAt || ''), node: <Button variant="ghost" key={c.id} className={`contact-row no-select ${selectedId === c.id ? 'selected' : ''}`} onClick={() => openConv(c.id)} {...lp(() => setRowMenu(c))}>
+          {!firstDone && !shown.length && <ChatListSkeleton />}
+          <InboxList uid={user.id} show={filter === 'all' && !search.trim()} rows={shown.map((c, i) => ({ key: c.id, at: c.self ? '9999' : (c.lastAt || ''), node: <Button variant="ghost" key={c.id} className={`contact-row no-select ${selectedId === c.id ? 'selected' : ''}`} onClick={() => openConv(c.id)} {...lp(() => setRowMenu(c))}>
             {c.self ? <span className="flux-avatar avatar-0 saved-avatar"><Bookmark /></span> : <span className="fx-avlp" {...avLp(c)}><Avatar name={convName(c)} color={i} src={convAvatar(c)} /></span>}
             <div className="contact-copy">
               <span className="contact-name"><VName name={convName(c)} verified={c.verified} />{c.kind === 'group' && (c.channel ? <Radio size={13} /> : <UsersRound size={13} />)}</span>
@@ -109,7 +115,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
               {c.unread > 0 ? <b className={prefs.muted.includes(c.id) ? 'muted' : ''}>{c.unread}</b> : prefs.pinned.includes(c.id) ? <Pin size={13} /> : c.favorite ? <Star size={13} /> : null}
             </div>
           </Button> }))} />
-          {!filtered.length && <Empty icon={MessageCircle} title="لا توجد دردشات" text="أضف أصدقاءك وابدأ الدردشة الآن." action="إضافة صديق" onAction={() => openModal('addfriend')} />}
+          {!shown.length && <Empty icon={MessageCircle} title="لا توجد دردشات" text="أضف أصدقاءك وابدأ الدردشة الآن." action="إضافة صديق" onAction={() => openModal('addfriend')} />}
           <div className="list-end"><ShieldCheck size={13} /> رسائلك خاصة بأعضاء المحادثة فقط</div>
         </>}
 
