@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { X, Eye, Volume2, VolumeX, Type, Image as ImageIcon, Send, Clock, Loader2, MoreVertical, Trash2, Pencil, Lock, Check, Heart, Flag, Repeat2 } from 'lucide-react'
+import { X, Eye, Volume2, VolumeX, Type, Image as ImageIcon, Send, Clock, Loader2, MoreVertical, Trash2, Pencil, Lock, Check, Heart, Flag, Repeat2, Music, Star } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { signedUrl, useSignedUrl, agoLabel, uploadMedia } from '@/lib/flux/media'
@@ -9,9 +9,11 @@ import { VerifiedBadge, VName, OfficialAvatar } from './verified'
 import { Avatar } from './primitives'
 import { VideoTrimmer } from './trimmer'
 import { Sheet } from './overlays'
+import { FxVideoPreview, MusicSheet, type MusicPick } from './story-tools'
+import { CloseFriendsSheet } from './story-circles'
 import { useOfficialId } from '@/lib/flux/official'
 
-export interface SStatus { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string; expires_at?: string | null; bg?: string | null; audience_mode?: string | null; audience_ids?: string[] | null; allow_repost?: boolean | null; reposted_from?: string | null }
+export interface SStatus { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string; expires_at?: string | null; bg?: string | null; audience_mode?: string | null; audience_ids?: string[] | null; allow_repost?: boolean | null; reposted_from?: string | null; music_ref?: string | null; music_title?: string | null }
 interface SPerson { id: string; username: string; display_name: string | null; verified?: boolean | null | undefined }
 const pname = (p?: SPerson) => (p ? p.display_name || p.username : 'مستخدم')
 
@@ -71,6 +73,8 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   const [holding, setHolding] = useState(false)
   const [panel, setPanel] = useState(false)
   const [muted, setMuted] = useState(false)
+  const [needSound, setNeedSound] = useState(false)
+  const musicEl = useRef<HTMLAudioElement>(null)
   const [buffering, setBuffering] = useState(false)
   const [viewers, setViewers] = useState<{ viewer_id: string; viewed_at: string; liked?: boolean }[]>([])
   const [liked, setLiked] = useState(false)
@@ -91,6 +95,10 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   const s = list[i]
   const isVideo = s?.media_kind === 'video'
   const url = useSignedUrl('statuses', s?.media_path)
+  const musicRaw = s?.music_ref ?? null
+  const musicIsUrl = !!musicRaw && /^https?:/.test(musicRaw)
+  const musicSigned = useSignedUrl('statuses', musicRaw && !musicIsUrl ? musicRaw : null)
+  const musicSrc = musicRaw ? (musicIsUrl ? musicRaw : musicSigned) : null
   const mine = !!s && s.user_id === me
   const officialId = useOfficialId()
   const isOfficial = !!s && !!officialId && s.user_id === officialId // official FLUX stories: view only, no reply, no like
@@ -121,8 +129,24 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   // video play / pause follows hold + panel
   useEffect(() => {
     const v = vid.current; if (!v || !isVideo) return
-    if (paused) v.pause(); else void v.play().catch(() => { v.muted = true; setMuted(true); void v.play().catch(() => undefined) })
+    if (paused) v.pause(); else void v.play().catch(() => { v.muted = true; setMuted(true); setNeedSound(true); void v.play().catch(() => undefined) })
   }, [paused, isVideo, url])
+
+  // the story's song: plays with the story, pauses when the story pauses
+  useEffect(() => {
+    const a = musicEl.current; if (!a || !musicSrc) return
+    if (paused) { a.pause(); return }
+    a.muted = muted
+    void a.play().catch(() => { setMuted(true); setNeedSound(true) })
+  }, [paused, musicSrc, muted, s?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // if the phone blocked the sound at the start, the very first touch anywhere turns it on
+  useEffect(() => {
+    if (!needSound) return
+    const on = (e: Event) => { if ((e.target as HTMLElement | null)?.closest?.('[data-mute-btn]')) return; setMuted(false); setNeedSound(false) }
+    window.addEventListener('pointerdown', on, { once: true }); window.addEventListener('keydown', on, { once: true })
+    return () => { window.removeEventListener('pointerdown', on); window.removeEventListener('keydown', on) }
+  }, [needSound])
 
   // real view tracking (only once per story per viewer, only for others' stories)
   useEffect(() => {
@@ -262,17 +286,20 @@ if (!s) return null
         {!mine && s.allow_repost !== false && <button type="button" aria-label="إعادة نشر" onClick={() => void repost()}><Repeat2 size={20} /></button>}
         {!mine && onReport && <button type="button" aria-label="إبلاغ" onClick={() => { onReport(s); onClose() }}><Flag size={19} /></button>}
         {mine && <button type="button" aria-label="خيارات" onClick={() => setMenu(true)}><MoreVertical size={20} /></button>}
-        {isVideo && <button type="button" aria-label="الصوت" onClick={() => { setMuted(m => !m) }}>{muted ? <VolumeX size={20} /> : <Volume2 size={20} />}</button>}
+        {(isVideo || !!musicSrc) && <button type="button" data-mute-btn aria-label="الصوت" onClick={() => { setNeedSound(false); setMuted(m => !m) }}>{muted ? <VolumeX size={20} /> : <Volume2 size={20} />}</button>}
         <button type="button" aria-label="إغلاق" onClick={onClose}><X size={22} /></button>
       </div>
 
       <div className="fx-story-body" onPointerDown={down} onPointerUp={up} onPointerCancel={cancel} onPointerLeave={cancel}
         style={!s.media_path ? { background: STORY_BGS[Number(s.bg ?? 0) % STORY_BGS.length] ?? STORY_BGS[0]! } : undefined}>
         {s.media_kind === 'image' && url && <img src={url} alt="" draggable={false} onLoad={() => { setReady(true); setBuffering(false) }} />}
-        {isVideo && url && <video ref={vid} src={url} playsInline autoPlay muted={muted} preload="auto" disablePictureInPicture controlsList="nodownload noremoteplayback"
+        {isVideo && url && <video ref={vid} src={url} playsInline autoPlay muted={muted || !!musicSrc} preload="auto" disablePictureInPicture controlsList="nodownload noremoteplayback"
           onLoadedData={() => { setReady(true) }} onPlaying={() => setBuffering(false)} onWaiting={() => setBuffering(true)}
           onTimeUpdate={e => { const v = e.currentTarget; if (v.duration) { elapsed.current = v.currentTime * 1000; setP(v.currentTime / v.duration) } }}
           onEnded={goNext} />}
+        {musicSrc && <audio key={s.id} ref={musicEl} src={musicSrc} loop preload="auto" />}
+        {needSound && <button type="button" data-mute-btn onClick={() => { setMuted(false); setNeedSound(false) }} style={{ position: 'absolute', top: 92, insetInline: 0, margin: '0 auto', width: 'fit-content', zIndex: 6, display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 20, border: 0, background: 'rgba(0,0,0,.55)', color: '#fff', fontSize: 13, cursor: 'pointer' }}><VolumeX size={15} /> اضغط لتشغيل الصوت</button>}
+        {musicSrc && s.music_title && <div style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 80px)', insetInline: 0, margin: '0 auto', width: 'fit-content', maxWidth: '80%', zIndex: 4, display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 18, background: 'rgba(0,0,0,.45)', color: '#fff', fontSize: 12 }}><Music size={13} /><span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.music_title}</span></div>}
         {(buffering && s.media_path) && <div className="fx-story-spin"><InfinityTrail size={72} /></div>}
         {!s.media_path && <p className="fx-story-text">{s.body}</p>}
         {s.media_path && s.body !== '📷' && s.body !== '🎬' && <p className="fx-story-caption">{s.body}</p>}
@@ -330,6 +357,9 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
   const [aud, setAud] = useState(loadAudience)
   const [audOpen, setAudOpen] = useState(false)
   const [allowRepost, setAllowRepost] = useState(true)
+  const [music, setMusic] = useState<MusicPick | null>(null)
+  const [musicOpen, setMusicOpen] = useState(false)
+  const [closeOpen, setCloseOpen] = useState(false)
   const kind: 'image' | 'video' | null = file ? (file.type.startsWith('video/') ? 'video' : 'image') : null
 
   useEffect(() => {
@@ -356,7 +386,7 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
       if (dur > 121) { toast.error('الفيديو أطول من دقيقتين — قصّه الأول'); setBusy(false); return }
       if (file.size > 50 * 1024 * 1024) { toast.error('الحجم أكبر من 50 ميغابايت — اضغط «قص / ضغط» الأول'); setBusy(false); return }
     }
-    const job = { file, kind, body: text.trim(), bgv: String(bg), aud, allowRepost }
+    const job = { file, kind, body: text.trim(), bgv: String(bg), aud, allowRepost, music }
     try { localStorage.setItem(AUD_KEY, JSON.stringify(aud)) } catch { /* ignore */ }
     const upId = startUpload(job.file ? (job.kind === 'video' ? 'جاري رفع الفيديو' : 'جاري رفع الصورة') : 'جاري نشر حالتك')
     onClose() // the composer closes now; the upload keeps running in the background
@@ -368,10 +398,15 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
           if (!up.path) throw new Error(`فشل الرفع: ${up.error ?? ''}`)
           media_path = up.path; media_kind = job.kind
         }
+        let music_ref: string | null = null
+        if (job.music) {
+          if (job.music.kind === 'url') music_ref = job.music.url
+          else { const mu = await uploadMedia(job.music.file, me, undefined, 'statuses'); if (!mu.path) throw new Error(`فشل رفع الأغنية: ${mu.error ?? ''}`); music_ref = mu.path }
+        }
         const body = job.body || (media_kind === 'video' ? '🎬' : media_kind === 'image' ? '📷' : '')
-        const extra = { ...(job.aud.mode === 'all' ? {} : { audience_mode: job.aud.mode, audience_ids: job.aud.ids }), ...(job.allowRepost ? {} : { allow_repost: false }) }
+        const extra = { ...(job.aud.mode === 'all' ? {} : { audience_mode: job.aud.mode, audience_ids: job.aud.ids }), ...(job.allowRepost ? {} : { allow_repost: false }), ...(music_ref && job.music ? { music_ref, music_title: job.music.title } : {}) }
         const r = await supabase.from('statuses').insert({ user_id: me, body, media_path, media_kind, bg: job.file ? null : job.bgv, ...extra } as never)
-        if (r.error) throw new Error(r.error.message)
+        if (r.error) throw new Error(/music_/.test(r.error.message) ? 'شغّل ملف SQL الجديد (v13) الأول عشان الأغنية تشتغل' : r.error.message)
         endUpload(upId, true); toast.success('تم نشر حالتك — هتختفي بعد 24 ساعة'); onPosted()
       } catch (e) { const msg = e instanceof Error ? e.message : 'حصل خطأ'; endUpload(upId, false, msg); toast.error(msg) }
     })()
@@ -385,9 +420,10 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
     </header>
     {file && kind === 'video' && preview && <VideoTrimmer key={`${file.name}-${file.size}`} file={file} src={preview} onTrimmed={setFile}
       onSeek={t => { if (pv.current) pv.current.currentTime = t }} onRange={(a, b) => { range.current = { a, b } }} />}
-    <div className="fx-compose-stage" style={!file ? { background: STORY_BGS[bg] ?? STORY_BGS[0]! } : undefined}>
+    <div className="fx-compose-stage" style={{ position: 'relative', ...(!file ? { background: STORY_BGS[bg] ?? STORY_BGS[0]! } : {}) }}>
       {file && kind === 'image' && preview && <img src={preview} alt="" />}
-      {file && kind === 'video' && preview && <video ref={pv} src={preview} controls playsInline onTimeUpdate={e => { const v = e.currentTarget; const r = range.current; if (r.b > 0 && v.currentTime >= r.b) v.currentTime = r.a }} />}
+      {file && kind === 'video' && preview && <FxVideoPreview src={preview} videoRef={pv} rangeRef={range} />}
+      {music && <div style={{ position: 'absolute', top: 12, insetInline: 0, margin: '0 auto', width: 'fit-content', maxWidth: '80%', display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 18, background: 'rgba(0,0,0,.5)', color: '#fff', fontSize: 12 }}><Music size={13} /><span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{music.title}</span></div>}
       {!file && <textarea autoFocus maxLength={700} value={text} onChange={e => setText(e.target.value)} placeholder="اكتب حالتك…" />}
     </div>
     {file && <input className="fx-compose-caption" maxLength={300} value={text} onChange={e => setText(e.target.value)} placeholder="أضف تعليقاً (اختياري)…" />}
@@ -397,12 +433,16 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
 <div style={{ display: 'flex', alignItems: 'center', gap: 8, overflowX: 'auto', flex: 1, minWidth: 0, paddingBottom: 2, WebkitOverflowScrolling: 'touch' }}>
         <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => pick.current?.click()}><ImageIcon size={15} /> {file ? 'غيّر' : 'صورة / فيديو'}</button>
         {file && <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setFile(null)}><Type size={15} /> نص</button>}
+        <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-pressed={!!music} onClick={() => setMusicOpen(true)}><Music size={15} /> {music ? 'الأغنية ✓' : 'أغنية'}</button>
+        <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-pressed={aud.mode === 'only'} onClick={() => setCloseOpen(true)}><Star size={15} /> المقربون</button>
         <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setAudOpen(true)}><Lock size={15} /> {audLabel(aud.mode, aud.ids.length)}</button>
         <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-pressed={allowRepost} onClick={() => setAllowRepost(v => !v)}><Repeat2 size={15} /> {allowRepost ? 'الريبوست مسموح' : 'الريبوست ممنوع'}</button>
 </div>
         <button type="button" className="fx-primary" style={{ flexShrink: 0 }} disabled={busy || (!file && !text.trim())} onClick={() => void post()}>{busy ? <Loader2 size={16} className="spin" /> : <Send size={16} />} نشر</button>
 </div>
     </footer>
+    {closeOpen && <CloseFriendsSheet me={me} friends={friends} avatars={avatars} onApply={ids => { setAud({ mode: 'only', ids }); toast.success('الستوري هتظهر للمقربين بس') }} onClose={() => setCloseOpen(false)} />}
+    {musicOpen && <MusicSheet current={music?.title ?? null} onPick={setMusic} onClear={() => setMusic(null)} onClose={() => setMusicOpen(false)} />}
     {audOpen && <AudienceSheet mode={aud.mode} ids={aud.ids} friends={friends} avatars={avatars} onSave={(m, ids) => setAud({ mode: m, ids })} onClose={() => setAudOpen(false)} />}
     <input ref={pick} hidden type="file" accept="image/*,video/*" onChange={e => { choose(e.target.files?.[0]); e.target.value = '' }} />
   </div>
