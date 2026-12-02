@@ -10,7 +10,7 @@ export interface ViewPrefs {
   storyStyle: 'list' | 'circles'
 }
 const KEY = 'flux-viewprefs-v1'
-const DEF: ViewPrefs = { hideSuggest: false, hideOfficial: false, storyStyle: 'list' }
+const DEF: ViewPrefs = { hideSuggest: false, hideOfficial: false, storyStyle: 'circles' }
 
 function read(): ViewPrefs {
   try {
