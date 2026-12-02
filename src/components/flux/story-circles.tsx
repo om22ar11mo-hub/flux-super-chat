@@ -31,7 +31,7 @@ export function StoryCircles({ meName, meAvatar, myCount, order, groups, viewed,
     </button>
   if (!order.length && !myCount) return null
   return <div dir="rtl" style={{ display: 'flex', gap: 12, overflowX: 'auto', padding: '8px 14px 12px', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none' }}>
-    {bubble(myCount ? UNSEEN : 'transparent', <Avatar name={meName} src={meAvatar} />, 'ستوريك', myCount ? onMine : onAdd, 'me',
+    {bubble(myCount ? UNSEEN : 'transparent', <Avatar name={meName} src={meAvatar} />, 'ستوري بتاعي', myCount ? onMine : onAdd, 'me',
       <i onClick={e => { e.stopPropagation(); onAdd() }} style={{ position: 'absolute', insetInlineEnd: -2, bottom: -2, width: 22, height: 22, borderRadius: '50%', background: 'var(--primary, #7c5cff)', color: '#fff', display: 'grid', placeItems: 'center', border: '2px solid var(--background)' }}><Plus size={13} /></i>)}
     {order.map(id => {
       const lst = groups[id] ?? []; if (!lst.length) return null
