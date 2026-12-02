@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Mic, Square, Play, Pause, Trash2, FileAudio, Volume2, Loader2 } from 'lucide-react'
+import { Mic, Square, Play, Pause, Trash2, FileAudio, Volume2, Loader2, Film } from 'lucide-react'
 import { toast } from 'sonner'
 import { signedUrl } from '@/lib/flux/media'
+import { extractAudio } from '@/lib/flux/trim'
+import { VideoTrimmer } from './trimmer'
+import { FxVideoPreview } from './story-tools'
+import { Sheet } from './overlays'
 
 /** A sticker's sound is short: at most 10 seconds. */
 export const MAX_SND = 10
@@ -20,6 +24,8 @@ export function StickerSoundPicker({ value, onChange }: { value: StickerSnd | nu
   const started = useRef(0)
   const au = useRef<HTMLAudioElement | null>(null)
   const file = useRef<HTMLInputElement>(null)
+  const vfile = useRef<HTMLInputElement>(null)
+  const [vid, setVid] = useState<File | null>(null)
 
   useEffect(() => () => {
     window.clearInterval(timer.current); au.current?.pause()
@@ -78,9 +84,12 @@ export function StickerSoundPicker({ value, onChange }: { value: StickerSnd | nu
       <button type="button" className="fx-chip" aria-label="حذف الصوت" onClick={() => { au.current?.pause(); setPlaying(false); onChange(null) }}><Trash2 size={15} /></button>
     </> : <>
       <button type="button" className="fx-chip" onClick={() => void start()}><Mic size={15} /> سجّل صوت (لحد {MAX_SND} ث)</button>
+      <button type="button" className="fx-chip" onClick={() => vfile.current?.click()}><Film size={15} /> من فيديو</button>
       <button type="button" className="fx-chip" onClick={() => file.current?.click()}><FileAudio size={15} /> ملف صوت</button>
     </>}
     <input ref={file} hidden type="file" accept="audio/*" onChange={e => { fromFile(e.target.files?.[0]); e.target.value = '' }} />
+    <input ref={vfile} hidden type="file" accept="video/*" onChange={e => { const f = e.target.files?.[0]; if (f) setVid(f); e.target.value = '' }} />
+    {vid && <VideoSoundSheet file={vid} onClose={() => setVid(null)} onDone={v => { onChange(v); setVid(null) }} />}
   </div>
 }
 
@@ -102,4 +111,38 @@ export function StickerSoundButton({ path }: { path: string }) {
     style={{ position: 'absolute', bottom: 4, insetInlineEnd: 4, width: 34, height: 34, borderRadius: '50%', border: 0, background: 'rgba(0,0,0,.6)', color: '#fff', display: 'grid', placeItems: 'center', cursor: 'pointer' }}>
     {state === 'load' ? <Loader2 size={16} className="spin" /> : state === 'play' ? <Pause size={16} fill="#fff" /> : <Volume2 size={17} />}
   </button>
+}
+
+/** Pick a video, trim it (max 10 s) like WhatsApp, and use its sound for the sticker. */
+function VideoSoundSheet({ file, onClose, onDone }: { file: File; onClose: () => void; onDone: (v: StickerSnd) => void }) {
+  const [src] = useState(() => URL.createObjectURL(file))
+  const vref = useRef<HTMLVideoElement | null>(null)
+  const range = useRef({ a: 0, b: 0 })
+  const [r, setR] = useState({ a: 0, b: 0 })
+  const [busy, setBusy] = useState(false)
+  const [prog, setProg] = useState(0)
+  useEffect(() => () => URL.revokeObjectURL(src), [src])
+
+  async function use() {
+    const { a, b } = range.current
+    if (b - a < 1) { toast.error('اختار مقطع ثانية على الأقل'); return }
+    setBusy(true); setProg(0); vref.current?.pause()
+    try {
+      const blob = await extractAudio(file, a, Math.min(b, a + MAX_SND), setProg)
+      onDone({ blob, secs: Math.max(1, Math.min(MAX_SND, Math.round(b - a))) })
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'تعذر أخذ الصوت من الفيديو') }
+    finally { setBusy(false) }
+  }
+
+  return <Sheet title="صوت من فيديو" onClose={onClose}>
+    <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ height: '34vh', borderRadius: 14, overflow: 'hidden' }}><FxVideoPreview src={src} videoRef={vref} rangeRef={range} /></div>
+      <VideoTrimmer file={file} src={src} maxSeconds={MAX_SND} hideCut onTrimmed={() => undefined}
+        onSeek={t => { if (vref.current) vref.current.currentTime = t }} onRange={(a, b) => { range.current = { a, b }; setR({ a, b }) }} />
+      <button type="button" className="fx-primary wide" disabled={busy || r.b - r.a < 1} onClick={() => void use()}>
+        {busy ? <><Loader2 size={15} className="spin" /> {Math.round(prog * 100)}%</> : `استخدم صوت المقطع (${Math.round(r.b - r.a)} ث)`}
+      </button>
+      {busy && <small>سيب الصفحة مفتوحة. الأخذ بياخد نفس مدة المقطع.</small>}
+    </div>
+  </Sheet>
 }
