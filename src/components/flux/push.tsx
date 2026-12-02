@@ -155,7 +155,7 @@ export function PushManager({ userId, muted, onAi }: { userId: string; muted: st
   return <><div dir="rtl" style={box}>
     <span style={{ display: 'grid', placeItems: 'center', width: 42, height: 42, borderRadius: 14, background: 'var(--primary, #6d5dfc)', color: '#fff', flexShrink: 0 }}><Bell size={22} /></span>
     <span style={{ flex: 1, minWidth: 180, fontSize: 13, lineHeight: 1.5 }}>
-      {kind === 'ask' && <><b style={{ display: 'block', fontSize: 15 }}>متفوّتش حاجة جديدة 🔔</b>فعّل الإشعارات عشان توصلك الرسائل والمكالمات والستوريز حتى لو التطبيق مقفول.</>}
+      {kind === 'ask' && <><b style={{ display: 'block', fontSize: 15 }}>متفوّتش حاجة جديدة 🔔</b>فعّل الإشعارات عشان توصلك الرسائل والمكالمات والحالات حتى لو التطبيق مقفول.</>}
       {kind === 'blocked' && <><b style={{ display: 'block', fontSize: 15 }}>الإشعارات مقفولة 🔕</b>مش هتوصلك رسائل ولا مكالمات وإنت برّه التطبيق. فعّلها من إعدادات المتصفح.</>}
       {kind === 'ios' && 'على الآيفون الإشعارات بتشتغل بس لما تضيف FLUX للشاشة الرئيسية: اضغط زر المشاركة ← «إضافة إلى الشاشة الرئيسية»، وافتحه من هناك.'}
     </span>
