@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Sheet } from './overlays'
 import { Logo } from './primitives'
 import { useSignedUrl } from '@/lib/flux/media'
+import { FxVideoInline } from './video-player'
 
 // support_* tables and broadcasts.audience are not in the generated types
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -123,7 +124,7 @@ function BcMedia({ path, kind, name }: { path: string; kind: string; name: strin
   const url = useSignedUrl('announcements', path)
   if (!url) return <span style={{ display: 'inline-block', padding: 6 }}><DotGridWave size={28} /></span>
   if (kind === 'image') return <img loading="lazy" decoding="async" src={url} alt={name} style={{ maxWidth: '100%', borderRadius: 10, display: 'block', marginBottom: 6 }} />
-  if (kind === 'video') return <video src={url} controls playsInline style={{ maxWidth: '100%', borderRadius: 10, display: 'block', marginBottom: 6 }} />
+  if (kind === 'video') return <div style={{ marginBottom: 6 }}><FxVideoInline src={url} /></div>
   return <a href={url} target="_blank" rel="noopener noreferrer" style={{ display: 'block', marginBottom: 6, color: 'inherit', textDecoration: 'underline' }}>📎 {name}</a>
 }
 
