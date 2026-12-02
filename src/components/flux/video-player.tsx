@@ -195,3 +195,91 @@ export function MusicChip({ title, top = 78 }: { title?: string | null | undefin
     <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title?.trim() || 'أغنية'}</span>
   </div>
 }
+
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { setNear(true); io.disconnect() } }, { rootMargin: '300px' })
+    io.observe(el); return () => io.disconnect()
+  }, [])
+
+  const sending = pct !== null
+  return <>
+    <div ref={box} role="button" tabIndex={0} aria-label="تشغيل الفيديو" onClick={() => { if (!sending) setOpen(true) }} onKeyDown={e => { if (e.key === 'Enter' && !sending) setOpen(true) }}
+      style={{ position: 'relative', width, maxWidth: '100%', aspectRatio: '3 / 4', maxHeight: 340, borderRadius: 14, overflow: 'hidden', background: '#111', cursor: 'pointer' }}>
+      {near && <video src={`${url}${url.startsWith('blob:') || url.includes('#') ? '' : '#t=0.1'}`} muted playsInline preload="metadata" {...NO_NATIVE}
+        onLoadedMetadata={e => setDur(e.currentTarget.duration || 0)}
+        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none' }} />}
+      <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: 'linear-gradient(to top, rgba(0,0,0,.35), rgba(0,0,0,0) 45%)' }}>
+        {sending
+          ? <span style={{ position: 'relative', width: 58, height: 58, borderRadius: '50%', background: 'rgba(0,0,0,.55)', display: 'grid', placeItems: 'center', color: '#fff', fontSize: 12, fontWeight: 700 }}>
+              <svg width="58" height="58" viewBox="0 0 58 58" style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }}><circle cx="29" cy="29" r="25" fill="none" stroke="rgba(255,255,255,.25)" strokeWidth="3" /><circle cx="29" cy="29" r="25" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeDasharray={157} strokeDashoffset={157 - 157 * Math.min(100, pct) / 100} /></svg>
+              {Math.round(pct)}%
+            </span>
+          : <span style={{ width: 56, height: 56, borderRadius: '50%', background: 'rgba(20,20,20,.55)', border: '1px solid rgba(255,255,255,.35)', backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)', display: 'grid', placeItems: 'center', color: '#fff' }}><Play size={26} fill="#fff" style={{ marginLeft: 3 }} /></span>}
+      </div>
+      {dur > 0 && !sending && <span style={{ position: 'absolute', bottom: 8, left: 10, fontSize: 12, color: '#fff', background: 'rgba(0,0,0,.5)', padding: '2px 8px', borderRadius: 10, fontVariantNumeric: 'tabular-nums' }}>{mmss(dur)}</span>}
+    </div>
+    {open && <FxVideoViewer src={url} onClose={() => setOpen(false)} />}
+  </>
+}
+
+/** Same bubble, but gets its URL from a storage path (chat attachments). */
+export function FxVideoFromPath({ bucket, path, local, uploadKey }: { bucket: string; path: string; local?: string | undefined; uploadKey?: string | undefined }) {
+  const url = useSignedUrl(bucket, path, local ?? null)
+  if (!url) return <div className="media-placeholder">🎬</div>
+  return <FxVideoBubble url={url} {...(uploadKey ? { uploadKey } : {})} />
+}
+
+/** A small inline player with our own controls (reports, announcements, sticker maker preview). */
+export function FxVideoInline({ src, videoRef, maxHeight = 320, loop = false }: { src: string; videoRef?: React.RefObject<HTMLVideoElement | null>; maxHeight?: number | string; loop?: boolean }) {
+  const own = useRef<HTMLVideoElement>(null)
+  const ref = videoRef ?? own
+  const [playing, setPlaying] = useState(false)
+  const [t, setT] = useState(0)
+  const [dur, setDur] = useState(0)
+  const [muted, setMuted] = useState(false)
+  const [full, setFull] = useState(false)
+  function toggle() { const el = ref.current; if (!el) return; if (el.paused) void el.play().catch(() => undefined); else el.pause() }
+  return <div dir="ltr" style={{ position: 'relative', width: '100%', background: '#000', borderRadius: 12, overflow: 'hidden', maxHeight }}>
+    <video ref={ref} src={src} playsInline loop={loop} muted={muted} preload="metadata" {...NO_NATIVE}
+      style={{ width: '100%', maxHeight, objectFit: 'contain', display: 'block' }} onClick={toggle}
+      onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onLoadedMetadata={e => setDur(e.currentTarget.duration || 0)} onTimeUpdate={e => setT(e.currentTarget.currentTime)} />
+    {!playing && <button type="button" aria-label="تشغيل" onClick={toggle} style={{ position: 'absolute', inset: 0, margin: 'auto', width: 56, height: 56, borderRadius: '50%', border: '1px solid rgba(255,255,255,.35)', background: 'rgba(20,20,20,.55)', color: '#fff', display: 'grid', placeItems: 'center', cursor: 'pointer' }}><Play size={24} fill="#fff" style={{ marginLeft: 3 }} /></button>}
+    <div style={{ position: 'absolute', left: 8, right: 8, bottom: 8, display: 'flex', alignItems: 'center', gap: 8, padding: '4px 10px', borderRadius: 20, background: 'rgba(0,0,0,.55)', color: '#fff' }}>
+      <button type="button" aria-label={playing ? 'إيقاف' : 'تشغيل'} onClick={toggle} style={{ ...iconBtn, padding: 4 }}>{playing ? <Pause size={16} /> : <Play size={16} />}</button>
+      <small style={{ fontVariantNumeric: 'tabular-nums', minWidth: 30 }}>{mmss(t)}</small>
+      <input type="range" aria-label="مكان التشغيل" min={0} max={Math.max(0.1, dur)} step={0.05} value={Math.min(t, dur || 0)} onChange={e => { const n = Number(e.target.value); if (ref.current) ref.current.currentTime = n; setT(n) }} style={{ flex: 1, minWidth: 0, height: 4, accentColor: '#fff' }} />
+      <small style={{ fontVariantNumeric: 'tabular-nums', minWidth: 30, textAlign: 'right' }}>{mmss(dur)}</small>
+      <button type="button" aria-label={muted ? 'تشغيل الصوت' : 'كتم'} onClick={() => setMuted(m => !m)} style={{ ...iconBtn, padding: 4 }}>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button>
+      <button type="button" aria-label="ملء الشاشة" onClick={() => setFull(true)} style={{ ...iconBtn, padding: 4 }}><Maximize2 size={15} /></button>
+    </div>
+    {full && <FxVideoViewer src={src} onClose={() => setFull(false)} />}
+  </div>
+}
+
+/** An animated sticker: a tiny silent video that loops by itself (and rests while it is off-screen). */
+export function FxAnimSticker({ url, radius = '11%', onTap }: { url: string; radius?: string; onTap?: () => void }) {
+  const v = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    const el = v.current; if (!el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(es => { for (const e of es) { if (e.isIntersecting) void el.play().catch(() => undefined); else el.pause() } }, { threshold: 0.15 })
+    io.observe(el); return () => io.disconnect()
+  }, [url])
+  return <video ref={v} src={url} autoPlay loop muted playsInline preload="auto" {...NO_NATIVE} onClick={onTap}
+    style={{ display: 'block', width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: radius, background: 'transparent', cursor: onTap ? 'pointer' : 'default' }} />
+}
+
+export function FxAnimStickerFromPath({ bucket, path, local, radius, onTap }: { bucket: string; path: string; local?: string | undefined; radius?: string; onTap?: () => void }) {
+  const url = useSignedUrl(bucket, path, local ?? null)
+  if (!url) return <div className="media-placeholder">🏷️</div>
+  return <FxAnimSticker url={url} {...(radius ? { radius } : {})} {...(onTap ? { onTap } : {})} />
+}
+
+/** "♪ song name" pill with moving bars, shown on top of a story that has music. */
+export function MusicChip({ title, top = 78 }: { title?: string | null | undefined; top?: number | string }) {
+  return <div role="note" aria-label="أغنية الحالة" dir="auto" style={{ position: 'absolute', top, insetInline: 0, margin: '0 auto', width: 'fit-content', maxWidth: '78%', zIndex: 5, display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', borderRadius: 20, background: 'rgba(0,0,0,.55)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)', color: '#fff', fontSize: 13, fontWeight: 600, pointerEvents: 'none' }}>
+    <style>{`@keyframes fxEq{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}`}</style>
+    <span aria-hidden style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 14 }}>
+      {[0, 0.25, 0.5].map(d => <i key={d} style={{ width: 3, height: 14, borderRadius: 2, background: '#fff', transformOrigin: 'bottom', animation: `fxEq .9s ${d}s infinite ease-in-out` }} />)}
+    </span>
+    <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{title?.trim() || 'أغنية'}</span>
+  </div>
+}
