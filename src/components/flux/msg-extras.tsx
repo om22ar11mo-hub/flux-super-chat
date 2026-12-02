@@ -16,8 +16,11 @@ export const STORY_TOKEN = /⟦story:([0-9a-f-]{36})⟧\n?/
 export const STICKER_BODY = '⟦sticker⟧'
 export const isStickerBody = (b: string | null | undefined): boolean => !!b && b.startsWith(STICKER_BODY)
 /** Sticker message body = token, optionally followed by |creator-name. */
-export const stickerBody = (author?: string | null): string => STICKER_BODY + (author?.trim() ? '|' + author.trim().slice(0, 30) : '')
-export const stickerAuthorRaw = (b: string): string => (b.startsWith(STICKER_BODY + '|') ? b.slice(STICKER_BODY.length + 1).trim() : '')
+const STICKER_SND = '¦♪'
+/** A sticker may carry a short sound: its storage path is added after the creator name. */
+export const stickerBody = (author?: string | null, audio?: string | null): string => STICKER_BODY + (author?.trim() ? '|' + author.trim().slice(0, 30) : '') + (audio ? STICKER_SND + audio : '')
+export const stickerAudio = (b: string): string => { const i = b.indexOf(STICKER_SND); return i < 0 ? '' : b.slice(i + STICKER_SND.length).trim() }
+export const stickerAuthorRaw = (b: string): string => { if (!b.startsWith(STICKER_BODY + '|')) return ''; const rest = b.slice(STICKER_BODY.length + 1); const i = rest.indexOf(STICKER_SND); return (i < 0 ? rest : rest.slice(0, i)).trim() }
 export const stickerAuthor = (b: string): string => stickerAuthorRaw(b) || 'FLUX'
 export function isMentionOf(body: string, username: string | undefined): boolean {
   if (!body.includes('@')) return false
