@@ -14,6 +14,8 @@ import { useTyping } from '@/lib/flux/typing'
 import { VName } from './verified'
 import { Equalizer, TypingDots } from './fx-ui'
 import { getOfflineState, getServerOfflineState, subscribeOffline } from '@/lib/flux/offline'
+import { FxAnimStickerFromPath } from './video-player'
+import { animShapeOf, animRadius } from './msg-extras'
 import { isStickerBody, stickerAudio, STORY_TOKEN, StoryRef, MentionText, MentionPicker, captionOf, CAPTION_MARK } from './msg-extras'
 import { MediaSendSheet } from './media-send'
 import { VoiceBubble, RecorderBar } from './voice'
@@ -129,8 +131,8 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
               onTouchEnd={e => { const t = e.changedTouches[0]; const o = swipe.current; swipe.current = null; if (!t || !o || m.deleted_at || m.id.startsWith('temp-')) return; const dx = t.clientX - o.x; const dy = Math.abs(t.clientY - o.y); if (Math.abs(dx) > 70 && dy < 35) { setReplyTo(m); try { navigator.vibrate?.(15) } catch { /* unsupported */ } } }}>
               {selected.kind !== 'direct' && !isMe && <button type="button" onClick={() => setProfileFor(m.sender_id)} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 0, padding: 0, marginBottom: 4, fontWeight: 700, fontSize: 12, color: 'inherit', opacity: .9, cursor: 'pointer' }}><Avatar name={label(people[m.sender_id])} src={avatars[m.sender_id]} small /><VName name={label(people[m.sender_id])} verified={people[m.sender_id]?.verified} size={14} /></button>}
               {m.reply_to && (() => { const o = messages.find(x => x.id === m.reply_to); return <div style={{ borderInlineStart: '3px solid currentColor', padding: '2px 8px', marginBottom: 4, opacity: .75, fontSize: 12, borderRadius: 4 }}><b>{o ? (o.sender_id === user.id ? 'أنت' : label(people[o.sender_id])) : ''}</b><p style={{ margin: 0 }}>{o ? (o.deleted_at ? 'رسالة محذوفة' : (friendlyBody(o.body) || 'مرفق')) : 'رسالة غير متاحة'}</p></div> })()}
-              {m.kind === 'image' && m.attachment_path && (isStickerBody(m.body) ? <div style={{ width: 150, position: 'relative' }}><MediaImage path={m.attachment_path} local={m._local} onOpen={() => { if (!m.id.startsWith('temp-')) setStickerFor(m) }} />{stickerAudio(m.body) && <StickerSoundButton path={stickerAudio(m.body)} />}</div> : <MediaImage path={m.attachment_path} local={m._local} onOpen={setLightbox} />)}
-              {m.kind === 'video' && m.attachment_path && <MediaVideo path={m.attachment_path} local={m._local} />}
+              {m.kind === 'image' && m.attachment_path && (isStickerBody(m.body) ? <div style={{ width: 150, position: 'relative' }}>{animShapeOf(m.body, m.attachment_path) ? <FxAnimStickerFromPath bucket="attachments" path={m.attachment_path} local={m._local} radius={animRadius(animShapeOf(m.body, m.attachment_path)!)} onTap={() => { if (!m.id.startsWith('temp-')) setStickerFor(m) }} /> : <MediaImage path={m.attachment_path} local={m._local} onOpen={() => { if (!m.id.startsWith('temp-')) setStickerFor(m) }} />}{stickerAudio(m.body) && <StickerSoundButton path={stickerAudio(m.body)} />}</div> : <MediaImage path={m.attachment_path} local={m._local} onOpen={setLightbox} />)}
+              {m.kind === 'video' && m.attachment_path && <MediaVideo path={m.attachment_path} local={m._local} uploadKey={m._k ?? m.id} />}
               {(m.kind === 'image' || m.kind === 'video') && !isStickerBody(m.body) && captionOf(m.body) && <p style={{ margin: '6px 2px 0', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{captionOf(m.body)}</p>}
               {m.kind === 'voice' && m.attachment_path && <VoiceBubble path={m._local ?? m.attachment_path} mine={isMe} />}
               {m.kind === 'file' && m.attachment_path && <FileAttachment path={m.attachment_path} name={m.body} />}
