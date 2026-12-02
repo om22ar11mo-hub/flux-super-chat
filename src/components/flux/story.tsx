@@ -11,6 +11,7 @@ import { VideoTrimmer } from './trimmer'
 import { Sheet } from './overlays'
 import { StoryEditor, BurnBar, burnImage, burnVideo, layerEmpty, EMPTY_LAYER, toastErr, type Layer } from './story-editor'
 import { FxVideoPreview, MusicSheet, type MusicPick } from './story-tools'
+import { MusicChip } from './video-player'
 import { CloseFriendsSheet } from './story-circles'
 import { useOfficialId } from '@/lib/flux/official'
 
@@ -300,8 +301,8 @@ if (!s) return null
           onTimeUpdate={e => { const v = e.currentTarget; if (v.duration) { elapsed.current = v.currentTime * 1000; setP(v.currentTime / v.duration) } }}
           onEnded={goNext} />}
         {musicSrc && <audio key={s.id} ref={musicEl} src={musicSrc} loop preload="auto" />}
-        {needSound && <button type="button" data-mute-btn onClick={() => { setMuted(false); setNeedSound(false) }} style={{ position: 'absolute', top: 92, insetInline: 0, margin: '0 auto', width: 'fit-content', zIndex: 6, display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 20, border: 0, background: 'rgba(0,0,0,.55)', color: '#fff', fontSize: 13, cursor: 'pointer' }}><VolumeX size={15} /> اضغط لتشغيل الصوت</button>}
-        {musicSrc && s.music_title && <div style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 80px)', insetInline: 0, margin: '0 auto', width: 'fit-content', maxWidth: '80%', zIndex: 4, display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 18, background: 'rgba(0,0,0,.45)', color: '#fff', fontSize: 12 }}><Music size={13} /><span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.music_title}</span></div>}
+        {needSound && <button type="button" data-mute-btn onClick={() => { setMuted(false); setNeedSound(false) }} style={{ position: 'absolute', top: 128, insetInline: 0, margin: '0 auto', width: 'fit-content', zIndex: 6, display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 20, border: 0, background: 'rgba(0,0,0,.55)', color: '#fff', fontSize: 13, cursor: 'pointer' }}><VolumeX size={15} /> اضغط لتشغيل الصوت</button>}
+        {!!musicRaw && <MusicChip title={s.music_title} />}
         {(buffering && s.media_path) && <div className="fx-story-spin"><InfinityTrail size={72} /></div>}
         {!s.media_path && <p className="fx-story-text">{s.body}</p>}
         {s.media_path && s.body !== '📷' && s.body !== '🎬' && <p className="fx-story-caption">{s.body}</p>}
@@ -443,7 +444,7 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
     <div className="fx-compose-stage" style={{ position: 'relative', ...(!file ? { background: STORY_BGS[bg] ?? STORY_BGS[0]! } : {}) }}>
       {file && kind === 'image' && preview && <img src={preview} alt="" />}
       {file && kind === 'video' && preview && <FxVideoPreview src={preview} videoRef={pv} rangeRef={range} />}
-      {music && <div style={{ position: 'absolute', top: 12, insetInline: 0, margin: '0 auto', width: 'fit-content', maxWidth: '80%', display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 18, background: 'rgba(0,0,0,.5)', color: '#fff', fontSize: 12 }}><Music size={13} /><span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{music.title}</span></div>}
+      {music && <MusicChip title={music.title} top={12} />}
       {!file && <textarea autoFocus maxLength={700} value={text} onChange={e => setText(e.target.value)} placeholder="اكتب حالتك…" />}
     </div>
     {file && <input className="fx-compose-caption" maxLength={300} value={text} onChange={e => setText(e.target.value)} placeholder="أضف تعليقاً (اختياري)…" />}
@@ -469,7 +470,7 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
     </footer>
     {editTool && orig && <StoryEditor file={orig} initial={layer} tool={editTool} onCancel={() => setEditTool(null)} onDone={l => void applyLayer(l)} />}
     <BurnBar pct={burn} />
-    {closeOpen && <CloseFriendsSheet me={me} friends={friends} avatars={avatars} onApply={ids => { setAud({ mode: 'only', ids }); toast.success('الستوري هتظهر للمقربين بس') }} onClose={() => setCloseOpen(false)} />}
+    {closeOpen && <CloseFriendsSheet me={me} friends={friends} avatars={avatars} onApply={ids => { setAud({ mode: 'only', ids }); toast.success('الحالة هتظهر للمقربين بس') }} onClose={() => setCloseOpen(false)} />}
     {musicOpen && <MusicSheet current={music?.title ?? null} onPick={setMusic} onClear={() => setMusic(null)} onClose={() => setMusicOpen(false)} />}
     {audOpen && <AudienceSheet mode={aud.mode} ids={aud.ids} friends={friends} avatars={avatars} onSave={(m, ids) => setAud({ mode: m, ids })} onClose={() => setAudOpen(false)} onCloseFriends={() => setCloseOpen(true)} />}
     <input ref={pick} hidden type="file" accept="image/*,video/*" onChange={e => { choose(e.target.files?.[0]); e.target.value = '' }} />
