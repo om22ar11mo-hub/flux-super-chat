@@ -273,7 +273,7 @@ async function addMembers(ids: string[]) { if (!selected) return; const r = awai
 
 async function removeMember(id: string) { if (!selected) return; const r = await rpcLoose('flux_remove_group_member', { cid: selected.id, target: id }); if (r.error) toast.error(r.error.message); else await loadData() }
 
-function pickAttach(id: string) {
+function pickAttach(id: string, long = false) {
   setShowAttach(false)
   if (id === 'location') {
     navigator.geolocation?.getCurrentPosition(async pos => {
@@ -285,7 +285,7 @@ function pickAttach(id: string) {
     return
   }
  const a = attachments.find(x => x.id === id); const el = fileRef.current; if (!a || !el) return
-  el.accept = a.accept; if (a.capture) el.setAttribute('capture', 'environment'); else el.removeAttribute('capture'); el.click()
+  el.accept = long && (id === 'photo' || id === 'video') ? '' : a.accept; if (a.capture) el.setAttribute('capture', 'environment'); else el.removeAttribute('capture'); el.click()
 }
 
 function openModal(kind: string) { setModal(kind); setFormValue(''); setFormExtra(''); setPicked([]) }
