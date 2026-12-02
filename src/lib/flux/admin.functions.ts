@@ -203,7 +203,7 @@ export const adminOfficial=createServerFn({method:'POST'}).middleware([requireSu
   await loose(supabaseAdmin).from('profiles').update({display_name:'FLUX',verified:true}).eq('id',officialId)
   if(data.action==='ensure')return {ok:true,officialId}
   if(data.action==='post'){
-    if(!data.body&&!data.media_path)throw new Error('اكتب نص الستوري أو اختر صورة/فيديو')
+    if(!data.body&&!data.media_path)throw new Error('اكتب نص الحالة أو اختر صورة/فيديو')
     const ins=await supabaseAdmin.from('statuses').insert({user_id:officialId,body:data.body??'',media_path:data.media_path??null,media_kind:data.media_kind??null,bg:data.media_path?null:(data.bg??'#6d5dfc')} as never)
     if(ins.error)throw new Error(ins.error.message)
     await supabaseAdmin.from('audit_log').insert({actor_id:context.userId,action:'official_story',target_id:officialId} as never)
@@ -211,7 +211,7 @@ export const adminOfficial=createServerFn({method:'POST'}).middleware([requireSu
   }
   if(!data.id)throw new Error('بيانات ناقصة')
   const st=await supabaseAdmin.from('statuses').select('id,media_path').eq('id',data.id).eq('user_id',officialId).maybeSingle()
-  if(!st.data)throw new Error('الستوري مش موجودة')
+  if(!st.data)throw new Error('الحالة مش موجودة')
   await supabaseAdmin.from('statuses').delete().eq('id',data.id)
   if(st.data.media_path)await supabaseAdmin.storage.from('statuses').remove([st.data.media_path])
   return {ok:true,officialId}
