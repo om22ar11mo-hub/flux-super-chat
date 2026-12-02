@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client'
 import { isStickerBody, STORY_TOKEN, captionOf } from './msg-extras'
+import { FxVideoFromPath } from './video-player'
 import type { LucideIcon } from 'lucide-react'
 import { MessageCircle, Square, UsersRound, Phone, Image, Video, FileText, Music, Camera, MapPin, Plus } from 'lucide-react'
 import { useSignedUrl } from '@/lib/flux/media'
@@ -90,10 +91,8 @@ export function MediaImage({ path, local, onOpen }: { path: string; local?: stri
 }
 
 
-export function MediaVideo({ path, local }: { path: string; local?: string | undefined }) {
-  const url = useSignedUrl('attachments', path, local ?? null)
-  if (!url) return <div className="media-placeholder">🎬</div>
-  return <video src={url} controls playsInline preload="metadata" className="bubble-media-video" />
+export function MediaVideo({ path, local, uploadKey }: { path: string; local?: string | undefined; uploadKey?: string | undefined }) {
+  return <FxVideoFromPath bucket="attachments" path={path} local={local} uploadKey={uploadKey} />
 }
 
 
