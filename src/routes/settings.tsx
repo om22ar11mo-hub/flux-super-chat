@@ -262,7 +262,7 @@ function AppearancePanel() {
     <h4 style={{ margin: 0 }}>حجم الخط في المحادثات</h4>
     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><small>أ</small><input type="range" min={0.85} max={1.4} step={0.05} value={a.fontScale} onChange={e => setAppearance({ fontScale: Number(e.target.value) })} style={{ flex: 1 }} /><b style={{ fontSize: 20 }}>أ</b><small style={{ minWidth: 38 }}>{Math.round(a.fontScale * 100)}%</small></div>
     <h4 style={{ margin: '8px 0 0' }}>شكل قايمة الشاتات</h4>
-    <FxSwitch on={vp.storyStyle === 'circles'} label="عرض الستوري دواير فوق الشاتات (زي إنستجرام)" onChange={v => setViewPrefs({ storyStyle: v ? 'circles' : 'list' })} />
+    <FxSwitch on={vp.storyStyle === 'circles'} label="عرض الحالة دواير فوق الشاتات (زي إنستجرام)" onChange={v => setViewPrefs({ storyStyle: v ? 'circles' : 'list' })} />
     <FxSwitch on={!vp.hideSuggest} label="إظهار الأشخاص اللي ضفتهم وماكلمتهمش" onChange={v => setViewPrefs({ hideSuggest: !v })} />
     <FxSwitch on={!vp.hideOfficial} label="إظهار شات FLUX الرسمي (لو اتقفل بيرجع لوحده لما يجيلك جديد)" onChange={v => setViewPrefs({ hideOfficial: !v })} />
     <h4 style={{ margin: '8px 0 0' }}>خلفية المحادثة</h4>
