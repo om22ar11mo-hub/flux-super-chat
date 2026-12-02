@@ -358,8 +358,12 @@ export function EmojiPanel({ emojis, onPick }: { emojis: string[]; onPick: (e: s
   return <div className="fx-panel emoji">{emojis.map((e, k) => <button type="button" key={`${e}${k}`} onClick={() => onPick(e)}>{e}</button>)}</div>
 }
 
-export function AttachPanel({ items, onPick }: { items: { id: string; label: string; icon: LucideIcon; color: number }[]; onPick: (id: string) => void }) {
-  return <div className="fx-panel attach">{items.map(a => <button type="button" key={a.id} onClick={() => onPick(a.id)}><span className={`fx-attach-ico c${a.color}`}><a.icon size={22} /></span><small>{a.label}</small></button>)}</div>
+export function AttachPanel({ items, onPick, onLong }: { items: { id: string; label: string; icon: LucideIcon; color: number }[]; onPick: (id: string) => void; onLong?: (id: string) => void }) {
+  const t = useRef(0); const fired = useRef(false)
+  const down = (id: string) => { fired.current = false; window.clearTimeout(t.current); if (onLong && (id === 'photo' || id === 'video')) t.current = window.setTimeout(() => { fired.current = true; onLong(id) }, 450) }
+  const up = () => window.clearTimeout(t.current)
+  return <div className="fx-panel attach">{items.map(a => <button type="button" key={a.id} onPointerDown={() => down(a.id)} onPointerUp={up} onPointerLeave={up} onPointerCancel={up} onContextMenu={e => e.preventDefault()}
+    onClick={() => { if (fired.current) { fired.current = false; return } onPick(a.id) }}><span className={`fx-attach-ico c${a.color}`}><a.icon size={22} /></span><small>{a.label}</small></button>)}</div>
 }
 
 /* ------------------------------------------------------------------ */
