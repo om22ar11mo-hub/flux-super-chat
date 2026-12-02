@@ -18,9 +18,18 @@ export const isStickerBody = (b: string | null | undefined): boolean => !!b && b
 /** Sticker message body = token, optionally followed by |creator-name. */
 const STICKER_SND = '¦♪'
 /** A sticker may carry a short sound: its storage path is added after the creator name. */
-export const stickerBody = (author?: string | null, audio?: string | null): string => STICKER_BODY + (author?.trim() ? '|' + author.trim().slice(0, 30) : '') + (audio ? STICKER_SND + audio : '')
+/** An animated sticker is a short looping video (webm / mp4). Its body carries ¦▶ + shape so even the local preview knows. */
+const STICKER_ANIM = '¦▶'
+export type AnimShape = 'round' | 'circle' | 'square'
+/** A video file (webm / mp4) stored as a sticker. */
+export const isAnimPath = (p: string | null | undefined): boolean => !!p && /\.(webm|mp4|m4v|mov)(\?|$)/i.test(p)
+export const animShapeOfPath = (p: string | null | undefined): AnimShape | null => { if (!p) return null; const m = /\.anim-(round|circle|square)\./i.exec(p); return m ? (m[1]!.toLowerCase() as AnimShape) : isAnimPath(p) ? 'round' : null }
+export const animShapeOfBody = (b: string | null | undefined): AnimShape | null => { const m = b ? /¦▶(round|circle|square)?/.exec(b) : null; return m ? ((m[1] as AnimShape | undefined) ?? 'round') : null }
+export const animShapeOf = (b: string | null | undefined, p?: string | null): AnimShape | null => animShapeOfBody(b) ?? animShapeOfPath(p)
+export const animRadius = (s: AnimShape): string => s === 'circle' ? '50%' : s === 'square' ? '0' : '11%'
+export const stickerBody = (author?: string | null, audio?: string | null, anim: AnimShape | false = false): string => STICKER_BODY + (author?.trim() ? '|' + author.trim().slice(0, 30) : '') + (anim ? STICKER_ANIM + anim : '') + (audio ? STICKER_SND + audio : '')
 export const stickerAudio = (b: string): string => { const i = b.indexOf(STICKER_SND); return i < 0 ? '' : b.slice(i + STICKER_SND.length).trim() }
-export const stickerAuthorRaw = (b: string): string => { if (!b.startsWith(STICKER_BODY + '|')) return ''; const rest = b.slice(STICKER_BODY.length + 1); const i = rest.indexOf(STICKER_SND); return (i < 0 ? rest : rest.slice(0, i)).trim() }
+export const stickerAuthorRaw = (b: string): string => { if (!b.startsWith(STICKER_BODY + '|')) return ''; const rest = b.slice(STICKER_BODY.length + 1); const cut = [rest.indexOf(STICKER_SND), rest.indexOf(STICKER_ANIM)].filter(i => i >= 0); const i = cut.length ? Math.min(...cut) : -1; return (i < 0 ? rest : rest.slice(0, i)).trim() }
 export const stickerAuthor = (b: string): string => stickerAuthorRaw(b) || 'FLUX'
 export function isMentionOf(body: string, username: string | undefined): boolean {
   if (!body.includes('@')) return false
