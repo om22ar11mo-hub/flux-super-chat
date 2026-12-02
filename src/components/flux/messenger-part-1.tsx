@@ -1,5 +1,5 @@
 import { supabase } from '@/integrations/supabase/client'
-import { isStickerBody, STORY_TOKEN } from './msg-extras'
+import { isStickerBody, STORY_TOKEN, captionOf } from './msg-extras'
 import type { LucideIcon } from 'lucide-react'
 import { MessageCircle, Square, UsersRound, Phone, Image, Video, FileText, Music, Camera, MapPin, Plus } from 'lucide-react'
 import { useSignedUrl } from '@/lib/flux/media'
@@ -45,7 +45,7 @@ export const isColErr = (e?: { message?: string } | null) => !!e && /updated_at|
 
 export const dayKey = (iso: string) => new Date(iso).toDateString()
 
-export const friendlyBody = (b: string | null | undefined) => { const t = b ?? ''; if (isStickerBody(t)) return '🏷️ ملصق'; if (STORY_TOKEN.test(t)) return '↩️ رد على حالة: ' + t.replace(STORY_TOKEN, '').slice(0, 60); return t }
+export const friendlyBody = (b: string | null | undefined) => { const t = captionOf(b) || (b ?? ''); if (isStickerBody(t)) return '🏷️ ملصق'; if (STORY_TOKEN.test(t)) return '↩️ رد على حالة: ' + t.replace(STORY_TOKEN, '').slice(0, 60); return t }
 
 export function dayLabel(iso: string) {
   const d = new Date(iso); const n = new Date(); const y = new Date(); y.setDate(n.getDate() - 1)
@@ -73,7 +73,7 @@ export const tabs: { id: string; label: string; icon: LucideIcon }[] = [
 ]
 
 export const attachments: { id: string; label: string; icon: LucideIcon; accept: string; color: number; capture?: boolean }[] = [
-  { id: 'photo', label: 'صورة', icon: Image, accept: 'image/*', color: 0 },
+  { id: 'photo', label: 'صورة', icon: Image, accept: 'image/*,video/*', color: 0 },
   { id: 'video', label: 'فيديو', icon: Video, accept: 'video/*', color: 3 },
   { id: 'document', label: 'مستند', icon: FileText, accept: '.pdf,.doc,.docx,.txt,.zip,.xlsx,.pptx', color: 1 },
   { id: 'audio', label: 'ملف صوتي', icon: Music, accept: 'audio/*', color: 4 },
