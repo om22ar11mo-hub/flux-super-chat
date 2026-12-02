@@ -57,12 +57,22 @@ async function sendText() {
     if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.style.outline = '2px solid #ff9f1c'; window.setTimeout(() => { el.style.outline = '' }, 1600) }
   }
 
-  async function sendSticker(path: string, author: string | null) {
+  async function sendSticker(path: string, author: string | null, audioPath?: string | null) {
     setShowEmoji(false)
     const dl = await supabase.storage.from('stickers').download(path)
     if (dl.error || !dl.data) { toast.error('تعذر تحميل الملصق'); return }
     const ext = path.split('.').pop() ?? 'webp'
-    await sendFile(new File([dl.data], `sticker.${ext}`, { type: dl.data.type || 'image/webp' }), 'image', stickerBody(author))
+    // a sticker with a sound: the short sound is copied to this chat's files so everyone in it can play it
+    let audioAtt: string | null = null
+    if (audioPath && selected && user) {
+      const ad = await supabase.storage.from('stickers').download(audioPath)
+      if (!ad.error && ad.data) {
+        const aext = audioPath.split('.').pop() ?? 'webm'
+        const up = await uploadMedia(new File([ad.data], `sticker-sound.${aext}`, { type: ad.data.type || 'audio/webm' }), user.id, selected.id)
+        if (up.path) audioAtt = up.path
+      }
+    }
+    await sendFile(new File([dl.data], `sticker.${ext}`, { type: dl.data.type || 'image/webp' }), 'image', stickerBody(author, audioAtt))
   }
 
   async function sendFile(file: File | undefined, forceKind?: string, bodyOverride?: string) {
