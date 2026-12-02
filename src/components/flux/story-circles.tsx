@@ -1,0 +1,87 @@
+import { useEffect, useState } from 'react'
+import { Plus, Check, Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
+import { supabase } from '@/integrations/supabase/client'
+import { Avatar } from './primitives'
+import { OfficialAvatar } from './verified'
+import { Sheet } from './overlays'
+
+interface P { id: string; username: string; display_name: string | null; verified?: boolean | null | undefined }
+const nm = (p?: P) => (p ? p.display_name || p.username : 'مستخدم')
+type Item = { id: string; audience_mode?: string | null }
+
+const UNSEEN = 'linear-gradient(135deg,#ffb020,#ff3b8d 55%,#8a3cff)'
+const SEEN = 'rgba(150,150,165,.5)'
+const CLOSE = 'linear-gradient(135deg,#22c55e,#16a34a)'
+
+/** Round story bubbles at the top of the chats (the "circles" look). */
+export function StoryCircles({ meName, meAvatar, myCount, order, groups, viewed, people, avatars, officialId, onMine, onAdd, onOpen }: {
+  meName: string; meAvatar?: string | undefined; myCount: number
+  order: string[]; groups: Record<string, Item[]>; viewed: Set<string>
+  people: Record<string, P>; avatars: Record<string, string>; officialId: string | null
+  onMine: () => void; onAdd: () => void; onOpen: (id: string, index: number) => void
+}) {
+  const bubble = (ring: string, inner: React.ReactNode, label: string, onClick: () => void, key: string, badge?: React.ReactNode) =>
+    <button type="button" key={key} onClick={onClick} aria-label={label} style={{ flex: '0 0 auto', width: 72, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, background: 'none', border: 0, padding: 0, cursor: 'pointer', color: 'inherit' }}>
+      <span style={{ position: 'relative', width: 66, height: 66, borderRadius: '50%', padding: 3, background: ring, display: 'grid', placeItems: 'center' }}>
+        <span style={{ width: '100%', height: '100%', borderRadius: '50%', overflow: 'hidden', border: '2px solid var(--background)', display: 'grid', placeItems: 'center' }}>{inner}</span>
+        {badge}
+      </span>
+      <small style={{ maxWidth: 72, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 11, opacity: .85 }}>{label}</small>
+    </button>
+  if (!order.length && !myCount) return null
+  return <div dir="rtl" style={{ display: 'flex', gap: 12, overflowX: 'auto', padding: '8px 14px 12px', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none' }}>
+    {bubble(myCount ? UNSEEN : 'transparent', <Avatar name={meName} src={meAvatar} />, 'ستوريك', myCount ? onMine : onAdd, 'me',
+      <i onClick={e => { e.stopPropagation(); onAdd() }} style={{ position: 'absolute', insetInlineEnd: -2, bottom: -2, width: 22, height: 22, borderRadius: '50%', background: 'var(--primary, #7c5cff)', color: '#fff', display: 'grid', placeItems: 'center', border: '2px solid var(--background)' }}><Plus size={13} /></i>)}
+    {order.map(id => {
+      const lst = groups[id] ?? []; if (!lst.length) return null
+      const first = lst.findIndex(x => !viewed.has(x.id)); const allSeen = first < 0
+      const close = lst.some(x => x.audience_mode === 'only')
+      const isOff = id === officialId
+      return bubble(allSeen ? SEEN : close ? CLOSE : UNSEEN, isOff ? <OfficialAvatar size={60} /> : <Avatar name={nm(people[id])} src={avatars[id]} />, isOff ? 'FLUX' : nm(people[id]), () => onOpen(id, allSeen ? 0 : first), id)
+    })}
+  </div>
+}
+
+/* Close friends: my private list. A story sent to them is only seen by them (green ring). */
+export function CloseFriendsSheet({ me, friends, avatars, onApply, onClose }: {
+  me: string; friends: P[]; avatars: Record<string, string>; onApply: (ids: string[]) => void; onClose: () => void
+}) {
+  const [sel, setSel] = useState<string[]>([])
+  const [ready, setReady] = useState(false)
+  const [busy, setBusy] = useState(false)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const db = supabase as any
+
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      try { const r = await db.from('close_friends').select('friend_id').eq('owner_id', me); if (alive && !r.error) setSel(((r.data ?? []) as { friend_id: string }[]).map(x => x.friend_id)) } catch { /* table not installed yet */ }
+      if (alive) setReady(true)
+    })()
+    return () => { alive = false }
+  }, [me]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const flip = (id: string) => setSel(x => x.includes(id) ? x.filter(y => y !== id) : [...x, id])
+  async function save() {
+    setBusy(true)
+    try {
+      const d = await db.from('close_friends').delete().eq('owner_id', me)
+      if (d.error) throw new Error(d.error.message)
+      if (sel.length) { const i = await db.from('close_friends').insert(sel.map(f => ({ owner_id: me, friend_id: f }))); if (i.error) throw new Error(i.error.message) }
+      onApply(sel); onClose()
+    } catch { toast.error('تعذر حفظ القائمة. اتأكد إنك شغّلت ملف SQL الجديد (v13)') }
+    setBusy(false)
+  }
+  return <Sheet title="الأصدقاء المقربون" onClose={onClose}>
+    <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <p className="fx-vault-text">اختار اللي عاوزهم يشوفوا الستوري بتاعتك بس. بتظهر عندهم بحلقة خضراء.</p>
+      {!ready && <Loader2 className="spin" size={18} />}
+      {ready && friends.length === 0 && <p className="fx-empty">مفيش أصدقاء لسه.</p>}
+      {friends.map(f => <button type="button" key={f.id} className="fx-row clickable" onClick={() => flip(f.id)} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Avatar name={nm(f)} src={avatars[f.id]} small /><span className="grow">{nm(f)}</span>{sel.includes(f.id) && <Check size={16} />}
+      </button>)}
+      <button type="button" className="fx-primary wide" disabled={busy || sel.length === 0} onClick={() => void save()}>{busy ? <Loader2 size={16} className="spin" /> : null} حفظ واستخدام ({sel.length})</button>
+    </div>
+  </Sheet>
+}
