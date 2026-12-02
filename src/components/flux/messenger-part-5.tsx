@@ -14,7 +14,8 @@ import { useTyping } from '@/lib/flux/typing'
 import { VName } from './verified'
 import { Equalizer, TypingDots } from './fx-ui'
 import { getOfflineState, getServerOfflineState, subscribeOffline } from '@/lib/flux/offline'
-import { isStickerBody, stickerAudio, STORY_TOKEN, StoryRef, MentionText, MentionPicker } from './msg-extras'
+import { isStickerBody, stickerAudio, STORY_TOKEN, StoryRef, MentionText, MentionPicker, captionOf, CAPTION_MARK } from './msg-extras'
+import { MediaSendSheet } from './media-send'
 import { VoiceBubble, RecorderBar } from './voice'
 import { EmojiStickerPanel } from './stickers'
 import { StickerSoundButton } from './sticker-sound'
@@ -28,6 +29,7 @@ import { dayKey, dayLabel, label, friendlyBody, MediaImage, MediaVideo, FileAtta
 /** Part 5 of 6: the open chat (messages, composer, header). */
 export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
   const { selected, setSelectedId, setProfileFor, openModal, convName, convAvatar, startCall, tr, messagesAreaRef, handleScroll, setShowEmoji, setShowAttach, messages, user, reactions, lp, setActionFor, swipe, setReplyTo, people, avatars, setStickerFor, setLightbox, me, timeLabel, isRead, setReactionsFor, bottom, mentionIds, jumpMention, showDown, scrollDown, newBelow, replyTo, editing, setEditing, setInput, mentionQ, setMentionQ, taRef, showEmoji, sendSticker, showAttach, pickAttach, recSec, levels, stopRecording, isChannelReadOnly, fileRef, sendFile, input, sendText, startRecording, setShowAi, setMessages } = m
+  const [mediaDraft, setMediaDraft] = useState<File | null>(null)
   const offlineSt = useSyncExternalStore(subscribeOffline, getOfflineState, getServerOfflineState)
   const typing = useTyping(selected?.id, user?.id)
   useEffect(() => { typing.send(input.trim() ? 'typing' : 'stop') }, [input]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -129,6 +131,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
               {m.reply_to && (() => { const o = messages.find(x => x.id === m.reply_to); return <div style={{ borderInlineStart: '3px solid currentColor', padding: '2px 8px', marginBottom: 4, opacity: .75, fontSize: 12, borderRadius: 4 }}><b>{o ? (o.sender_id === user.id ? 'أنت' : label(people[o.sender_id])) : ''}</b><p style={{ margin: 0 }}>{o ? (o.deleted_at ? 'رسالة محذوفة' : (friendlyBody(o.body) || 'مرفق')) : 'رسالة غير متاحة'}</p></div> })()}
               {m.kind === 'image' && m.attachment_path && (isStickerBody(m.body) ? <div style={{ width: 150, position: 'relative' }}><MediaImage path={m.attachment_path} local={m._local} onOpen={() => { if (!m.id.startsWith('temp-')) setStickerFor(m) }} />{stickerAudio(m.body) && <StickerSoundButton path={stickerAudio(m.body)} />}</div> : <MediaImage path={m.attachment_path} local={m._local} onOpen={setLightbox} />)}
               {m.kind === 'video' && m.attachment_path && <MediaVideo path={m.attachment_path} local={m._local} />}
+              {(m.kind === 'image' || m.kind === 'video') && !isStickerBody(m.body) && captionOf(m.body) && <p style={{ margin: '6px 2px 0', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{captionOf(m.body)}</p>}
               {m.kind === 'voice' && m.attachment_path && <VoiceBubble path={m._local ?? m.attachment_path} mine={isMe} />}
               {m.kind === 'file' && m.attachment_path && <FileAttachment path={m.attachment_path} name={m.body} />}
               {m.kind === 'text' && (() => { const sm = STORY_TOKEN.exec(m.body); const body = sm ? m.body.replace(STORY_TOKEN, '') : m.body; return <>{sm && <StoryRef id={sm[1]!} />}<MentionText body={body} me={me?.username} /></> })()}
@@ -172,13 +175,14 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
         {editing && <div className="reply-preview"><div><span>{tr('editing')}</span><p>{editing.body}</p></div><IconButton label={tr('cancel')} onClick={() => { setEditing(null); setInput('') }}><X size={14} /></IconButton></div>}
         {mentionQ !== null && selected && selected.kind !== 'direct' && <MentionPicker query={mentionQ} members={selected.members.filter(id => id !== user.id)} people={people} avatars={avatars} onPick={h => { setInput(v => v.replace(/(^|\s)@([\w\u0600-\u06FF._-]*)$/, `$1@${h} `)); setMentionQ(null); taRef.current?.focus() }} />}
         {showEmoji && <EmojiStickerPanel userId={user.id} onEmoji={e => setInput(v => v + e)} onSticker={(p, a, au) => void sendSticker(p, a, au)} />}
-        {showAttach && <AttachPanel items={attachments.map(a => ({ id: a.id, label: tr(a.id), icon: a.icon, color: a.color }))} onPick={pickAttach} />}
+        {showAttach && <AttachPanel items={attachments.map(a => ({ id: a.id, label: tr(a.id), icon: a.icon, color: a.color }))} onPick={pickAttach} onLong={id => pickAttach(id, true)} />}
         {recSec >= 0 && <RecorderBar seconds={recSec} levels={levels} onCancel={() => stopRecording(false)} onSend={() => stopRecording(true)} cancelLabel={tr('cancel')} sendLabel={tr('send')} />}
         {isChannelReadOnly ? <div className="fx-readonly"><Radio size={16} /> {selected.channel ? 'القناة دي للقراءة فقط — المالك والمشرفين بس هما اللي بينشروا' : 'الأدمن بس هو اللي بيكتب في الروم ده'}</div> : <footer className={`chat-composer ${recSec >= 0 ? 'is-recording' : ''}`}>
           <div className="composer-tools">
-            <IconButton label="إيموجي" onClick={() => setShowEmoji(!showEmoji)}><Smile /></IconButton>
-            <IconButton label="مرفق" onClick={() => setShowAttach(!showAttach)}><Plus /></IconButton>
-            <input type="file" ref={fileRef} hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; void sendFile(f) }} />
+            <IconButton label="إيموجي" onClick={() => { setShowAttach(false); setShowEmoji(!showEmoji) }}><Smile /></IconButton>
+            <IconButton label="مرفق" onClick={() => { setShowEmoji(false); setShowAttach(!showAttach) }}><Plus /></IconButton>
+            <input type="file" ref={fileRef} hidden onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f && (f.type.startsWith('image/') || f.type.startsWith('video/'))) setMediaDraft(f); else void sendFile(f) }} />
+            {mediaDraft && <MediaSendSheet file={mediaDraft} to={convName(selected)} onClose={() => setMediaDraft(null)} onSend={(f, cap) => { setMediaDraft(null); void sendFile(f, undefined, cap ? CAPTION_MARK + cap : undefined) }} />}
           </div>
           {schedCount > 0 && <span className="fx-sched-clock"><IconButton label="رسائل مجدولة" onClick={() => setSchedBody('')}><Clock /></IconButton><b>{schedCount}</b></span>}
           <textarea
