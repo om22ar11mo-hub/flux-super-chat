@@ -164,7 +164,7 @@ export function useMessengerPart2(prev: Part1) {
     setAvatars(prev => ({ ...prev, ...av }))
     if (pending.length) await Promise.all(pending)
     setAvatars(prev => JSON.stringify(prev) === JSON.stringify(av) ? prev : av)
-    try { localStorage.setItem('flux-cache:' + uid, JSON.stringify({ convs: list, people: map, communities: commList, statuses: st.data ?? [], avatars: av, at: Date.now() })) } catch { /* storage full or unavailable */ }
+    try { localStorage.setItem('flux-cache:' + uid, JSON.stringify({ convs: list, people: map, communities: commList, statuses: st.data ?? [], friendships: fr.data ?? [], avatars: av, at: Date.now() })) } catch { /* storage full or unavailable */ }
     }
   }, [user])
 
@@ -176,13 +176,14 @@ export function useMessengerPart2(prev: Part1) {
   useEffect(() => {
     if (!user) return
     try {
-      const c = JSON.parse(localStorage.getItem('flux-cache:' + user.id) ?? 'null') as { convs?: Conv[]; people?: Record<string, Person>; communities?: Community[]; statuses?: Status[]; avatars?: Record<string, string>; at?: number } | null
+      const c = JSON.parse(localStorage.getItem('flux-cache:' + user.id) ?? 'null') as { convs?: Conv[]; people?: Record<string, Person>; communities?: Community[]; statuses?: Status[]; friendships?: Friendship[]; avatars?: Record<string, string>; at?: number } | null
       if (!c) return
       if (c.avatars && c.at && Date.now() - c.at < 20 * 3600 * 1000) setAvatars(prev => Object.keys(prev).length ? prev : c.avatars!)
       if (c.convs) setConvs(prev => prev.length ? prev : c.convs!)
       if (c.people) setPeople(prev => Object.keys(prev).length ? prev : c.people!)
       if (c.communities) setCommunities(prev => prev.length ? prev : c.communities!)
       if (c.statuses) setStatuses(prev => prev.length ? prev : c.statuses!)
+      if (c.friendships) setFriendships(prev => prev.length ? prev : c.friendships!)
     } catch { /* ignore a broken cache */ }
   }, [user?.id])
  // eslint-disable-line react-hooks/exhaustive-deps
