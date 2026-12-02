@@ -3,6 +3,7 @@ import type { MutableRefObject, RefObject } from 'react'
 import { Play, Pause, Volume2, VolumeX, Music, Search, Smartphone, Loader2, Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { Sheet } from './overlays'
+import { searchMusic } from '@/lib/flux/music.functions'
 
 /* ------------------------------------------------------------------ */
 /* FLUX video preview: our own controls instead of the browser's bar    */
@@ -43,8 +44,11 @@ export function FxVideoPreview({ src, videoRef, rangeRef }: { src: string; video
 export type MusicPick = { kind: 'file'; file: File; title: string } | { kind: 'url'; url: string; title: string }
 interface Track { id: string; name: string; artist: string; audio: string; image?: string }
 
-const KEY = (import.meta.env['VITE_JAMENDO_CLIENT_ID'] as string | undefined) ?? ''
 const MAX_AUDIO_MB = 10
+const MOODS: { label: string; term: string }[] = [
+  { label: 'مصري', term: 'اغاني مصرية' }, { label: 'عربي', term: 'اغاني عربية' }, { label: 'مهرجانات', term: 'مهرجانات' },
+  { label: 'Pop', term: 'pop hits' }, { label: 'Rap', term: 'rap' }, { label: 'Chill', term: 'chill' },
+]
 
 export function MusicSheet({ current, onPick, onClear, onClose }: { current?: string | null; onPick: (m: MusicPick) => void; onClear: () => void; onClose: () => void }) {
   const [q, setQ] = useState('')
@@ -57,22 +61,15 @@ export function MusicSheet({ current, onPick, onClear, onClose }: { current?: st
   useEffect(() => () => { au.current?.pause() }, [])
 
   useEffect(() => {
-    if (!KEY) return
-    const ctl = new AbortController()
+    let alive = true
+    const term = q.trim() || MOODS[0]!.term
     const h = window.setTimeout(async () => {
       setBusy(true)
-      try {
-        const u = new URL('https://api.jamendo.com/v3.0/tracks/')
-        u.searchParams.set('client_id', KEY); u.searchParams.set('format', 'json'); u.searchParams.set('limit', '25')
-        u.searchParams.set('audioformat', 'mp32'); u.searchParams.set('include', 'musicinfo')
-        if (q.trim()) u.searchParams.set('search', q.trim()); else u.searchParams.set('order', 'popularity_week')
-        const r = await fetch(u, { signal: ctl.signal })
-        const j = await r.json() as { results?: { id: string; name: string; artist_name: string; audio: string; image?: string }[] }
-        setTracks((j.results ?? []).filter(x => x.audio).map(x => ({ id: x.id, name: x.name, artist: x.artist_name, audio: x.audio, ...(x.image ? { image: x.image } : {}) })))
-      } catch (e) { if ((e as { name?: string }).name !== 'AbortError') setTracks([]) }
-      setBusy(false)
-    }, q ? 420 : 0)
-    return () => { window.clearTimeout(h); ctl.abort() }
+      try { const r = await searchMusic({ data: { q: term } }); if (alive) setTracks(r) }
+      catch { if (alive) { setTracks([]); toast.error('تعذر البحث عن الأغاني، جرّب تاني') } }
+      if (alive) setBusy(false)
+    }, q ? 450 : 0)
+    return () => { alive = false; window.clearTimeout(h) }
   }, [q])
 
   function preview(t: Track) {
@@ -95,11 +92,12 @@ export function MusicSheet({ current, onPick, onClear, onClose }: { current?: st
     <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <button type="button" className="fx-chip" style={{ justifyContent: 'center', padding: '12px 14px' }} onClick={() => file.current?.click()}><Smartphone size={16} /> اختار أغنية من موبايلك</button>
       {current && <button type="button" className="fx-chip" style={{ justifyContent: 'center', padding: '10px 14px' }} onClick={() => { onClear(); onClose() }}>إزالة الأغنية: {current}</button>}
-      {KEY ? <>
+      <>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 14px', height: 44, borderRadius: 22, background: 'var(--glass)', border: '1px solid var(--glass-brd)' }}>
           <Search size={16} /><input value={q} onChange={e => setQ(e.target.value)} placeholder="ابحث عن أغنية أو فنان…" style={{ flex: 1, minWidth: 0, background: 'transparent', border: 0, outline: 'none', color: 'inherit', fontSize: 15 }} />
           {busy && <Loader2 size={16} className="spin" />}
         </label>
+        <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>{MOODS.map(m => <button key={m.label} type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setQ(m.term)}>{m.label}</button>)}</div>
         <div style={{ maxHeight: '42vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
           {!busy && tracks.length === 0 && <p className="fx-empty">مفيش نتائج</p>}
           {tracks.map(t => <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px', borderRadius: 16, background: 'var(--glass)' }}>
@@ -108,8 +106,8 @@ export function MusicSheet({ current, onPick, onClear, onClose }: { current?: st
             <button type="button" className="fx-chip" aria-label="اختيار" onClick={() => { au.current?.pause(); onPick({ kind: 'url', url: t.audio, title: `${t.name} — ${t.artist}`.slice(0, 80) }); onClose() }}><Check size={15} /> اختار</button>
           </div>)}
         </div>
-        <small style={{ opacity: .6, textAlign: 'center' }}>موسيقى مرخّصة من Jamendo</small>
-      </> : <p style={{ opacity: .7, fontSize: 13, textAlign: 'center', margin: 0 }}><Music size={14} style={{ verticalAlign: 'middle' }} /> البحث في مكتبة موسيقى يتفعّل بعد إضافة مفتاح Jamendo المجاني. لحد ما تضيفه، اختار من موبايلك.</p>}
+        <small style={{ opacity: .6, textAlign: 'center' }}>مقاطع معاينة 30 ثانية من iTunes و Deezer</small>
+      </>
     </div>
     <input ref={file} hidden type="file" accept="audio/*" onChange={e => { fromPhone(e.target.files?.[0]); e.target.value = '' }} />
   </Sheet>
