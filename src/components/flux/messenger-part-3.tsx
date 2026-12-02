@@ -3,7 +3,8 @@ import { supabase } from '@/integrations/supabase/client'
 import { signOutLogged } from '@/lib/flux/signout-log'
 import { toast } from 'sonner'
 import { notifyMessage } from '@/lib/flux/push.functions'
-import { stickerBody } from './msg-extras'
+import { stickerBody, animShapeOfPath } from './msg-extras'
+import { reportUpload } from './video-player'
 import { mediaKind, uploadMedia } from '@/lib/flux/media'
 import { type CallKind } from './call'
 import { usernameSchema } from '@/lib/flux/rules'
@@ -72,7 +73,8 @@ async function sendText() {
         if (up.path) audioAtt = up.path
       }
     }
-    await sendFile(new File([dl.data], `sticker.${ext}`, { type: dl.data.type || 'image/webp' }), 'image', stickerBody(author, audioAtt))
+    const anim = animShapeOfPath(path)
+    await sendFile(new File([dl.data], `sticker.${ext}`, { type: dl.data.type || (anim ? (ext === 'mp4' ? 'video/mp4' : 'video/webm') : 'image/webp') }), 'image', stickerBody(author, audioAtt, anim ?? false))
   }
 
   async function sendFile(file: File | undefined, forceKind?: string, bodyOverride?: string) {
@@ -107,7 +109,7 @@ async function sendText() {
 
   // 2. الرفع في السيرفر في الخلفية مع تمرير convId لسياسة الأمان RLS
   try {
-    const up = await uploadMedia(file, user.id, convId)
+    const up = await uploadMedia(file, user.id, convId, 'attachments', pct => reportUpload(tempId, pct))
     if (!up.path) {
       toast.error(`تعذر رفع الملف: ${up.error ?? 'حاول مرة أخرى'}`)
       setMessages(prev => prev.filter(m => m.id !== tempId))
