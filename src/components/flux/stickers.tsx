@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as RPointerEvent } from 'react'
-import { ImagePlus, Loader2, Plus, Trash2, Star, Pencil, Bookmark } from 'lucide-react'
+import { ImagePlus, Loader2, Plus, Trash2, Star, Pencil, Bookmark, Volume2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { useSignedUrl } from '@/lib/flux/media'
 import { Sheet } from './overlays'
 import { stickerAuthor, stickerAuthorRaw } from './msg-extras'
+import { StickerSoundPicker, sndExt, type StickerSnd } from './sticker-sound'
 
 // user_stickers is not in the generated types
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -24,15 +25,22 @@ const CATS: { id: string; icon: string; name: string; list: string[] }[] = [
   { id: 'flags', icon: '🏳️', name: 'أعلام', list: split('🇪🇬 🇸🇦 🇦🇪 🇶🇦 🇰🇼 🇧🇭 🇴🇲 🇯🇴 🇱🇧 🇸🇾 🇮🇶 🇵🇸 🇾🇪 🇱🇾 🇸🇩 🇹🇳 🇩🇿 🇲🇦 🇲🇷 🇸🇴 🇹🇷 🇮🇷 🇺🇸 🇬🇧 🇫🇷 🇩🇪 🇮🇹 🇪🇸 🇧🇷 🇦🇷 🇯🇵 🇰🇷 🇨🇳 🇮🇳 🇷🇺 🏁 🚩 🏴') },
 ]
 
-type SRow = { id: string; path: string; author?: string | null; favorite?: boolean | null }
+type SRow = { id: string; path: string; author?: string | null; favorite?: boolean | null; audio_path?: string | null }
 
 /** Upload a finished sticker image and register it in the user's collection. Returns an error text or null. */
-export async function storeSticker(userId: string, out: Blob, author: string | null, favorite = false): Promise<string | null> {
+export async function storeSticker(userId: string, out: Blob, author: string | null, favorite = false, snd: StickerSnd | null = null): Promise<string | null> {
   const ext = out.type === 'image/webp' ? 'webp' : out.type === 'image/jpeg' ? 'jpg' : 'png'
   const path = `${userId}/${crypto.randomUUID()}.${ext}`
   const up = await supabase.storage.from('stickers').upload(path, out, { contentType: out.type })
   if (up.error) return `فشل الرفع: ${up.error.message}`
-  let r = await db.from('user_stickers').insert({ path, author, favorite })
+  let audio_path: string | null = null
+  if (snd) {
+    audio_path = `${userId}/${crypto.randomUUID()}.snd.${sndExt(snd.blob.type)}`
+    const ua = await supabase.storage.from('stickers').upload(audio_path, snd.blob, { contentType: snd.blob.type || 'audio/webm' })
+    if (ua.error) { await supabase.storage.from('stickers').remove([path]); return `فشل رفع الصوت: ${ua.error.message}` }
+  }
+  let r = await db.from('user_stickers').insert({ path, author, favorite, ...(audio_path ? { audio_path } : {}) })
+  if (r.error && audio_path) { await supabase.storage.from('stickers').remove([path, audio_path]); return 'شغّل ملف SQL الجديد (v13) عشان صوت الاستيكر يشتغل' }
   if (r.error) r = await db.from('user_stickers').insert({ path }) // older table without author/favorite columns
   if (r.error) { await supabase.storage.from('stickers').remove([path]); return `تعذر حفظ الملصق: ${r.error.message}` }
   return null
@@ -45,13 +53,14 @@ function StickerThumb({ s, onClick, onDelete, onFav }: { s: SRow; onClick: () =>
     <button type="button" aria-label="ملصق" onClick={onClick} style={{ width: 72, height: 72, background: 'none', border: 0, padding: 0, cursor: 'pointer' }}>
       {url ? <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : <Loader2 size={18} className="spin" />}
     </button>
+    {s.audio_path && <span aria-label="فيه صوت" style={{ position: 'absolute', bottom: 0, insetInlineEnd: 0, width: 20, height: 20, borderRadius: '50%', background: 'rgba(0,0,0,.6)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}><Volume2 size={11} /></span>}
     <button type="button" aria-label="حذف" onClick={onDelete} style={{ ...round, top: -4, insetInlineEnd: -4 }}><Trash2 size={11} /></button>
     <button type="button" aria-label="مفضلة" onClick={onFav} style={{ ...round, top: -4, insetInlineStart: -4, color: s.favorite ? '#ffd400' : '#fff' }}><Star size={12} fill={s.favorite ? '#ffd400' : 'none'} /></button>
   </div>
 }
 
 /** Emoji panel with categories + stickers tab (create from a photo, like WhatsApp). */
-export function EmojiStickerPanel({ userId, onEmoji, onSticker }: { userId: string; onEmoji: (e: string) => void; onSticker: (path: string, author: string | null) => void }) {
+export function EmojiStickerPanel({ userId, onEmoji, onSticker }: { userId: string; onEmoji: (e: string) => void; onSticker: (path: string, author: string | null, audioPath?: string | null) => void }) {
   const [tab, setTab] = useState<'emoji' | 'stickers'>('emoji')
   const [cat, setCat] = useState('smileys')
   const [mine, setMine] = useState<SRow[]>([])
@@ -59,7 +68,8 @@ export function EmojiStickerPanel({ userId, onEmoji, onSticker }: { userId: stri
   const [maker, setMaker] = useState(false)
 
   const load = useCallback(async () => {
-    let r = await db.from('user_stickers').select('id,path,author,favorite').order('created_at', { ascending: false }).limit(200)
+    let r = await db.from('user_stickers').select('id,path,author,favorite,audio_path').order('created_at', { ascending: false }).limit(200)
+    if (r.error) r = await db.from('user_stickers').select('id,path,author,favorite').order('created_at', { ascending: false }).limit(200)
     if (r.error) r = await db.from('user_stickers').select('id,path').order('created_at', { ascending: false }).limit(200)
     setMine((r.data ?? []) as SRow[])
   }, [])
@@ -102,7 +112,7 @@ export function EmojiStickerPanel({ userId, onEmoji, onSticker }: { userId: stri
       </div>
       {shown.length === 0 && <p className="fx-vault-text">{onlyFav ? 'مفيش ملصقات في المفضلة لسه.' : 'لسه معندكش ملصقات. اضغط «إنشاء ملصق» وجرّب.'}</p>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        {shown.map(s => <StickerThumb key={s.id} s={s} onClick={() => onSticker(s.path, s.author ?? null)} onDelete={() => void del(s)} onFav={() => void fav(s)} />)}
+        {shown.map(s => <StickerThumb key={s.id} s={s} onClick={() => onSticker(s.path, s.author ?? null, s.audio_path ?? null)} onDelete={() => void del(s)} onFav={() => void fav(s)} />)}
       </div>
     </>}
     {maker && <StickerMaker userId={userId} onClose={() => setMaker(false)} onSaved={() => { setMaker(false); void load() }} />}
@@ -212,6 +222,7 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
   const [tpos, setTpos] = useState<Pt>({ x: SIZE / 2, y: 430 })
   const [author, setAuthor] = useState(() => { if (initialAuthor !== undefined) return initialAuthor; try { return localStorage.getItem(AUTHOR_KEY) ?? '' } catch { return '' } })
   const [busy, setBusy] = useState(false)
+  const [snd, setSnd] = useState<StickerSnd | null>(null)
   const cv = useRef<HTMLCanvasElement>(null)
   const pick = useRef<HTMLInputElement>(null)
   const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
@@ -294,7 +305,7 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
       const out = blob && blob.type === 'image/webp' ? blob : await new Promise<Blob | null>(res => c.toBlob(b => res(b), 'image/png'))
       if (!out) { toast.error('تعذر إنشاء الملصق'); return }
       const name = author.trim().slice(0, 30)
-      const err = await storeSticker(userId, out, name || null)
+      const err = await storeSticker(userId, out, name || null, false, snd)
       if (err) { toast.error(err); return }
       try { localStorage.setItem(AUTHOR_KEY, name) } catch { /* ignore */ }
       toast.success('اتعمل الملصق'); onSaved()
@@ -327,6 +338,7 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}><small>الحجم</small><input type="range" min={24} max={140} value={tsize} onChange={e => setTsize(Number(e.target.value))} style={{ flex: 1 }} /><button type="button" className="fx-chip" aria-pressed={outline} style={on(outline)} onClick={() => setOutline(v => !v)}>حدود</button></label>
           <small style={{ opacity: .75 }}>اسحب الكتابة على الصورة لتحريكها.</small>
         </>}
+        <StickerSoundPicker value={snd} onChange={setSnd} />
         <div className="fx-pw" style={{ width: '100%' }}><input value={author} maxLength={30} placeholder="اسم صانع الملصق (لو فاضي هيظهر FLUX)" onChange={e => setAuthor(e.target.value)} /></div>
         <button type="button" className="fx-primary wide" disabled={busy} onClick={() => void save()}>{busy ? 'جاري الحفظ…' : 'حفظ الملصق'}</button>
       </>}
