@@ -39,3 +39,38 @@ export async function trimVideo(file: File, start: number, end: number, onProgre
     return new File(chunks, `${base}-trim.${type.includes('mp4') ? 'mp4' : 'webm'}`, { type })
   } finally { URL.revokeObjectURL(url) }
 }
+
+/** Take only the SOUND of [start, end] of a video (used for sticker sounds). The clip is played silently into a recorder, so it takes as long as the clip. */
+export async function extractAudio(file: File, start: number, end: number, onProgress?: (p: number) => void): Promise<Blob> {
+  const url = URL.createObjectURL(file)
+  const v = document.createElement('video')
+  v.src = url; v.playsInline = true; v.preload = 'auto'
+  const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+  const ctx = new AC()
+  try {
+    await waitFor(v, 'loadedmetadata')
+    if (typeof MediaRecorder === 'undefined') throw new Error('المتصفح ده مش بيدعم استخراج الصوت')
+    const dest = ctx.createMediaStreamDestination()
+    ctx.createMediaElementSource(v).connect(dest) // not connected to the speakers: silent
+    await ctx.resume()
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(m => MediaRecorder.isTypeSupported(m))
+    const rec = new MediaRecorder(dest.stream, mime ? { mimeType: mime } : undefined)
+    const chunks: Blob[] = []
+    rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }
+    const stopped = new Promise<void>(res => { rec.onstop = () => res() })
+    const seeked = waitFor(v, 'seeked'); v.currentTime = start; await seeked
+    rec.start(300)
+    await v.play()
+    await new Promise<void>(res => {
+      const tick = () => {
+        onProgress?.(Math.min(1, Math.max(0, (v.currentTime - start) / Math.max(0.1, end - start))))
+        if (v.currentTime >= end || v.ended) { v.removeEventListener('timeupdate', tick); v.removeEventListener('ended', tick); res() }
+      }
+      v.addEventListener('timeupdate', tick); v.addEventListener('ended', tick)
+    })
+    v.pause(); rec.stop(); await stopped
+    const blob = new Blob(chunks, { type: (rec.mimeType || mime || 'audio/webm').split(';')[0] ?? 'audio/webm' })
+    if (blob.size < 500) throw new Error('الفيديو ده مفيهوش صوت')
+    return blob
+  } finally { URL.revokeObjectURL(url); void ctx.close().catch(() => undefined) }
+}
