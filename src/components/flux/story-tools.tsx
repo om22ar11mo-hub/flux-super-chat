@@ -65,7 +65,7 @@ export function MusicSheet({ current, onPick, onClear, onClose }: { current?: st
     const term = q.trim() || MOODS[0]!.term
     const h = window.setTimeout(async () => {
       setBusy(true)
-      try { const r = await searchMusic({ data: { q: term } }); if (alive) setTracks(r) }
+      try { const r = await searchMusic({ data: { q: term } }); if (alive) setTracks(r.tracks) }
       catch { if (alive) { setTracks([]); toast.error('تعذر البحث عن الأغاني، جرّب تاني') } }
       if (alive) setBusy(false)
     }, q ? 450 : 0)
