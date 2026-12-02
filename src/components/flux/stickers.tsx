@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as RPointerEvent } from 'react'
-import { ImagePlus, Loader2, Plus, Trash2, Star, Pencil, Bookmark, Volume2, Camera, Type as TypeIcon } from 'lucide-react'
+import { ImagePlus, Loader2, Plus, Trash2, Star, Pencil, Bookmark, Volume2, Camera, Film, Type as TypeIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { useSignedUrl } from '@/lib/flux/media'
@@ -223,20 +223,51 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
   const [author, setAuthor] = useState(() => { if (initialAuthor !== undefined) return initialAuthor; try { return localStorage.getItem(AUTHOR_KEY) ?? '' } catch { return '' } })
   const [busy, setBusy] = useState(false)
   const [snd, setSnd] = useState<StickerSnd | null>(null)
+  const [videoFile, setVideoFile] = useState<File | null>(null)
+  const [videoSrc, setVideoSrc] = useState('')
   const cv = useRef<HTMLCanvasElement>(null)
   const pick = useRef<HTMLInputElement>(null)
   const camRef = useRef<HTMLInputElement>(null)
-  const pickLong = useRef(false); const pickTimer = useRef(0)
+  const videoPick = useRef<HTMLInputElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
   const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null)
   const drawing = useRef(false)
 
   function load(f?: File) {
     if (!f || !f.type.startsWith('image/')) return
+    setVideoFile(null); setVideoSrc('')
     const u = URL.createObjectURL(f); const i = new Image()
     i.onload = () => { setImg(i); setOff({ x: 0, y: 0 }); setZoom(1); setFree([]); setFreeDone(false) }
     i.onerror = () => toast.error('تعذر فتح الصورة')
     i.src = u
   }
+  function loadVideo(f?: File) {
+    if (!f) return
+    if (!f.type.startsWith('video/')) { toast.error('اختار فيديو'); return }
+    setVideoFile(f); setVideoSrc(URL.createObjectURL(f)); setImg(null); setSnd(null)
+  }
+  function captureFrame() {
+    const video = videoRef.current
+    if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) {
+      toast.error('شغّل الفيديو أو انتظر تحميله ثم اختر اللقطة')
+      return
+    }
+    const frame = document.createElement('canvas')
+    const scale = Math.min(1, SIZE / Math.max(video.videoWidth, video.videoHeight))
+    frame.width = Math.max(1, Math.round(video.videoWidth * scale))
+    frame.height = Math.max(1, Math.round(video.videoHeight * scale))
+    const ctx = frame.getContext('2d')
+    if (!ctx) { toast.error('تعذر تجهيز لقطة الفيديو'); return }
+    ctx.drawImage(video, 0, 0, frame.width, frame.height)
+    const image = new Image()
+    image.onload = () => { setImg(image); setOff({ x: 0, y: 0 }); setZoom(1); setFree([]); setFreeDone(false); setShape('round'); setTab('shape') }
+    image.onerror = () => toast.error('تعذر استخدام لقطة الفيديو')
+    try { image.src = frame.toDataURL('image/png') } catch { toast.error('تعذر استخدام لقطة الفيديو') }
+  }
+  useEffect(() => {
+    if (!videoSrc) return
+    return () => URL.revokeObjectURL(videoSrc)
+  }, [videoSrc])
   useEffect(() => { if (initialFile) load(initialFile) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const draw = useCallback(() => {
@@ -299,6 +330,7 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
   }
   /** text-only sticker: a colourful background, then write on it */
   function startText() {
+    setVideoFile(null); setVideoSrc('')
     const c = document.createElement('canvas'); c.width = SIZE; c.height = SIZE
     const ctx = c.getContext('2d')!; const g = ctx.createLinearGradient(0, 0, SIZE, SIZE)
     const pal = [['#7c6df2', '#c084fc'], ['#f97316', '#ec4899'], ['#0ea5e9', '#22d3ee'], ['#10b981', '#84cc16'], ['#e11d48', '#f59e0b']][Math.floor(Math.random() * 5)]!
@@ -332,12 +364,15 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
         {[
           { k: 'cam', I: Camera, t: 'كاميرا', on: () => camRef.current?.click() },
           { k: 'txt', I: TypeIcon, t: 'نص', on: startText },
-          { k: 'gal', I: ImagePlus, t: 'المعرض', on: () => { if (pickLong.current) { pickLong.current = false; return } const el = pick.current; if (el) { el.accept = 'image/*'; el.click() } } },
+          { k: 'gal', I: ImagePlus, t: 'الصور', on: () => pick.current?.click() },
+          { k: 'video', I: Film, t: 'فيديو', on: () => videoPick.current?.click() },
         ].map(x => <button key={x.k} type="button" onClick={x.on}
-          onPointerDown={x.k === 'gal' ? () => { pickLong.current = false; window.clearTimeout(pickTimer.current); pickTimer.current = window.setTimeout(() => { pickLong.current = true; const el = pick.current; if (el) { el.accept = ''; el.click() } }, 450) } : undefined}
-          onPointerUp={() => window.clearTimeout(pickTimer.current)} onPointerLeave={() => window.clearTimeout(pickTimer.current)} onContextMenu={e => e.preventDefault()}
           style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, background: 'none', border: 0, color: 'inherit', cursor: 'pointer' }}>
-          <span style={{ width: 76, height: 76, borderRadius: 26, display: 'grid', placeItems: 'center', background: 'var(--glass)', border: '1px solid var(--glass-brd)' }}><x.I size={28} /></span><small>{x.t}</small></button>)}
+          <span style={{ width: 64, height: 64, borderRadius: 22, display: 'grid', placeItems: 'center', background: 'var(--glass)', border: '1px solid var(--glass-brd)' }}><x.I size={26} /></span><small>{x.t}</small></button>)}
+      </div>}
+      {videoSrc && <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
+        <video ref={videoRef} src={videoSrc} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: '24vh', objectFit: 'contain', borderRadius: 12, background: 'var(--glass)' }} />
+        <button type="button" className="fx-chip" style={{ justifyContent: 'center' }} onClick={captureFrame}><ImagePlus size={15} /> استخدم اللقطة الحالية</button>
       </div>}
       {img && <>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -358,11 +393,12 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%' }}><small>الحجم</small><input type="range" min={24} max={140} value={tsize} onChange={e => setTsize(Number(e.target.value))} style={{ flex: 1 }} /><button type="button" className="fx-chip" aria-pressed={outline} style={on(outline)} onClick={() => setOutline(v => !v)}>حدود</button></label>
           <small style={{ opacity: .75 }}>اسحب الكتابة على الصورة لتحريكها.</small>
         </>}
-        <StickerSoundPicker value={snd} onChange={setSnd} />
+        <StickerSoundPicker value={snd} onChange={setSnd} sourceVideo={videoFile} />
         <div className="fx-pw" style={{ width: '100%' }}><input value={author} maxLength={30} placeholder="اسم صانع الملصق (لو فاضي هيظهر FLUX)" onChange={e => setAuthor(e.target.value)} /></div>
-        <button type="button" className="fx-primary wide" disabled={busy} onClick={() => void save()}>{busy ? 'جاري الحفظ…' : 'حفظ الملصق'}</button>
+        <button type="button" className="fx-primary wide" disabled={busy || !img} onClick={() => void save()}>{busy ? 'جاري الحفظ…' : 'حفظ الملصق'}</button>
       </>}
       <input ref={pick} hidden type="file" accept="image/*" onChange={e => { load(e.target.files?.[0]); e.target.value = '' }} />
+      <input ref={videoPick} hidden type="file" accept="video/*" onChange={e => { loadVideo(e.target.files?.[0]); e.target.value = '' }} />
       <input ref={camRef} hidden type="file" accept="image/*" capture="environment" onChange={e => { load(e.target.files?.[0]); e.target.value = '' }} />
     </div>
   </Sheet>

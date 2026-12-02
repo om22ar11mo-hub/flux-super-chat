@@ -14,7 +14,7 @@ export type StickerSnd = { blob: Blob; secs: number }
 export const sndExt = (type: string): string => /mp4|m4a|aac/.test(type) ? 'm4a' : /mpeg|mp3/.test(type) ? 'mp3' : /ogg/.test(type) ? 'ogg' : /wav/.test(type) ? 'wav' : 'webm'
 
 /** Record (up to 10 s) or pick a short sound for the sticker, listen to it, remove it. */
-export function StickerSoundPicker({ value, onChange }: { value: StickerSnd | null; onChange: (v: StickerSnd | null) => void }) {
+export function StickerSoundPicker({ value, onChange, sourceVideo }: { value: StickerSnd | null; onChange: (v: StickerSnd | null) => void; sourceVideo?: File | null }) {
   const [rec, setRec] = useState(false)
   const [secs, setSecs] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -84,7 +84,7 @@ export function StickerSoundPicker({ value, onChange }: { value: StickerSnd | nu
       <button type="button" className="fx-chip" aria-label="حذف الصوت" onClick={() => { au.current?.pause(); setPlaying(false); onChange(null) }}><Trash2 size={15} /></button>
     </> : <>
       <button type="button" className="fx-chip" onClick={() => void start()}><Mic size={15} /> سجّل صوت (لحد {MAX_SND} ث)</button>
-      <button type="button" className="fx-chip" onClick={() => vfile.current?.click()}><Film size={15} /> من فيديو</button>
+      <button type="button" className="fx-chip" onClick={() => sourceVideo ? setVid(sourceVideo) : vfile.current?.click()}><Film size={15} /> {sourceVideo ? 'صوت من نفس الفيديو' : 'من فيديو'}</button>
       <button type="button" className="fx-chip" onClick={() => file.current?.click()}><FileAudio size={15} /> ملف صوت</button>
     </>}
     <input ref={file} hidden type="file" accept="audio/*" onChange={e => { fromFile(e.target.files?.[0]); e.target.value = '' }} />

@@ -12,3 +12,5 @@
 - [ ] Complete delivery/read receipts, presence, group creation, membership management, broadcasts readback, full analytics and administrative password reset — follow-up implementation remains.
 - [ ] Exact reference artwork matching and legal copy approval — brand artwork and approved terms/privacy needed.
 - [ ] Review, reconcile, and apply the three uploaded FLUX batches, including their database changes, then validate the integrated app.
+- [ ] Change the Story label to the exact wording requested; waiting for the user's clarification.
+- [ ] Allow creating a still sticker from a phone video frame and optionally attach audio from that same clip.
