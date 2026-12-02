@@ -14,6 +14,7 @@ import { usePrivacy, fetchVerified } from '@/lib/flux/privacy'
 import { VName, VerifiedBadge } from '@/components/flux/verified'
 import type { PhotoVis } from '@/lib/flux/privacy'
 import { FxSwitch, FxLoading } from '@/components/flux/fx-ui'
+import { useViewPrefs, setViewPrefs } from '@/lib/flux/viewprefs'
 import { signedUrl } from '@/lib/flux/media'
 import { useI18n } from '@/lib/flux/i18n'
 import { SupportSheet } from '@/components/flux/inbox'
@@ -248,6 +249,7 @@ function PrivacyPanel({ uid }: { uid: string }) {
 /** Text size + chat wallpaper (own photo, blur, dimming, slow motion). Saved on this device. */
 function AppearancePanel() {
   const a = useAppearance()
+  const vp = useViewPrefs()
   const [busy, setBusy] = useState(false)
   async function pick(f?: File) {
     if (!f) return
@@ -259,6 +261,10 @@ function AppearancePanel() {
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 14 }}>
     <h4 style={{ margin: 0 }}>حجم الخط في المحادثات</h4>
     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><small>أ</small><input type="range" min={0.85} max={1.4} step={0.05} value={a.fontScale} onChange={e => setAppearance({ fontScale: Number(e.target.value) })} style={{ flex: 1 }} /><b style={{ fontSize: 20 }}>أ</b><small style={{ minWidth: 38 }}>{Math.round(a.fontScale * 100)}%</small></div>
+    <h4 style={{ margin: '8px 0 0' }}>شكل قايمة الشاتات</h4>
+    <FxSwitch on={vp.storyStyle === 'circles'} label="عرض الستوري دواير فوق الشاتات (زي إنستجرام)" onChange={v => setViewPrefs({ storyStyle: v ? 'circles' : 'list' })} />
+    <FxSwitch on={!vp.hideSuggest} label="إظهار الأشخاص اللي ضفتهم وماكلمتهمش" onChange={v => setViewPrefs({ hideSuggest: !v })} />
+    <FxSwitch on={!vp.hideOfficial} label="إظهار شات FLUX الرسمي (لو اتقفل بيرجع لوحده لما يجيلك جديد)" onChange={v => setViewPrefs({ hideOfficial: !v })} />
     <h4 style={{ margin: '8px 0 0' }}>خلفية المحادثة</h4>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       <label className="acct-save" style={{ cursor: 'pointer', display: 'inline-block', textAlign: 'center' }}>{busy ? 'جاري التجهيز…' : a.wallpaper ? 'تغيير الصورة' : 'اختيار صورة من الجهاز'}<input hidden type="file" accept="image/*" onChange={e => { void pick(e.target.files?.[0]); e.target.value = '' }} /></label>
