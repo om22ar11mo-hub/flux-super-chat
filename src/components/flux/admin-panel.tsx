@@ -46,6 +46,7 @@ import { AdminSupport, AdminBroadcast, AdminAi } from './admin-extra'
 import { AdminFeatures } from './admin-features'
 import { AdminInboxPage } from './admin-inbox'
 import { toast } from 'sonner'
+import { FxVideoInline } from './video-player'
 
 function UserSince({ c, l, o }: { c: string | null; l: string | null; o?: string | null }) {
   if (!c) return null
@@ -85,7 +86,7 @@ const sections = [
   { id: 'reports', label: 'البلاغات والمراجعة', icon: Flag },
   { id: 'communities', label: 'المجتمعات والقنوات', icon: Radio },
   { id: 'notifications', label: 'إشعارات عامة', icon: Bell },
-  { id: 'official', label: 'ستوري FLUX الرسمي', icon: BadgeCheck },
+  { id: 'official', label: 'حالة FLUX الرسمية', icon: BadgeCheck },
   { id: 'verify', label: 'التوثيق ✔', icon: BadgeCheck },
   { id: 'devices', label: 'الأجهزة المرتبطة', icon: Smartphone },
   { id: 'parental', label: 'الرقابة الأبوية', icon: Shield },
@@ -242,7 +243,7 @@ export function AdminPanel() {
           ...(media_path ? { media_path, media_kind } : {}),
         },
       })
-      toast.success('اتنشرت الستوري الرسمية')
+      toast.success('اتنشرت الحالة الرسمية')
       setStoryText('')
       setStoryFile(null)
       void load()
@@ -295,7 +296,7 @@ export function AdminPanel() {
     }
   }
   async function officialDelete(id: string) {
-    if (!window.confirm('تحذف الستوري دي؟')) return
+    if (!window.confirm('تحذف الحالة دي؟')) return
     try {
       await officialFn({ data: { action: 'delete', id } })
       toast.success('اتحذفت')
@@ -1152,20 +1153,20 @@ export function AdminPanel() {
         ) : section === 'official' ? (
           <>
             <p className="subtle">
-              ستوري من حساب FLUX الرسمي. محدش يقدر يرد عليها ولا يعمل لايك، وانت تشوف مين شافها فعلاً.
+              حالة من حساب FLUX الرسمي. محدش يقدر يرد عليها ولا يعمل لايك، وانت تشوف مين شافها فعلاً.
             </p>
             <div className="broadcast-form" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <label className="field">
-                نص الستوري
+                نص الحالة
                 <textarea
                   value={storyText}
                   maxLength={700}
                   onChange={(e) => setStoryText(e.target.value)}
-                  placeholder="اكتب نص الستوري…"
+                  placeholder="اكتب نص الحالة…"
                 />
               </label>
               <label className="field">
-                لون الخلفية (للستوري النصية)
+                لون الخلفية (للحالة النصية)
                 <input type="color" value={storyBg} onChange={(e) => setStoryBg(e.target.value)} />
               </label>
               <label className="field">
@@ -1180,11 +1181,11 @@ export function AdminPanel() {
                 disabled={posting || (!storyText.trim() && !storyFile)}
                 onClick={() => void officialPost()}
               >
-                {posting ? 'جاري النشر…' : 'نشر الستوري الرسمية'}
+                {posting ? 'جاري النشر…' : 'نشر الحالة الرسمية'}
               </Button>
             </div>
-            <h2>الستوريات المنشورة ({data.officialStories.length})</h2>
-            {!data.officialStories.length && <p className="subtle">لسه ما نشرتش ستوري رسمية.</p>}
+            <h2>الحالات المنشورة ({data.officialStories.length})</h2>
+            {!data.officialStories.length && <p className="subtle">لسه ما نشرتش حالة رسمية.</p>}
             {data.officialStories.map((st) => (
               <div
                 className="admin-content-row"
@@ -1471,7 +1472,7 @@ data.team.find((x) => x.role === 'general_manager' && x.user_id === t.user_id)
                     ) : url && kind === 'image' ? (
                       <img src={url} alt="مرفق" className="report-media" />
                     ) : url && kind === 'video' ? (
-                      <video controls src={url} className="report-media" />
+                      <FxVideoInline src={url} />
                     ) : url ? (
                       <a href={url} target="_blank" rel="noopener noreferrer">
                         {String(m?.['body'] ?? '')}
