@@ -136,3 +136,7 @@ export function StoryRef({ id }: { id: string }) {
     <small style={{ opacity: .8 }}>{st ? 'رد على حالة' : 'حالة انتهت'}</small>
   </div>
 }
+
+/** A photo / video caption is stored in the message body behind an invisible mark, so a plain file name is never shown as a caption. */
+export const CAPTION_MARK = '\u2063'
+export const captionOf = (b: string | null | undefined): string => (b && b.startsWith(CAPTION_MARK) ? b.slice(1) : '')
