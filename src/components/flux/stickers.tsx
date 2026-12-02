@@ -5,7 +5,9 @@ import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { useSignedUrl } from '@/lib/flux/media'
 import { Sheet } from './overlays'
-import { stickerAuthor, stickerAuthorRaw } from './msg-extras'
+import { stickerAuthor, stickerAuthorRaw, animShapeOfPath, animShapeOf, animRadius, type AnimShape } from './msg-extras'
+import { FxAnimSticker, FxVideoInline } from './video-player'
+import { AnimStickerSheet } from './sticker-anim'
 import { StickerSoundPicker, sndExt, type StickerSnd } from './sticker-sound'
 
 // user_stickers is not in the generated types
@@ -28,9 +30,10 @@ const CATS: { id: string; icon: string; name: string; list: string[] }[] = [
 type SRow = { id: string; path: string; author?: string | null; favorite?: boolean | null; audio_path?: string | null }
 
 /** Upload a finished sticker image and register it in the user's collection. Returns an error text or null. */
-export async function storeSticker(userId: string, out: Blob, author: string | null, favorite = false, snd: StickerSnd | null = null): Promise<string | null> {
-  const ext = out.type === 'image/webp' ? 'webp' : out.type === 'image/jpeg' ? 'jpg' : 'png'
-  const path = `${userId}/${crypto.randomUUID()}.${ext}`
+export async function storeSticker(userId: string, out: Blob, author: string | null, favorite = false, snd: StickerSnd | null = null, animShape: AnimShape | null = null): Promise<string | null> {
+  const isVid = out.type.startsWith('video/')
+  const ext = isVid ? (out.type.includes('mp4') ? 'mp4' : 'webm') : out.type === 'image/webp' ? 'webp' : out.type === 'image/jpeg' ? 'jpg' : 'png'
+  const path = `${userId}/${crypto.randomUUID()}${isVid ? `.anim-${animShape ?? 'round'}` : ''}.${ext}`
   const up = await supabase.storage.from('stickers').upload(path, out, { contentType: out.type })
   if (up.error) return `فشل الرفع: ${up.error.message}`
   let audio_path: string | null = null
@@ -51,7 +54,7 @@ function StickerThumb({ s, onClick, onDelete, onFav }: { s: SRow; onClick: () =>
   const round: CSSProperties = { position: 'absolute', width: 22, height: 22, borderRadius: '50%', border: 0, background: 'rgba(0,0,0,.6)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }
   return <div style={{ position: 'relative' }}>
     <button type="button" aria-label="ملصق" onClick={onClick} style={{ width: 72, height: 72, background: 'none', border: 0, padding: 0, cursor: 'pointer' }}>
-      {url ? <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : <Loader2 size={18} className="spin" />}
+      {url ? (animShapeOfPath(s.path) ? <FxAnimSticker url={url} radius={animRadius(animShapeOfPath(s.path)!)} /> : <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />) : <Loader2 size={18} className="spin" />}
     </button>
     {s.audio_path && <span aria-label="فيه صوت" style={{ position: 'absolute', bottom: 0, insetInlineEnd: 0, width: 20, height: 20, borderRadius: '50%', background: 'rgba(0,0,0,.6)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}><Volume2 size={11} /></span>}
     <button type="button" aria-label="حذف" onClick={onDelete} style={{ ...round, top: -4, insetInlineEnd: -4 }}><Trash2 size={11} /></button>
@@ -124,6 +127,7 @@ export function StickerActionSheet({ path, body, mine, userId, onClose, onEdit }
   const url = useSignedUrl('attachments', path)
   const [busy, setBusy] = useState(false)
   const author = stickerAuthor(body)
+  const animShape = animShapeOf(body, path)
 
   async function fetchBlob(): Promise<Blob | null> {
     const dl = await supabase.storage.from('attachments').download(path)
@@ -134,7 +138,7 @@ export function StickerActionSheet({ path, body, mine, userId, onClose, onEdit }
     if (busy) return; setBusy(true)
     try {
       const b = await fetchBlob(); if (!b) return
-      const err = await storeSticker(userId, b, stickerAuthorRaw(body) || null, favorite)
+      const err = await storeSticker(userId, b, stickerAuthorRaw(body) || null, favorite, null, animShape)
       if (err) { toast.error(err); return }
       toast.success(favorite ? 'اتحفظ في المفضلة ⭐' : 'اتحفظ في ملصقاتك'); onClose()
     } finally { setBusy(false) }
@@ -150,11 +154,11 @@ export function StickerActionSheet({ path, body, mine, userId, onClose, onEdit }
   return <Sheet title="ملصق" onClose={onClose}>
     <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
       <div style={{ width: 200, height: 200, background: 'repeating-conic-gradient(rgba(127,127,127,.25) 0% 25%, transparent 0% 50%) 50% / 16px 16px', borderRadius: 16, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        {url ? <img src={url} alt="" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /> : <Loader2 className="spin" />}
+        {url ? (animShape ? <FxAnimSticker url={url} radius={animRadius(animShape)} /> : <img src={url} alt="" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />) : <Loader2 className="spin" />}
       </div>
       <small style={{ opacity: .75 }}>معمول بواسطة: <b>{author}</b></small>
       {mine
-        ? <button type="button" className="fx-primary wide" disabled={busy} onClick={() => void edit()}><Pencil size={16} /> تعديل</button>
+        ? (animShape ? null : <button type="button" className="fx-primary wide" disabled={busy} onClick={() => void edit()}><Pencil size={16} /> تعديل</button>)
         : <>
           <button type="button" className="fx-primary wide" disabled={busy} onClick={() => void saveMine(true)}><Star size={16} /> حفظ في المفضلة</button>
           <button type="button" className="fx-chip" style={{ width: '100%', justifyContent: 'center' }} disabled={busy} onClick={() => void saveMine(false)}><Bookmark size={15} /> حفظ في ملصقاتي</button>
@@ -225,6 +229,7 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
   const [snd, setSnd] = useState<StickerSnd | null>(null)
   const [videoFile, setVideoFile] = useState<File | null>(null)
   const [videoSrc, setVideoSrc] = useState('')
+  const [animOpen, setAnimOpen] = useState(false)
   const cv = useRef<HTMLCanvasElement>(null)
   const pick = useRef<HTMLInputElement>(null)
   const camRef = useRef<HTMLInputElement>(null)
@@ -371,8 +376,9 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
           <span style={{ width: 64, height: 64, borderRadius: 22, display: 'grid', placeItems: 'center', background: 'var(--glass)', border: '1px solid var(--glass-brd)' }}><x.I size={26} /></span><small>{x.t}</small></button>)}
       </div>}
       {videoSrc && <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
-        <video ref={videoRef} src={videoSrc} controls playsInline preload="metadata" style={{ width: '100%', maxHeight: '24vh', objectFit: 'contain', borderRadius: 12, background: 'var(--glass)' }} />
-        <button type="button" className="fx-chip" style={{ justifyContent: 'center' }} onClick={captureFrame}><ImagePlus size={15} /> استخدم اللقطة الحالية</button>
+        <FxVideoInline src={videoSrc} videoRef={videoRef} maxHeight="26vh" />
+        <button type="button" className="fx-primary wide" onClick={() => setAnimOpen(true)}><Film size={16} /> اعمله ملصق متحرك (من غير صوت أو بصوت)</button>
+        <button type="button" className="fx-chip" style={{ justifyContent: 'center' }} onClick={captureFrame}><ImagePlus size={15} /> أو استخدم اللقطة الحالية (ملصق ثابت)</button>
       </div>}
       {img && <>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -397,6 +403,13 @@ export function StickerMaker({ userId, onClose, onSaved, initialFile, initialAut
         <div className="fx-pw" style={{ width: '100%' }}><input value={author} maxLength={30} placeholder="اسم صانع الملصق (لو فاضي هيظهر FLUX)" onChange={e => setAuthor(e.target.value)} /></div>
         <button type="button" className="fx-primary wide" disabled={busy || !img} onClick={() => void save()}>{busy ? 'جاري الحفظ…' : 'حفظ الملصق'}</button>
       </>}
+      {animOpen && videoFile && <AnimStickerSheet file={videoFile} initialAuthor={author} onClose={() => setAnimOpen(false)}
+        onSave={async r => {
+          const err = await storeSticker(userId, r.video, r.author || null, false, r.snd, r.shape)
+          if (err) return err
+          try { localStorage.setItem(AUTHOR_KEY, r.author) } catch { /* ignore */ }
+          setAnimOpen(false); onSaved(); return null
+        }} />}
       <input ref={pick} hidden type="file" accept="image/*" onChange={e => { load(e.target.files?.[0]); e.target.value = '' }} />
       <input ref={videoPick} hidden type="file" accept="video/*" onChange={e => { loadVideo(e.target.files?.[0]); e.target.value = '' }} />
       <input ref={camRef} hidden type="file" accept="image/*" capture="environment" onChange={e => { load(e.target.files?.[0]); e.target.value = '' }} />
