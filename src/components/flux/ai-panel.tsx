@@ -9,7 +9,7 @@ type Msg = { role: 'user' | 'assistant'; text: string }
 // kept at module level so the conversation survives closing/reopening the panel
 let HISTORY: Msg[] = []
 
-const CHIPS = ['لخّص لي آخر محادثاتي', 'اكتب لي رد مهذب', 'ترجم لي جملة للإنجليزي', 'اقترح فكرة ستوري']
+const CHIPS = ['لخّص لي آخر محادثاتي', 'اكتب لي رد مهذب', 'ترجم لي جملة للإنجليزي', 'اقترح فكرة حالة']
 
 /** AI assistant as its own page (mobile: full screen / desktop: side panel). Opened from the dock or the ✨ buttons. */
 export function AiPanel({ name, context, onClose }: { name: string; context: string; onClose: () => void }) {
