@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { useSignedUrl } from '@/lib/flux/media'
 import { Sheet } from './overlays'
-import { stickerAuthor, stickerAuthorRaw, animShapeOfPath, animShapeOf, animRadius, type AnimShape } from './msg-extras'
+import { stickerAuthor, stickerAuthorRaw, stickerAudio, animShapeOfPath, animShapeOf, animRadius, type AnimShape } from './msg-extras'
 import { FxAnimSticker, FxVideoInline } from './video-player'
 import { AnimStickerSheet } from './sticker-anim'
 import { StickerSoundPicker, sndExt, type StickerSnd } from './sticker-sound'
@@ -138,7 +138,14 @@ export function StickerActionSheet({ path, body, mine, userId, onClose, onEdit }
     if (busy) return; setBusy(true)
     try {
       const b = await fetchBlob(); if (!b) return
-      const err = await storeSticker(userId, b, stickerAuthorRaw(body) || null, favorite, null, animShape)
+      // a sticker that came with a sound is saved WITH that sound (copied from the chat's files to this person's own sticker files)
+      let snd: StickerSnd | null = null
+      const ap = stickerAudio(body)
+      if (ap) {
+        const ad = await supabase.storage.from('attachments').download(ap)
+        if (ad.error || !ad.data) { toast.error('تعذر تحميل صوت الملصق، اتحفظ بدون صوت'); } else snd = { blob: ad.data, secs: 0 }
+      }
+      const err = await storeSticker(userId, b, stickerAuthorRaw(body) || null, favorite, snd, animShape)
       if (err) { toast.error(err); return }
       toast.success(favorite ? 'اتحفظ في المفضلة ⭐' : 'اتحفظ في ملصقاتك'); onClose()
     } finally { setBusy(false) }
