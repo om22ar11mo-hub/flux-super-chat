@@ -50,6 +50,13 @@
       "when": 1794489040468,
       "tag": "0006_flux_expire_status_media_access",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796333143229,
+      "tag": "0007_allow_story_music_reads",
+      "breakpoints": true
     }
   ]
 }
