@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { fixDur } from '@/lib/flux/trim'
 import type { CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { Play, Pause, Volume2, VolumeX, X, Loader2, RotateCcw, RotateCw, Maximize2 } from 'lucide-react'
@@ -7,7 +8,7 @@ import { useSignedUrl } from '@/lib/flux/media'
 /* ------------------------------------------------------------------ */
 /* FLUX video player: our own look everywhere, never the browser's bar  */
 /* ------------------------------------------------------------------ */
-const mmss = (s: number) => { const t = Math.max(0, Math.floor(s || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` }
+const mmss = (s: number) => { const t = Number.isFinite(s) ? Math.max(0, Math.floor(s || 0)) : 0; return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` }
 const NO_NATIVE = { disablePictureInPicture: true, disableRemotePlayback: true, controlsList: 'nodownload noremoteplayback nofullscreen' } as const
 
 const iconBtn: CSSProperties = { background: 'none', border: 0, color: '#fff', display: 'grid', placeItems: 'center', padding: 8, cursor: 'pointer', borderRadius: '50%' }
@@ -66,7 +67,7 @@ export function FxVideoViewer({ src, onClose }: { src: string; onClose: () => vo
     <video ref={v} src={src} autoPlay playsInline muted={muted} preload="auto" {...NO_NATIVE}
       style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', background: '#000' }}
       onPlay={() => { setPlaying(true); poke() }} onPause={() => { setPlaying(false); setShow(true) }}
-      onLoadedMetadata={e => setDur(e.currentTarget.duration || 0)} onCanPlay={() => setWait(false)} onWaiting={() => setWait(true)} onPlaying={() => setWait(false)}
+      onLoadedMetadata={e => fixDur(e.currentTarget, setDur)} onDurationChange={e => { if (Number.isFinite(e.currentTarget.duration)) setDur(e.currentTarget.duration) }} onCanPlay={() => setWait(false)} onWaiting={() => setWait(true)} onPlaying={() => setWait(false)}
       onTimeUpdate={e => setT(e.currentTarget.currentTime)} onEnded={() => { setPlaying(false); setShow(true) }} />
     <div onPointerUp={tap} style={{ position: 'absolute', inset: 0 }} />
     {wait && <Loader2 className="spin" size={44} style={{ position: 'absolute', inset: 0, margin: 'auto', opacity: .9, pointerEvents: 'none' }} />}
@@ -117,7 +118,7 @@ export function FxVideoBubble({ url, uploadKey, width = 280 }: { url: string; up
     <div ref={box} role="button" tabIndex={0} aria-label="تشغيل الفيديو" onClick={() => { if (!sending) setOpen(true) }} onKeyDown={e => { if (e.key === 'Enter' && !sending) setOpen(true) }}
       style={{ position: 'relative', width, maxWidth: '100%', aspectRatio: '3 / 4', maxHeight: 340, borderRadius: 14, overflow: 'hidden', background: '#111', cursor: 'pointer' }}>
       {near && <video src={`${url}${url.startsWith('blob:') || url.includes('#') ? '' : '#t=0.1'}`} muted playsInline preload="metadata" {...NO_NATIVE}
-        onLoadedMetadata={e => setDur(e.currentTarget.duration || 0)}
+        onLoadedMetadata={e => fixDur(e.currentTarget, setDur)} onDurationChange={e => { if (Number.isFinite(e.currentTarget.duration)) setDur(e.currentTarget.duration) }}
         style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', pointerEvents: 'none' }} />}
       <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: 'linear-gradient(to top, rgba(0,0,0,.35), rgba(0,0,0,0) 45%)' }}>
         {sending
@@ -153,7 +154,7 @@ export function FxVideoInline({ src, videoRef, maxHeight = 320, loop = false }: 
   return <div dir="ltr" style={{ position: 'relative', width: '100%', background: '#000', borderRadius: 12, overflow: 'hidden', maxHeight }}>
     <video ref={ref} src={src} playsInline loop={loop} muted={muted} preload="metadata" {...NO_NATIVE}
       style={{ width: '100%', maxHeight, objectFit: 'contain', display: 'block' }} onClick={toggle}
-      onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onLoadedMetadata={e => setDur(e.currentTarget.duration || 0)} onTimeUpdate={e => setT(e.currentTarget.currentTime)} />
+      onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onLoadedMetadata={e => fixDur(e.currentTarget, setDur)} onDurationChange={e => { if (Number.isFinite(e.currentTarget.duration)) setDur(e.currentTarget.duration) }} onTimeUpdate={e => setT(e.currentTarget.currentTime)} />
     {!playing && <button type="button" aria-label="تشغيل" onClick={toggle} style={{ position: 'absolute', inset: 0, margin: 'auto', width: 56, height: 56, borderRadius: '50%', border: '1px solid rgba(255,255,255,.35)', background: 'rgba(20,20,20,.55)', color: '#fff', display: 'grid', placeItems: 'center', cursor: 'pointer' }}><Play size={24} fill="#fff" style={{ marginLeft: 3 }} /></button>}
     <div style={{ position: 'absolute', left: 8, right: 8, bottom: 8, display: 'flex', alignItems: 'center', gap: 8, padding: '4px 10px', borderRadius: 20, background: 'rgba(0,0,0,.55)', color: '#fff' }}>
       <button type="button" aria-label={playing ? 'إيقاف' : 'تشغيل'} onClick={toggle} style={{ ...iconBtn, padding: 4 }}>{playing ? <Pause size={16} /> : <Play size={16} />}</button>
@@ -186,9 +187,12 @@ export function FxAnimStickerFromPath({ bucket, path, local, radius, onTap }: { 
 }
 
 /** "♪ song name" pill with moving bars, shown on top of a story that has music. */
-export function MusicChip({ title, top = 78 }: { title?: string | null | undefined; top?: number | string }) {
-  return <div role="note" aria-label="أغنية الحالة" dir="auto" style={{ position: 'absolute', top, insetInline: 0, margin: '0 auto', width: 'fit-content', maxWidth: '78%', zIndex: 5, display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', borderRadius: 20, background: 'rgba(0,0,0,.55)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)', color: '#fff', fontSize: 13, fontWeight: 600, pointerEvents: 'none' }}>
+export function MusicChip({ title, top = 78, cover, onClick }: { title?: string | null | undefined; top?: number | string; cover?: string | null | undefined; onClick?: (() => void) | undefined }) {
+  const stop = (e: { stopPropagation: () => void }) => { if (onClick) e.stopPropagation() }
+  return <div role={onClick ? 'button' : 'note'} tabIndex={onClick ? 0 : undefined} aria-label="أغنية الحالة" dir="auto" onClick={e => { if (onClick) { e.stopPropagation(); onClick() } }} onPointerDown={stop} onPointerUp={stop}
+    style={{ position: 'absolute', top, insetInline: 0, margin: '0 auto', width: 'fit-content', maxWidth: '78%', zIndex: 5, display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', borderRadius: 20, background: 'rgba(0,0,0,.55)', backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)', color: '#fff', fontSize: 13, fontWeight: 600, pointerEvents: onClick ? 'auto' : 'none', cursor: onClick ? 'pointer' : 'default' }}>
     <style>{`@keyframes fxEq{0%,100%{transform:scaleY(.35)}50%{transform:scaleY(1)}}`}</style>
+    {cover && <span aria-hidden style={{ width: 24, height: 24, borderRadius: 6, flexShrink: 0, background: `center/cover url(${cover})` }} />}
     <span aria-hidden style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 14 }}>
       {[0, 0.25, 0.5].map(d => <i key={d} style={{ width: 3, height: 14, borderRadius: 2, background: '#fff', transformOrigin: 'bottom', animation: `fxEq .9s ${d}s infinite ease-in-out` }} />)}
     </span>
