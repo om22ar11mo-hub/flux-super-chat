@@ -1,4 +1,4 @@
-import { pendingMsgs } from '@/lib/flux/pending'
+import { pendingMsgs, rememberSent, clearThreadSnaps } from '@/lib/flux/pending'
 import { supabase } from '@/integrations/supabase/client'
 import { signOutLogged } from '@/lib/flux/signout-log'
 import { toast } from 'sonner'
@@ -44,6 +44,7 @@ async function sendText() {
     toast.error(isChannelReadOnly ? 'الكتابة هنا للمالك والمشرفين بس' : `تعذر الإرسال: ${r.error.message}`); setInput(body); return
   }
   const saved = r.data as unknown as Msg
+  rememberSent(saved)
   pendingMsgs.delete(id)
   // keep the bubble where it is: only refresh its data (server time etc.)
   setMessages(ms => ms.some(x => x.id === saved.id) ? ms.map(x => x.id === saved.id ? { ...x, ...saved } : x) : [...ms, saved])
@@ -104,6 +105,7 @@ async function sendText() {
     reply_to: replyTo?.id ?? null,
     deleted_at: null
   }
+  pendingMsgs.set(tempId, optimisticMsg) // a list refresh keeps this bubble in place while it uploads
   setMessages(prev => [...prev, optimisticMsg])
   setReplyTo(null)
 
@@ -112,6 +114,7 @@ async function sendText() {
     const up = await uploadMedia(file, user.id, convId, 'attachments', pct => reportUpload(tempId, pct))
     if (!up.path) {
       toast.error(`تعذر رفع الملف: ${up.error ?? 'حاول مرة أخرى'}`)
+      pendingMsgs.delete(tempId)
       setMessages(prev => prev.filter(m => m.id !== tempId))
       return
     }
@@ -121,11 +124,14 @@ async function sendText() {
 
     if (r.error) {
       toast.error(isChannelReadOnly ? 'الكتابة هنا للمالك والمشرفين بس' : `تعذر الإرسال: ${r.error.message}`)
+      pendingMsgs.delete(tempId)
       setMessages(prev => prev.filter(m => m.id !== tempId))
     } else {
       // keep the same React key + local preview so the image/video never reloads when the real row arrives
       void notifyMessage({ data: { conversation_id: convId, body: (bodyOverride ?? file.name).slice(0, 300), kind } }).catch(() => undefined)
       const real = { ...(r.data as unknown as Msg), _k: tempId, _local: localUrl }
+      rememberSent(real, { _k: tempId, _local: localUrl })
+      pendingMsgs.delete(tempId)
       setMessages(prev => {
         const withoutDup = prev.filter(m => m.id !== real.id)
         return withoutDup.map(m => m.id === tempId ? real : m)
@@ -133,6 +139,7 @@ async function sendText() {
     }
   } catch {
     toast.error('حدث خطأ أثناء الرفع')
+    pendingMsgs.delete(tempId)
     setMessages(prev => prev.filter(m => m.id !== tempId))
   }
 }
@@ -248,7 +255,7 @@ async function deleteForMe(m: Msg) { setActionFor(null); setMessages(ms => ms.fi
 
 async function deleteForAll(m: Msg) { setActionFor(null); const r = m.sender_id !== user?.id && selected ? await rpcLoose('flux_chat_manage', { conv: selected.id, act: 'delete_message', target: m.id, val: null }) : await supabase.rpc('flux_delete_message', { mid: m.id }); if (r.error) toast.error(r.error.message); else { setMessages(ms => ms.map(x => x.id === m.id ? { ...x, deleted_at: new Date().toISOString(), body: 'تم حذف هذه الرسالة', attachment_path: null, kind: 'text' } : x)); toast.success('حُذفت الرسالة لدى الجميع') } }
 
-async function signOut() { await signOutLogged(); void navigate({ to: '/auth' }) }
+async function signOut() { clearThreadSnaps(); await signOutLogged(); void navigate({ to: '/auth' }) }
 
 function menuAction(v: string) { if (v === 'favorites') { setFilter('favorites'); setTab('chats') } else if (v === 'signout') void signOut(); else void navigate({ to: '/settings', search: { section: v === 'settings' ? undefined : v === 'account' ? 'profile' : v } }) }
 
