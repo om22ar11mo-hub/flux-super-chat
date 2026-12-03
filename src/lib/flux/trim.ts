@@ -6,15 +6,51 @@ const waitFor = (el: HTMLVideoElement, ev: string) => new Promise<void>((res, re
   el.addEventListener(ev, ok); el.addEventListener('error', bad)
 })
 
+
+/** Videos recorded or trimmed in the browser (WebM) often report an endless length (Infinity), which broke the trim strip and showed "Infinity:NaN".
+ *  Jumping far past the end makes the browser learn the real length. */
+export async function realDuration(v: HTMLVideoElement): Promise<number> {
+  if (Number.isFinite(v.duration) && v.duration > 0) return v.duration
+  await new Promise<void>(res => {
+    let done = false
+    const fin = () => { if (done) return; done = true; v.removeEventListener('timeupdate', fin); v.removeEventListener('seeked', fin); res() }
+    v.addEventListener('timeupdate', fin); v.addEventListener('seeked', fin)
+    window.setTimeout(fin, 4000)
+    try { v.currentTime = 1e7 } catch { fin() }
+  })
+  const d = Number.isFinite(v.duration) ? v.duration : 0
+  try { v.currentTime = 0 } catch { /* ignore */ }
+  return d
+}
+/** Reads the length of a video element, fixing an endless one. */
+export function fixDur(v: HTMLVideoElement, set: (d: number) => void): void {
+  const d = v.duration
+  if (Number.isFinite(d)) { set(d || 0); return }
+  void realDuration(v).then(x => set(x))
+}
+
+/** The sound of a video as a recordable track that is NOT sent to the speakers (so cutting / saving edits is silent and never plays over the preview). */
+export function silentAudio(v: HTMLVideoElement): { tracks: MediaStreamTrack[]; close: () => void } {
+  const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+  const ctx = new AC()
+  const dest = ctx.createMediaStreamDestination()
+  ctx.createMediaElementSource(v).connect(dest)
+  void ctx.resume().catch(() => undefined)
+  return { tracks: dest.stream.getAudioTracks(), close: () => { void ctx.close().catch(() => undefined) } }
+}
+
 export async function trimVideo(file: File, start: number, end: number, onProgress?: (p: number) => void): Promise<File> {
   const url = URL.createObjectURL(file)
   const v = document.createElement('video')
   v.src = url; v.playsInline = true; v.preload = 'auto'
+  let sil: ReturnType<typeof silentAudio> | null = null
   try {
     await waitFor(v, 'loadedmetadata')
     const cap = v as HTMLVideoElement & { captureStream?: () => MediaStream; mozCaptureStream?: () => MediaStream }
-    const stream = cap.captureStream?.() ?? cap.mozCaptureStream?.()
-    if (!stream || typeof MediaRecorder === 'undefined') throw new Error('المتصفح ده مش بيدعم قص الفيديو')
+    const vs = cap.captureStream?.() ?? cap.mozCaptureStream?.()
+    if (!vs || typeof MediaRecorder === 'undefined') throw new Error('المتصفح ده مش بيدعم قص الفيديو')
+    sil = silentAudio(v) // the sound is recorded but not played out loud
+    const stream = new MediaStream([...vs.getVideoTracks(), ...sil.tracks])
     const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].find(m => MediaRecorder.isTypeSupported(m))
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 2_000_000 } : { videoBitsPerSecond: 2_000_000 })
     const chunks: Blob[] = []
@@ -37,7 +73,7 @@ export async function trimVideo(file: File, start: number, end: number, onProgre
     const type = (rec.mimeType || mime || 'video/webm').split(';')[0] ?? 'video/webm'
     const base = file.name.replace(/\.[^.]+$/, '') || 'video'
     return new File(chunks, `${base}-trim.${type.includes('mp4') ? 'mp4' : 'webm'}`, { type })
-  } finally { URL.revokeObjectURL(url) }
+  } finally { sil?.close(); URL.revokeObjectURL(url) }
 }
 
 /** Take only the SOUND of [start, end] of a video (used for sticker sounds). The clip is played silently into a recorder, so it takes as long as the clip. */
