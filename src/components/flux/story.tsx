@@ -102,13 +102,15 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   const [replyFocus, setReplyFocus] = useState(false)
   const [sending, setSending] = useState(false)
 
-  const s = list[i]
+const s = list[i]
   const isVideo = s?.media_kind === 'video'
   const url = useSignedUrl('statuses', s?.media_path)
   const musicRaw = s?.music_ref ?? null
   const musicIsUrl = !!musicRaw && /^https?:/.test(musicRaw)
   const musicSigned = useSignedUrl('statuses', musicRaw && !musicIsUrl ? musicRaw : null)
-  const musicSrc = musicRaw ? (musicIsUrl ? musicRaw : musicSigned) : null
+  // fallback: if the signed link never comes (it used to fail silently = a song name with no sound), retry it, then download the file and play it from a local blob
+  const [musicBlob, setMusicBlob] = useState<{ ref: string; url: string } | null>(null)
+  const musicSrc = musicRaw ? (musicIsUrl ? musicRaw : (musicSigned || (musicBlob?.ref === musicRaw ? musicBlob.url : ''))) : null
   const mine = !!s && s.user_id === me
   const videoVol = s?.video_vol ?? (musicRaw ? 0 : 100) // old stories with a song kept the video silent
   const musicVol = s?.music_vol ?? 100
@@ -155,6 +157,28 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
     if (paused) v.pause(); else void v.play().catch((e: unknown) => { if ((e as { name?: string } | null)?.name !== 'NotAllowedError') return; v.muted = true; setMuted(true); setNeedSound(true); void v.play().catch(() => undefined) })
   }, [paused, isVideo, url, videoVol])
 
+// song file could not be linked? retry the link, then download it; if even that fails, say so on the chip instead of staying silent
+  useEffect(() => {
+    if (!musicRaw || musicIsUrl) return
+    let alive = true; let made = ''
+    const t = window.setTimeout(() => {
+      void (async () => {
+        if (!alive) return
+        try { const u = await signedUrl('statuses', musicRaw); if (u) { if (alive) setMusicBlob({ ref: musicRaw, url: u }); return } } catch { /* try the download below */ }
+        try {
+          const { data, error } = await supabase.storage.from('statuses').download(musicRaw)
+          if (error || !data) throw error ?? new Error('empty song file')
+          made = URL.createObjectURL(data)
+          if (alive) setMusicBlob({ ref: musicRaw, url: made }); else { URL.revokeObjectURL(made); made = '' }
+        } catch (e) {
+          console.error('story song failed to load', e)
+          if (alive) { setMusicErr(true); setMusicDur(0) }
+        }
+      })()
+    }, 1200)
+    return () => { alive = false; window.clearTimeout(t); if (made) URL.revokeObjectURL(made) }
+  }, [s?.id, musicRaw, musicIsUrl]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // the story's song: plays with the story, pauses when the story pauses
   useEffect(() => {
     const a = musicEl.current; if (!a || !musicSrc) return
@@ -197,8 +221,7 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
     setSending(false)
     if (ok) { setReplyText(''); setReplyFocus(false); toast.success('اتبعت ردك') } else toast.error('تعذر إرسال الرد')
   }
-
-  /** open the composer with this story's song already chosen (a new photo / video can be added on top) */
+/** open the composer with this story's song already chosen (a new photo / video can be added on top) */
   async function useSong() {
     if (!s || !musicSrc || !onUseSong) return
     const tid = toast.loading('جاري تجهيز الأغنية…')
@@ -368,6 +391,15 @@ if (!s) return null
           <button type="button" className="fx-row clickable" onClick={() => { setEditText(s.body === '📷' || s.body === '🎬' ? '' : s.body); setEditing(true) }}><Pencil size={17} /><span className="grow">تعديل النص</span></button>
           <button type="button" className="fx-row clickable" onClick={() => setAud(true)}><Lock size={17} /><span className="grow">مين يشوفها ({audLabel((s.audience_mode ?? 'all') as AudMode, (s.audience_ids ?? []).length)})</span></button>
           <button type="button" className="fx-row clickable" style={{ color: '#e5484d' }} onClick={() => void removeStory()}><Trash2 size={17} /><span className="grow">حذف الحالة</span></button>
+        </div>
+      </div>}
+      {songOpen && !!musicRaw && <div className="fx-story-panel" onClick={() => setSongOpen(false)}>
+        <div onClick={e => e.stopPropagation()} dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', textAlign: 'center' }}>
+          <header style={{ width: '100%' }}><b>الأغنية</b><button type="button" aria-label="إغلاق" onClick={() => setSongOpen(false)}><X size={18} /></button></header>
+          <span aria-hidden style={{ width: 120, height: 120, borderRadius: 18, background: s.music_cover ? `center/cover url(${s.music_cover})` : 'linear-gradient(135deg,#7c5cff,#e0457b)', display: 'grid', placeItems: 'center', color: '#fff', boxShadow: '0 10px 30px rgba(0,0,0,.35)' }}>{!s.music_cover && <Music size={44} />}</span>
+          <div><b style={{ display: 'block', fontSize: 17 }}>{s.music_title ?? 'أغنية'}</b>{s.music_artist && <small style={{ opacity: .75 }}>{s.music_artist}</small>}</div>
+          {onUseSong && <button type="button" className="fx-primary wide" onClick={() => void useSong()}><Music size={16} /> انشر حالتك بنفس الأغنية دي</button>}
+          <small style={{ opacity: .65 }}>هيفتح لك إنشاء حالة جديدة والأغنية جاهزة، تضيف عليها صورتك أو الفيديو بتاعك.</small>
         </div>
       </div>}
       {songOpen && !!musicRaw && <div className="fx-story-panel" onClick={() => setSongOpen(false)}>
