@@ -52,7 +52,7 @@ const CACHE = 'cache'
 const OUTBOX = 'outbox'
 const MAX_CACHE = 700
 const MAX_ROW_BYTES = 2_000_000
-const READ_TIMEOUT_MS = 5000
+const READ_TIMEOUT_MS = 2500
 const FLUSH_EVERY_MS = 8000
 const SENT_EVENT = 'flux-outbox-sent'
 
@@ -359,7 +359,15 @@ async function queuedWrite(
   const sendInit: RequestInit | undefined = body === init?.body ? init : { ...init, body: body as BodyInit }
 
   if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-    try { return await base(input, sendInit) } catch (e) { if (!isNetErr(e)) throw e }
+    try {
+      const sent = base(input, sendInit)
+      if (kind !== 'insert') return await sent
+      // weak Wi-Fi (signal but no data): a small message must not hang. After 8 s it goes to the outbox and is retried by itself.
+      // If the first try still lands, the retry gets "already exists" (the id is made on the phone) and counts as sent: no duplicate.
+      const first = await Promise.race([sent, new Promise<'slow'>(r => { setTimeout(() => r('slow'), 8000) })])
+      if (first !== 'slow') return first
+      sent.catch(() => undefined)
+    } catch (e) { if (!isNetErr(e)) throw e }
   }
 
   // ---- no internet: put it in the outbox ----
