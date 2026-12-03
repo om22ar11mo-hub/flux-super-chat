@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Scissors, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { trimVideo } from '@/lib/flux/trim'
+import { trimVideo, realDuration } from '@/lib/flux/trim'
 
 export const MAX_STORY_SECONDS = 120
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 /** WhatsApp-style trimmer: a strip of video frames with two drag handles (start / end), max 2 minutes. */
-export function VideoTrimmer({ file, src, onTrimmed, onSeek, onRange, maxSeconds = MAX_STORY_SECONDS, hideCut = false }: {
-  file: File; src: string; onTrimmed: (f: File) => void; onSeek?: (t: number) => void; onRange?: (a: number, b: number) => void; maxSeconds?: number; hideCut?: boolean
+export function VideoTrimmer({ file, src, onTrimmed, onSeek, onRange, onBusy, maxSeconds = MAX_STORY_SECONDS, hideCut = false }: {
+  file: File; src: string; onTrimmed: (f: File) => void; onSeek?: (t: number) => void; onRange?: (a: number, b: number) => void; onBusy?: (b: boolean) => void; maxSeconds?: number; hideCut?: boolean
 }) {
   const MAXS = maxSeconds
   const [dur, setDur] = useState(0)
+  const [failed, setFailed] = useState(false)
   const [a, setA] = useState(0); const [b, setB] = useState(0)
   const [thumbs, setThumbs] = useState<string[]>([])
   const [busy, setBusy] = useState(false); const [prog, setProg] = useState(0)
@@ -25,8 +26,9 @@ export function VideoTrimmer({ file, src, onTrimmed, onSeek, onRange, maxSeconds
     v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = src
     void (async () => {
       await new Promise<void>(res => { v.onloadedmetadata = () => res(); v.onerror = () => res() })
-      const d = Number.isFinite(v.duration) ? v.duration : 0
-      if (!alive || !d) return
+      const d = await realDuration(v) // a WebM video says "endless" until we ask for its real length
+      if (!alive) return
+      if (!d) { setFailed(true); return }
       const end = Math.min(d, MAXS)
       setDur(d); setA(0); setB(end); rng.current = { a: 0, b: end }; onRange?.(0, end)
       const N = 10; const W = 72; const H = 96
@@ -57,16 +59,17 @@ export function VideoTrimmer({ file, src, onTrimmed, onSeek, onRange, maxSeconds
     rng.current = { a: na, b: nb }; setA(na); setB(nb); onRange?.(na, nb); onSeek?.(which === 'a' ? na : nb)
   }
 
+  if (failed) return null
   if (!dur) return <div className="fx-trim" style={{ padding: 12 }}><Loader2 size={16} className="spin" /></div>
   const len = b - a
   const big = file.size > 50 * 1024 * 1024
   const pa = (a / dur) * 100; const pb = (b / dur) * 100
 
   async function run() {
-    setBusy(true); setProg(0)
+    setBusy(true); setProg(0); onBusy?.(true)
     try { onTrimmed(await trimVideo(file, a, b, setProg)); toast.success('تم قص الفيديو') }
     catch (e) { toast.error(e instanceof Error ? e.message : 'تعذر قص الفيديو') }
-    finally { setBusy(false) }
+    finally { setBusy(false); onBusy?.(false) }
   }
 
   const handle = (which: 'a' | 'b', left: number): CSSProperties => ({
