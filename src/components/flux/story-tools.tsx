@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MutableRefObject, RefObject } from 'react'
 import { Play, Pause, Volume2, VolumeX, Music, Search, Smartphone, Loader2, Check, ChevronRight, Star } from 'lucide-react'
 import { toast } from 'sonner'
 import { Sheet } from './overlays'
 import { searchMusic, artistTracks, fetchPreviewAudio, type MusicArtist } from '@/lib/flux/music.functions'
 import { decodeAudio, cutToWav, type Decoded } from '@/lib/flux/audio-cut'
+import { fixDur } from '@/lib/flux/trim'
 
 /* ------------------------------------------------------------------ */
 /* FLUX video preview: our own controls instead of the browser's bar    */
 /* ------------------------------------------------------------------ */
-const mmss = (s: number) => { const t = Math.max(0, Math.floor(s || 0)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` }
+const mmss = (s: number) => { const t = Number.isFinite(s) ? Math.max(0, Math.floor(s || 0)) : 0; return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` }
 
 export function FxVideoPreview({ src, videoRef, rangeRef }: { src: string; videoRef: RefObject<HTMLVideoElement | null>; rangeRef: MutableRefObject<{ a: number; b: number }> }) {
   const [playing, setPlaying] = useState(false)
@@ -23,7 +24,7 @@ export function FxVideoPreview({ src, videoRef, rangeRef }: { src: string; video
     <video ref={videoRef} src={src} playsInline muted={muted} preload="auto" disablePictureInPicture controlsList="nodownload noremoteplayback"
       style={{ width: '100%', height: '100%', objectFit: 'contain' }} onClick={toggle}
       onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
-      onLoadedMetadata={e => setDur(e.currentTarget.duration || 0)}
+      onLoadedMetadata={e => fixDur(e.currentTarget, setDur)} onDurationChange={e => { if (Number.isFinite(e.currentTarget.duration)) setDur(e.currentTarget.duration) }}
       onTimeUpdate={e => { const v = e.currentTarget; const r = rangeRef.current; if (r.b > 0 && v.currentTime >= r.b) v.currentTime = r.a; setT(v.currentTime) }} />
     {!playing && <button type="button" aria-label="تشغيل" onClick={toggle}
       style={{ position: 'absolute', inset: 0, margin: 'auto', width: 68, height: 68, borderRadius: '50%', border: '1px solid rgba(255,255,255,.35)', background: 'rgba(0,0,0,.42)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)', color: '#fff', display: 'grid', placeItems: 'center', cursor: 'pointer' }}><Play size={30} fill="#fff" /></button>}
@@ -42,7 +43,13 @@ export function FxVideoPreview({ src, videoRef, rangeRef }: { src: string; video
 /* ------------------------------------------------------------------ */
 /* Story music: a song from the phone, or a licensed track (Jamendo)    */
 /* ------------------------------------------------------------------ */
-export type MusicPick = { kind: 'file'; file: File; title: string } | { kind: 'url'; url: string; title: string }
+export type MusicPick = ({ kind: 'file'; file: File } | { kind: 'url'; url: string }) & {
+  title: string; cover?: string | undefined; artist?: string | undefined
+  /** the decoded full song + the chosen part, kept so the part can be changed again before posting */
+  dec?: Decoded | undefined; cut?: { start: number; len: number } | undefined
+}
+/** volumes (0..100) of the song and of the video's own sound */
+export type Mix = { music: number; video: number }
 interface Track { id: string; name: string; artist: string; audio: string; image?: string }
 
 const MAX_AUDIO_MB = 10
@@ -60,7 +67,7 @@ const GENRE_CHIPS: { label: string; term: string }[] = [
 const TABS: { id: 'sug' | 'mood' | 'genre' | 'star'; label: string }[] = [{ id: 'sug', label: 'مقترح' }, { id: 'mood', label: 'المزاج' }, { id: 'genre', label: 'النوع' }, { id: 'star', label: 'المفضلة' }]
 const STAR_KEY = 'flux-music-starred'
 
-export function MusicSheet({ current, onPick, onClear, onClose }: { current?: string | null; onPick: (m: MusicPick) => void; onClear: () => void; onClose: () => void }) {
+export function MusicSheet({ current, pick, startCut, onPick, onClear, onClose }: { current?: string | null; pick?: MusicPick | null; startCut?: boolean; onPick: (m: MusicPick) => void; onClear: () => void; onClose: () => void }) {
   const [q, setQ] = useState('')
   const [tracks, setTracks] = useState<Track[]>([])
   const [busy, setBusy] = useState(false)
@@ -70,7 +77,7 @@ export function MusicSheet({ current, onPick, onClear, onClose }: { current?: st
   const [chip, setChip] = useState('')
   const [starred, setStarred] = useState<Track[]>(() => { try { return JSON.parse(localStorage.getItem(STAR_KEY) ?? '[]') as Track[] } catch { return [] } })
   const [artist, setArtist] = useState<MusicArtist | null>(null)
-  const [cutting, setCutting] = useState<{ title: string; dec: Decoded } | null>(null)
+  const [cutting, setCutting] = useState<{ title: string; dec: Decoded; cover?: string | undefined; artist?: string | undefined; init?: { start: number; len: number } | undefined } | null>(() => startCut && pick?.dec ? { title: pick.title, dec: pick.dec, cover: pick.cover, artist: pick.artist, init: pick.cut } : null)
   const [loadingId, setLoadingId] = useState<string | null>(null)
   const au = useRef<HTMLAudioElement | null>(null)
   const file = useRef<HTMLInputElement>(null)
@@ -106,7 +113,7 @@ export function MusicSheet({ current, onPick, onClear, onClose }: { current?: st
     try {
       const r = await fetchPreviewAudio({ data: { url: t.audio } })
       const bin = Uint8Array.from(atob(r.b64), c => c.charCodeAt(0))
-      setCutting({ title: `${t.name} — ${t.artist}`.slice(0, 80), dec: await decodeAudio(bin.buffer) })
+      setCutting({ title: `${t.name} — ${t.artist}`.slice(0, 80), dec: await decodeAudio(bin.buffer), cover: t.image, artist: t.artist })
     } catch { toast.error('تعذر تحميل الأغنية، جرّب تانية') }
     setLoadingId(null)
   }
@@ -132,6 +139,7 @@ export function MusicSheet({ current, onPick, onClear, onClose }: { current?: st
   return <Sheet title="أضف أغنية" onClose={onClose}>
     <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <button type="button" className="fx-chip" style={{ justifyContent: 'center', padding: '12px 14px' }} onClick={() => file.current?.click()}>{loadingId === 'phone' ? <Loader2 size={16} className="spin" /> : <Smartphone size={16} />} اختار أغنية من موبايلك</button>
+      {pick?.dec && <button type="button" className="fx-chip" style={{ justifyContent: 'center', padding: '10px 14px' }} onClick={() => setCutting({ title: pick.title, dec: pick.dec!, cover: pick.cover, artist: pick.artist, init: pick.cut })}>قص جزء تاني من «{pick.title}»</button>}
       {current && <button type="button" className="fx-chip" style={{ justifyContent: 'center', padding: '10px 14px' }} onClick={() => { onClear(); onClose() }}>إزالة الأغنية: {current}</button>}
       <>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 14px', height: 44, borderRadius: 22, background: 'var(--glass)', border: '1px solid var(--glass-brd)' }}>
@@ -157,7 +165,7 @@ export function MusicSheet({ current, onPick, onClear, onClose }: { current?: st
         <small style={{ opacity: .6, textAlign: 'center' }}>الأغاني من Deezer و iTunes: مقطع معاينة 30 ثانية. الأغنية من موبايلك تقدر تختار منها أي جزء</small>
       </>
     </div>
-    {cutting && <MusicCutSheet title={cutting.title} dec={cutting.dec} onClose={() => setCutting(null)} onDone={f => { onPick({ kind: 'file', file: f, title: cutting.title }); setCutting(null); onClose() }} />}
+    {cutting && <MusicCutSheet title={cutting.title} dec={cutting.dec} init={cutting.init} onClose={() => setCutting(null)} onDone={(f, cut) => { onPick({ kind: 'file', file: f, title: cutting.title, cover: cutting.cover, artist: cutting.artist, dec: cutting.dec, cut }); setCutting(null); onClose() }} />}
     <input ref={file} hidden type="file" accept="audio/*" onChange={e => { void fromPhone(e.target.files?.[0]); e.target.value = '' }} />
   </Sheet>
 }
@@ -165,10 +173,10 @@ export function MusicSheet({ current, onPick, onClear, onClose }: { current?: st
 /* ------------------------------------------------------------------ */
 /* Choose WHICH part of the song goes with the story                    */
 /* ------------------------------------------------------------------ */
-function MusicCutSheet({ title, dec, onClose, onDone }: { title: string; dec: Decoded; onClose: () => void; onDone: (f: File) => void }) {
+function MusicCutSheet({ title, dec, init, onClose, onDone }: { title: string; dec: Decoded; init?: { start: number; len: number } | undefined; onClose: () => void; onDone: (f: File, cut: { start: number; len: number }) => void }) {
   const total = dec.buf.duration
-  const [len, setLen] = useState(() => Math.min(15, total))
-  const [start, setStart] = useState(0)
+  const [len, setLen] = useState(() => Math.min(init?.len ?? 15, total))
+  const [start, setStart] = useState(init?.start ?? 0)
   const [playing, setPlaying] = useState(false)
   const [busy, setBusy] = useState(false)
   const bar = useRef<HTMLDivElement>(null)
@@ -192,7 +200,7 @@ function MusicCutSheet({ title, dec, onClose, onDone }: { title: string; dec: De
     setStart(Math.min(maxStart, Math.max(0, t)))
     if (playing) stop()
   }
-  function done() { setBusy(true); try { onDone(new File([cutToWav(dec.buf, start, len)], 'story-music.wav', { type: 'audio/wav' })) } finally { setBusy(false) } }
+  function done() { setBusy(true); try { onDone(new File([cutToWav(dec.buf, start, len)], 'story-music.wav', { type: 'audio/wav' }), { start, len }) } finally { setBusy(false) } }
 
   const pa = (start / total) * 100; const pw = (len / total) * 100
   return <Sheet title="اختار الجزء من الأغنية" onClose={() => { stop(); onClose() }}>
@@ -211,6 +219,44 @@ function MusicCutSheet({ title, dec, onClose, onDone }: { title: string; dec: De
         <button type="button" className="fx-primary" style={{ flex: 1 }} disabled={busy} onClick={done}>{busy ? <Loader2 size={16} className="spin" /> : <Check size={16} />} استخدم الجزء ده</button>
       </div>
       {total <= 31 && <small style={{ opacity: .65 }}>الأغاني الجاهزة بتيجي 30 ثانية معاينة بس. عشان تختار أي جزء من الأغنية كاملة، اختار الأغنية من موبايلك.</small>}
+    </div>
+  </Sheet>
+}
+
+/* ------------------------------------------------------------------ */
+/* The song of the story you are making: change the part, change the   */
+/* song, remove it and (for a video) balance the two sounds             */
+/* ------------------------------------------------------------------ */
+export function MusicOptions({ pick, isVideo, mix, onMix, onCut, onChange, onRemove, onClose }: { pick: MusicPick; isVideo: boolean; mix: Mix; onMix: (m: Mix) => void; onCut: () => void; onChange: () => void; onRemove: () => void; onClose: () => void }) {
+  const [playing, setPlaying] = useState(false)
+  const au = useRef<HTMLAudioElement | null>(null)
+  const src = useMemo(() => pick.kind === 'file' ? URL.createObjectURL(pick.file) : pick.url, [pick])
+  useEffect(() => () => { au.current?.pause(); if (pick.kind === 'file') URL.revokeObjectURL(src) }, [src]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (au.current) au.current.volume = mix.music / 100 }, [mix.music])
+  function toggle() {
+    if (playing) { au.current?.pause(); setPlaying(false); return }
+    const a = au.current ?? new Audio(src); au.current = a; a.loop = true; a.volume = mix.music / 100
+    void a.play().then(() => setPlaying(true)).catch(() => toast.error('تعذر تشغيل الأغنية'))
+  }
+  const slider = (label: string, v: number, on: (n: number) => void) => <label style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+    <span style={{ width: 92, fontSize: 14 }}>{label}</span>
+    <input type="range" min={0} max={100} value={v} onChange={e => on(Number(e.target.value))} style={{ flex: 1, minWidth: 0 }} />
+    <small style={{ width: 34, textAlign: 'end', fontVariantNumeric: 'tabular-nums' }}>{v === 0 ? 'كتم' : `${v}%`}</small>
+  </label>
+  return <Sheet title="الأغنية" onClose={() => { au.current?.pause(); onClose() }}>
+    <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <button type="button" aria-label={playing ? 'إيقاف' : 'تشغيل'} onClick={toggle} style={{ width: 56, height: 56, borderRadius: 14, border: 0, flexShrink: 0, background: pick.cover ? `center/cover url(${pick.cover})` : 'var(--primary)', color: '#fff', display: 'grid', placeItems: 'center' }}>{playing ? <Pause size={22} fill="#fff" /> : <Play size={22} fill="#fff" />}</button>
+        <span style={{ flex: 1, minWidth: 0 }}><b style={{ display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{pick.title}</b>{pick.cut && <small style={{ opacity: .7 }}>من {mmss(pick.cut.start)} لمدة {Math.round(pick.cut.len)} ث</small>}</span>
+      </div>
+      {isVideo && <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, borderRadius: 14, background: 'var(--glass)' }}>
+        {slider('صوت الفيديو', mix.video, n => onMix({ ...mix, video: n }))}
+        {slider('صوت الأغنية', mix.music, n => onMix({ ...mix, music: n }))}
+        <small style={{ opacity: .65 }}>اضغط تشغيل الفيديو في المعاينة وانت بتحرك الشرائط عشان تسمع الفرق. «كتم» يلغي الصوت خالص.</small>
+      </div>}
+      {pick.dec && <button type="button" className="fx-chip" style={{ justifyContent: 'center', padding: '12px 14px' }} onClick={() => { au.current?.pause(); onCut() }}>قص جزء تاني من الأغنية</button>}
+      <button type="button" className="fx-chip" style={{ justifyContent: 'center', padding: '12px 14px' }} onClick={() => { au.current?.pause(); onChange() }}>غيّر الأغنية</button>
+      <button type="button" className="fx-chip" style={{ justifyContent: 'center', padding: '12px 14px', color: '#ff4d4f' }} onClick={onRemove}>إزالة الأغنية</button>
     </div>
   </Sheet>
 }
