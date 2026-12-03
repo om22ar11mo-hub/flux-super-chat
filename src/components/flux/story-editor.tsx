@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { X, Check, Pencil, Type, Smile, Undo2, Loader2 } from 'lucide-react'
+import { X, Check, Pencil, Type, Smile, Undo2, Loader2, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { silentAudio, realDuration } from '@/lib/flux/trim'
+import { supabase } from '@/integrations/supabase/client'
+import { useSignedUrl } from '@/lib/flux/media'
 
 /* ------------------------------------------------------------------ */
 /* Story editor: draw, write and add emoji on top of a photo / video.   */
@@ -11,6 +14,7 @@ export type Stroke = { pts: [number, number][]; color: string; w: number }
 export type Overlay =
   | { id: string; t: 'text'; x: number; y: number; text: string; color: string; size: number; bg: boolean; font: number }
   | { id: string; t: 'emoji'; x: number; y: number; e: string; size: number }
+  | { id: string; t: 'img'; x: number; y: number; size: number; src: string; ratio: number } // one of the person's own stickers
 export type Layer = { strokes: Stroke[]; items: Overlay[] }
 export const EMPTY_LAYER: Layer = { strokes: [], items: [] }
 export const layerEmpty = (l: Layer) => !l.strokes.length && !l.items.length
@@ -19,6 +23,12 @@ const FONTS = ['system-ui, "Segoe UI", Tahoma, sans-serif', 'Georgia, "Times New
 const EMOJIS = ['😂', '😍', '🔥', '❤️', '😭', '😎', '🥹', '👏', '🙏', '💯', '✨', '🎉', '😡', '🤔', '👀', '💔', '🌹', '⭐', '☕', '🎧', '📚', '🌙', '☀️', '⚽', '🚀', '👑', '🤝', '😴', '🤯', '🥳']
 const hue = (v: number) => v >= 100 ? '#ffffff' : v <= 0 ? '#000000' : `hsl(${Math.round(v * 3.6)} 95% 55%)`
 const uid = () => Math.random().toString(36).slice(2, 9)
+
+const imgs = new Map<string, HTMLImageElement>()
+/** sticker pictures must be loaded before they can be drawn into a photo / video */
+export async function preloadLayer(l: Layer): Promise<void> {
+  await Promise.all(l.items.filter(i => i.t === 'img').map(i => i.t === 'img' && !imgs.has(i.src) ? new Promise<void>(res => { const im = new Image(); im.onload = () => { imgs.set(i.src, im); res() }; im.onerror = () => res(); im.src = i.src }) : Promise.resolve()))
+}
 
 /** shared by the live editor's export and the burn functions */
 export function drawLayer(ctx: CanvasRenderingContext2D, W: number, H: number, l: Layer) {
@@ -33,6 +43,7 @@ export function drawLayer(ctx: CanvasRenderingContext2D, W: number, H: number, l
     ctx.stroke()
   }
   for (const it of l.items) {
+    if (it.t === 'img') { const im = imgs.get(it.src); if (im) { const w = it.size * W; const h = w / it.ratio; ctx.drawImage(im, it.x * W - w / 2, it.y * H - h / 2, w, h) } continue }
     if (it.t === 'emoji') { ctx.font = `${it.size * W}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(it.e, it.x * W, it.y * H); continue }
     const fs = it.size * W; ctx.font = `700 ${fs}px ${FONTS[it.font] ?? FONTS[0]}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
     const lines = it.text.split('\n'); const lh = fs * 1.25; const y0 = it.y * H - ((lines.length - 1) * lh) / 2
@@ -47,6 +58,7 @@ export function drawLayer(ctx: CanvasRenderingContext2D, W: number, H: number, l
 
 /** Photo: draw the layer on the picture and return a new image file. */
 export async function burnImage(file: File, l: Layer): Promise<File> {
+  await preloadLayer(l)
   const url = URL.createObjectURL(file)
   try {
     const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('تعذر فتح الصورة')); i.src = url })
@@ -61,16 +73,18 @@ export async function burnImage(file: File, l: Layer): Promise<File> {
 
 /** Video: play it into a canvas with the layer on top and record that (sound kept). Takes as long as the video. */
 export async function burnVideo(file: File, l: Layer, onProgress?: (p: number) => void): Promise<File> {
+  await preloadLayer(l)
   const url = URL.createObjectURL(file)
   const v = document.createElement('video'); v.src = url; v.playsInline = true; v.preload = 'auto'
+  let sil: ReturnType<typeof silentAudio> | null = null
   try {
     await new Promise<void>((res, rej) => { v.onloadedmetadata = () => res(); v.onerror = () => rej(new Error('تعذر قراءة الفيديو')) })
     if (typeof MediaRecorder === 'undefined') throw new Error('المتصفح ده مش بيدعم حفظ الكتابة على الفيديو')
     const sc = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight, 1) * (v.videoWidth >= v.videoHeight ? 1.78 : 1)); const W = Math.max(2, Math.round(v.videoWidth * Math.min(1, sc))); const H = Math.max(2, Math.round(v.videoHeight * Math.min(1, sc)))
     const c = document.createElement('canvas'); c.width = W; c.height = H; const ctx = c.getContext('2d')!
-    const cap = v as HTMLVideoElement & { captureStream?: () => MediaStream }
-    const audio = cap.captureStream?.().getAudioTracks() ?? []
-    const stream = c.captureStream(30); audio.forEach(t => stream.addTrack(t))
+    const total = await realDuration(v)
+    sil = silentAudio(v) // sound is recorded silently: nothing plays over the preview
+    const stream = c.captureStream(30); sil.tracks.forEach(t => stream.addTrack(t))
     const mime = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'].find(m => MediaRecorder.isTypeSupported(m))
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 2_000_000 } : { videoBitsPerSecond: 2_000_000 })
     const chunks: Blob[] = []; rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data) }
@@ -78,7 +92,7 @@ export async function burnVideo(file: File, l: Layer, onProgress?: (p: number) =
     rec.start(500); await v.play()
     await new Promise<void>(res => {
       const frame = () => {
-        ctx.drawImage(v, 0, 0, W, H); drawLayer(ctx, W, H, l); onProgress?.(Math.min(1, v.currentTime / Math.max(0.1, v.duration)))
+        ctx.drawImage(v, 0, 0, W, H); drawLayer(ctx, W, H, l); onProgress?.(Math.min(1, v.currentTime / Math.max(0.1, total)))
         if (v.ended || v.paused) { res(); return }
         requestAnimationFrame(frame)
       }
@@ -87,7 +101,37 @@ export async function burnVideo(file: File, l: Layer, onProgress?: (p: number) =
     v.pause(); rec.stop(); await stopped; stream.getTracks().forEach(t => t.stop())
     const type = (rec.mimeType || mime || 'video/webm').split(';')[0] ?? 'video/webm'
     return new File(chunks, `${file.name.replace(/\.[^.]+$/, '') || 'story'}-edit.${type.includes('mp4') ? 'mp4' : 'webm'}`, { type })
-  } finally { URL.revokeObjectURL(url) }
+  } finally { sil?.close(); URL.revokeObjectURL(url) }
+}
+
+type MyS = { id: string; path: string }
+function MyStickerThumb({ s, onPick }: { s: MyS; onPick: (s: MyS) => void }) {
+  const url = useSignedUrl('stickers', s.path)
+  return <button type="button" aria-label="ملصق" onClick={() => onPick(s)} style={{ flexShrink: 0, width: 56, height: 56, borderRadius: 12, border: 0, background: 'rgba(255,255,255,.1)', padding: 4 }}>{url ? <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} /> : <Loader2 size={16} className="spin" />}</button>
+}
+/** The person's own saved stickers (still pictures), to put on a photo / video instead of emoji. */
+function MyStickers({ onAdd }: { onAdd: (src: string, ratio: number) => void }) {
+  const [list, setList] = useState<MyS[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let alive = true
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    void (supabase as any).from('user_stickers').select('id,path').order('created_at', { ascending: false }).limit(80).then((r: { data: MyS[] | null }) => { if (alive) setList((r.data ?? []).filter(x => !/\.(webm|mp4|m4v|mov)(\?|$)/i.test(x.path))) })
+    return () => { alive = false }
+  }, [])
+  async function pick(s: MyS) {
+    if (busy) return; setBusy(true)
+    try {
+      const dl = await supabase.storage.from('stickers').download(s.path)
+      if (dl.error || !dl.data) { toast.error('تعذر تحميل الملصق'); return }
+      const src = URL.createObjectURL(dl.data) // kept for as long as the edit lives
+      const ratio = await new Promise<number>(res => { const im = new Image(); im.onload = () => res((im.naturalWidth / Math.max(1, im.naturalHeight)) || 1); im.onerror = () => res(1); im.src = src })
+      onAdd(src, ratio)
+    } finally { setBusy(false) }
+  }
+  if (list === null) return <div style={{ padding: 10 }}><Loader2 size={18} className="spin" /></div>
+  if (!list.length) return <small style={{ opacity: .7, padding: '8px 4px' }}>لسه معندكش ملصقات. اعمل ملصق من أيقونة الإيموجي في الشات وهتلاقيه هنا.</small>
+  return <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>{list.map(s => <MyStickerThumb key={s.id} s={s} onPick={x => void pick(x)} />)}</div>
 }
 
 type Tool = 'draw' | 'text' | 'emoji'
@@ -104,6 +148,8 @@ export function StoryEditor({ file, initial, tool: first = 'draw', onCancel, onD
   const [draft, setDraft] = useState('')
   const [bg, setBg] = useState(false); const [font, setFont] = useState(0)
   const [editing, setEditing] = useState<string | null>(null)
+  const [emTab, setEmTab] = useState<'mine' | 'emoji'>('mine')
+  const [sel, setSel] = useState<string | null>(null)
   const stage = useRef<HTMLDivElement>(null); const cur = useRef<Stroke | null>(null); const drag = useRef<{ id: string; dx: number; dy: number } | null>(null)
   const cv = useRef<HTMLCanvasElement>(null)
   const color = hue(col)
@@ -131,9 +177,10 @@ export function StoryEditor({ file, initial, tool: first = 'draw', onCancel, onD
     else setItems(x => [...x, { id: uid(), t: 'text', x: .5, y: .45, text: t, color, size: .07, bg, font }])
     setDraft(''); setEditing(null)
   }
-  const itemDown = (e: React.PointerEvent, it: Overlay) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); const [px, py] = rel(e); drag.current = { id: it.id, dx: it.x - px, dy: it.y - py } }
+  const itemDown = (e: React.PointerEvent, it: Overlay) => { e.stopPropagation(); setSel(it.id); e.currentTarget.setPointerCapture(e.pointerId); const [px, py] = rel(e); drag.current = { id: it.id, dx: it.x - px, dy: it.y - py } }
   const itemMove = (e: React.PointerEvent) => { const d = drag.current; if (!d) return; const [px, py] = rel(e); setItems(x => x.map(i => i.id === d.id ? { ...i, x: Math.min(1, Math.max(0, px + d.dx)), y: Math.min(1, Math.max(0, py + d.dy)) } : i)) }
-  const resize = (id: string, k: number) => setItems(x => x.map(i => i.id === id ? { ...i, size: Math.min(.25, Math.max(.03, i.size * k)) } : i))
+  const resize = (id: string, k: number) => setItems(x => x.map(i => i.id === id ? { ...i, size: i.t === 'img' ? Math.min(.95, Math.max(.08, i.size * k)) : Math.min(.25, Math.max(.03, i.size * k)) } : i))
+  const target = () => (sel && items.some(i => i.id === sel) ? sel : items[items.length - 1]?.id ?? null)
   function undo() { if (items.length && (!strokes.length || tool !== 'draw')) setItems(x => x.slice(0, -1)); else setStrokes(x => x.slice(0, -1)) }
 
   const btn = (t: Tool, I: typeof Pencil, label: string) => <button type="button" onClick={() => setTool(t)} aria-pressed={tool === t} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, padding: '8px 0', border: 0, borderRadius: 14, background: tool === t ? 'rgba(255,255,255,.2)' : 'transparent', color: '#fff', cursor: 'pointer', fontSize: 12 }}><I size={20} />{label}</button>
@@ -152,9 +199,9 @@ export function StoryEditor({ file, initial, tool: first = 'draw', onCancel, onD
         <canvas ref={cv} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', touchAction: 'none', pointerEvents: tool === 'draw' ? 'auto' : 'none' }} />
         {items.map(it => <div key={it.id} onPointerDown={e => itemDown(e, it)} onPointerMove={itemMove} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }}
           onDoubleClick={() => { if (it.t === 'text') { setTool('text'); setEditing(it.id); setDraft(it.text); setCol(0); setBg(it.bg); setFont(it.font) } }}
-          style={{ position: 'absolute', left: `${it.x * 100}%`, top: `${it.y * 100}%`, transform: 'translate(-50%,-50%)', touchAction: 'none', cursor: 'grab', textAlign: 'center', whiteSpace: 'pre', lineHeight: 1.25, userSelect: 'none',
+          style={{ position: 'absolute', left: `${it.x * 100}%`, top: `${it.y * 100}%`, transform: 'translate(-50%,-50%)', touchAction: 'none', cursor: 'grab', textAlign: 'center', whiteSpace: 'pre', lineHeight: 1.25, userSelect: 'none', outline: sel === it.id && tool === 'emoji' ? '2px dashed rgba(255,255,255,.7)' : undefined, outlineOffset: 4,
             fontSize: `calc(${it.size} * ${stage.current?.clientWidth ?? 300}px)`, ...(it.t === 'text' ? { color: it.color, fontWeight: 700, fontFamily: FONTS[it.font], background: it.bg ? 'rgba(0,0,0,.55)' : 'transparent', padding: it.bg ? '0 .3em' : 0, borderRadius: '.3em', textShadow: it.bg ? 'none' : '0 1px 4px rgba(0,0,0,.7)' } : {}) }}>
-          {it.t === 'text' ? it.text : it.e}
+          {it.t === 'text' ? it.text : it.t === 'emoji' ? it.e : <img src={it.src} alt="" draggable={false} style={{ display: 'block', width: `calc(${it.size} * ${stage.current?.clientWidth ?? 300}px)`, pointerEvents: 'none' }} />}
         </div>)}
       </div>
     </div>
@@ -176,7 +223,21 @@ export function StoryEditor({ file, initial, tool: first = 'draw', onCancel, onD
         </div>
         <small style={{ opacity: .6 }}>اسحب الكتابة لتحريكها. دوس مرتين على الكتابة لتعديلها.</small>
       </div>}
-      {tool === 'emoji' && <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>{EMOJIS.map(e => <button key={e} type="button" onClick={() => setItems(x => [...x, { id: uid(), t: 'emoji', x: .5, y: .5, e, size: .16 }])} style={{ flexShrink: 0, width: 48, height: 48, borderRadius: 14, border: 0, background: 'rgba(255,255,255,.1)', fontSize: 28 }}>{e}</button>)}</div>}
+      {tool === 'emoji' && <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          {([['mine', 'ملصقاتي'], ['emoji', 'إيموجي']] as const).map(([k, l]) => <button key={k} type="button" onClick={() => setEmTab(k)} aria-pressed={emTab === k} style={{ height: 34, padding: '0 14px', borderRadius: 17, border: 0, background: emTab === k ? 'rgba(255,255,255,.28)' : 'rgba(255,255,255,.1)', color: '#fff' }}>{l}</button>)}
+          <span style={{ flex: 1 }} />
+          {items.length > 0 && <>
+            <button type="button" onClick={() => { const t = target(); if (t) resize(t, 1 / 1.2) }} style={{ height: 34, padding: '0 12px', borderRadius: 17, border: 0, background: 'rgba(255,255,255,.1)', color: '#fff' }}>أصغر</button>
+            <button type="button" onClick={() => { const t = target(); if (t) resize(t, 1.2) }} style={{ height: 34, padding: '0 12px', borderRadius: 17, border: 0, background: 'rgba(255,255,255,.1)', color: '#fff' }}>أكبر</button>
+            <button type="button" aria-label="حذف" onClick={() => { const t = target(); if (t) { setItems(x => x.filter(i => i.id !== t)); setSel(null) } }} style={{ width: 34, height: 34, borderRadius: 17, border: 0, background: 'rgba(255,255,255,.1)', color: '#fff', display: 'grid', placeItems: 'center' }}><Trash2 size={16} /></button>
+          </>}
+        </div>
+        {emTab === 'mine'
+          ? <MyStickers onAdd={(src, ratio) => { const id = uid(); setItems(x => [...x, { id, t: 'img', x: .5, y: .5, size: .4, src, ratio }]); setSel(id) }} />
+          : <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>{EMOJIS.map(e => <button key={e} type="button" onClick={() => { const id = uid(); setItems(x => [...x, { id, t: 'emoji', x: .5, y: .5, e, size: .16 }]); setSel(id) }} style={{ flexShrink: 0, width: 48, height: 48, borderRadius: 14, border: 0, background: 'rgba(255,255,255,.1)', fontSize: 28 }}>{e}</button>)}</div>}
+        <small style={{ opacity: .6 }}>اسحب الملصق لتحريكه. اضغط عليه عشان تحدده وبعدين أكبر / أصغر / حذف.</small>
+      </div>}
       <div style={{ display: 'flex', gap: 6 }}>{btn('draw', Pencil, 'رسم')}{btn('text', Type, 'كتابة')}{btn('emoji', Smile, 'ملصقات')}</div>
     </div>
   </div>
