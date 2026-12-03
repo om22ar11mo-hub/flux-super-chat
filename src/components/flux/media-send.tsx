@@ -28,11 +28,16 @@ export async function compressImage(file: File, hd: boolean): Promise<File> {
 type R = { x: number; y: number; w: number; h: number }
 const ASPECTS: { label: string; v: number | null }[] = [{ label: 'حر', v: null }, { label: '1:1', v: 1 }, { label: '4:5', v: 4 / 5 }, { label: '16:9', v: 16 / 9 }, { label: '9:16', v: 9 / 16 }]
 
-function CropSheet({ file, onCancel, onDone }: { file: File; onCancel: () => void; onDone: (f: File) => void }) {
+export type CropState = { rot: number; asp: number | null; r: R }
+const FULL: CropState = { rot: 0, asp: null, r: { x: 0, y: 0, w: 1, h: 1 } }
+
+/** The crop always works on the ORIGINAL photo and remembers its frame, so opening it again shows the same frame and it can be widened back or reset. */
+function CropSheet({ file, initial, onCancel, onDone, onReset }: { file: File; initial: CropState | null; onCancel: () => void; onDone: (f: File, st: CropState) => void; onReset: () => void }) {
   const [img, setImg] = useState<HTMLImageElement | null>(null)
-  const [rot, setRot] = useState(0)
-  const [asp, setAsp] = useState<number | null>(null)
-  const [r, setR] = useState<R>({ x: 0, y: 0, w: 1, h: 1 })
+  const [rot, setRot] = useState(initial?.rot ?? 0)
+  const [asp, setAsp] = useState<number | null>(initial?.asp ?? null)
+  const [r, setR] = useState<R>(initial?.r ?? FULL.r)
+  const keep = useRef<CropState | null>(initial)
   const box = useRef<HTMLDivElement>(null); const cv = useRef<HTMLCanvasElement>(null)
   const drag = useRef<{ kind: 'move' | 'c'; fx: number; fy: number; ox: number; oy: number; r0: R } | null>(null)
 
@@ -48,7 +53,7 @@ function CropSheet({ file, onCancel, onDone }: { file: File; onCancel: () => voi
     c.width = Math.round(dims.w); c.height = Math.round(dims.h)
     const ctx = c.getContext('2d')!; ctx.save(); ctx.translate(c.width / 2, c.height / 2); ctx.rotate(rot * Math.PI / 2)
     ctx.drawImage(img, -img.naturalWidth * dims.s / 2, -img.naturalHeight * dims.s / 2, img.naturalWidth * dims.s, img.naturalHeight * dims.s); ctx.restore()
-    setR(applyAsp({ x: 0, y: 0, w: 1, h: 1 }, asp))
+    if (keep.current) { setR(keep.current.r); keep.current = null } else setR(applyAsp({ x: 0, y: 0, w: 1, h: 1 }, asp))
   }, [img, rot]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function applyAsp(b: R, a: number | null): R {
@@ -77,7 +82,7 @@ function CropSheet({ file, onCancel, onDone }: { file: File; onCancel: () => voi
     o.getContext('2d')!.drawImage(c, r.x * c.width, r.y * c.height, o.width, o.height, 0, 0, o.width, o.height)
     const blob: Blob | null = await new Promise(res => o.toBlob(b => res(b), 'image/jpeg', 0.92))
     if (!blob) { toast.error('تعذر القص'); return }
-    onDone(new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'photo'}-crop.jpg`, { type: 'image/jpeg' }))
+    onDone(new File([blob], `${file.name.replace(/\.[^.]+$/, '') || 'photo'}-crop.jpg`, { type: 'image/jpeg' }), { rot, asp, r })
   }
   const hnd = (cx: 0 | 1, cy: 0 | 1) => <span onPointerDown={e => corner(e, cx, cy)} style={{ position: 'absolute', [cx ? 'right' : 'left']: -14, [cy ? 'bottom' : 'top']: -14, width: 34, height: 34, touchAction: 'none', display: 'grid', placeItems: 'center' }}><i style={{ width: 18, height: 18, borderRadius: 4, background: '#fff', display: 'block' }} /></span>
 
@@ -97,12 +102,15 @@ function CropSheet({ file, onCancel, onDone }: { file: File; onCancel: () => voi
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 24px 14px' }}>
       <button type="button" onClick={onCancel} style={{ background: 'none', border: 0, color: '#4ade80', fontSize: 16, padding: 8 }}>إلغاء</button>
       <button type="button" aria-label="تدوير" onClick={() => setRot(v => (v + 3) % 4)} style={{ background: 'none', border: 0, color: '#fff', padding: 8 }}><RotateCw size={24} /></button>
+      <button type="button" onClick={onReset} style={{ background: 'none', border: 0, color: '#fff', fontSize: 14, padding: 8, opacity: .85 }}>استعادة الأصل</button>
       <button type="button" onClick={() => void done()} style={{ background: 'none', border: 0, color: '#4ade80', fontSize: 16, fontWeight: 700, padding: 8 }}>تم</button>
     </div>
   </div>
 }
 
 export function MediaSendSheet({ file, to, onClose, onSend }: { file: File; to: string; onClose: () => void; onSend: (f: File, caption: string) => void }) {
+  const [base] = useState<File>(file) // the untouched original (the crop always starts from it)
+  const [cropSt, setCropSt] = useState<CropState | null>(null)
   const [orig, setOrig] = useState<File>(file)
   const [work, setWork] = useState<File>(file)
   const [layer, setLayer] = useState<Layer>(EMPTY_LAYER)
@@ -144,7 +152,7 @@ export function MediaSendSheet({ file, to, onClose, onSend }: { file: File; to: 
       {top('كتابة', Type, () => setTool('text'))}
       {top('رسم', Pencil, () => setTool('draw'))}
     </div>
-    {isVideo && <VideoTrimmer key={`${orig.name}-${orig.size}`} file={orig} src={origSrc} onTrimmed={fresh} onSeek={t => { if (pv.current) pv.current.currentTime = t }} onRange={(a, b) => { range.current = { a, b } }} />}
+    {isVideo && <VideoTrimmer key={`${orig.name}-${orig.size}`} file={orig} src={origSrc} onTrimmed={fresh} onBusy={b => { if (b) pv.current?.pause() }} onSeek={t => { if (pv.current) pv.current.currentTime = t }} onRange={(a, b) => { range.current = { a, b } }} />}
     <div style={{ flex: 1, minHeight: 0, display: 'grid', placeItems: 'center', background: '#000' }}>
       {isVideo ? <FxVideoPreview src={src} videoRef={pv} rangeRef={range} /> : <img src={src} alt="" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />}
     </div>
@@ -156,7 +164,7 @@ export function MediaSendSheet({ file, to, onClose, onSend }: { file: File; to: 
       <button type="button" aria-label="إرسال" disabled={busy || burn !== null} onClick={() => void send()} style={{ width: 56, height: 56, borderRadius: '50%', border: 0, background: '#22c55e', color: '#fff', display: 'grid', placeItems: 'center', boxShadow: '0 6px 18px rgba(34,197,94,.45)' }}>{busy ? <Loader2 className="spin" size={22} /> : <Send size={22} style={{ transform: 'scaleX(-1)' }} />}</button>
     </div>
     {tool && <StoryEditor file={orig} initial={layer} tool={tool} onCancel={() => setTool(null)} onDone={l => void applyLayer(l)} />}
-    {crop && <CropSheet file={orig} onCancel={() => setCrop(false)} onDone={f => { setCrop(false); fresh(f) }} />}
+    {crop && <CropSheet file={base} initial={cropSt} onCancel={() => setCrop(false)} onDone={(f, st) => { setCrop(false); setCropSt(st); fresh(f) }} onReset={() => { setCrop(false); setCropSt(null); fresh(base); toast('رجعت الصورة الأصلية') }} />}
     <BurnBar pct={burn} />
   </div>
 }
