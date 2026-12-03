@@ -262,9 +262,9 @@ function AppearancePanel() {
     <h4 style={{ margin: 0 }}>حجم الخط في المحادثات</h4>
     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><small>أ</small><input type="range" min={0.85} max={1.4} step={0.05} value={a.fontScale} onChange={e => setAppearance({ fontScale: Number(e.target.value) })} style={{ flex: 1 }} /><b style={{ fontSize: 20 }}>أ</b><small style={{ minWidth: 38 }}>{Math.round(a.fontScale * 100)}%</small></div>
     <h4 style={{ margin: '8px 0 0' }}>شكل قايمة الشاتات</h4>
-    <FxSwitch on={vp.storyStyle === 'circles'} label="عرض الحالة دواير فوق الشاتات (زي إنستجرام)" onChange={v => setViewPrefs({ storyStyle: v ? 'circles' : 'list' })} />
-    <FxSwitch on={!vp.hideSuggest} label="إظهار الأشخاص اللي ضفتهم وماكلمتهمش" onChange={v => setViewPrefs({ hideSuggest: !v })} />
-    <FxSwitch on={!vp.hideOfficial} label="إظهار شات FLUX الرسمي (لو اتقفل بيرجع لوحده لما يجيلك جديد)" onChange={v => setViewPrefs({ hideOfficial: !v })} />
+    <div className="fx-switch-row"><span><b>الحالات كدواير فوق الشاتات</b><small>تظهر حالات أصحابك كدواير صغيرة أعلى قايمة الشاتات (زي إنستجرام). لو قفلتها بتظهر كقايمة.</small></span><FxSwitch on={vp.storyStyle === 'circles'} label="الحالات كدواير فوق الشاتات" onChange={v => setViewPrefs({ storyStyle: v ? 'circles' : 'list' })} /></div>
+    <div className="fx-switch-row"><span><b>الأشخاص اللي ضفتهم ولسه ماكلمتهمش</b><small>شريط سريع أعلى الشاتات فيه الناس اللي اتضافوا جديد وطلبات الصداقة، تبدأ معاهم محادثة بضغطة.</small></span><FxSwitch on={!vp.hideSuggest} label="إظهار الأشخاص اللي ضفتهم" onChange={v => setViewPrefs({ hideSuggest: !v })} /></div>
+    <div className="fx-switch-row"><span><b>شات FLUX الرسمي</b><small>إظهار محادثة الإدارة الرسمية في قايمة الشاتات. لو قفلتها بترجع لوحدها لما يجيلك رسالة جديدة.</small></span><FxSwitch on={!vp.hideOfficial} label="إظهار شات FLUX الرسمي" onChange={v => setViewPrefs({ hideOfficial: !v })} /></div>
     <h4 style={{ margin: '8px 0 0' }}>خلفية المحادثة</h4>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       <label className="acct-save" style={{ cursor: 'pointer', display: 'inline-block', textAlign: 'center' }}>{busy ? 'جاري التجهيز…' : a.wallpaper ? 'تغيير الصورة' : 'اختيار صورة من الجهاز'}<input hidden type="file" accept="image/*" onChange={e => { void pick(e.target.files?.[0]); e.target.value = '' }} /></label>
