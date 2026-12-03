@@ -10,12 +10,14 @@ import { Avatar } from './primitives'
 import { VideoTrimmer } from './trimmer'
 import { Sheet } from './overlays'
 import { StoryEditor, BurnBar, burnImage, burnVideo, layerEmpty, EMPTY_LAYER, toastErr, type Layer } from './story-editor'
-import { FxVideoPreview, MusicSheet, type MusicPick } from './story-tools'
+import { FxVideoPreview, MusicSheet, MusicOptions, type MusicPick, type Mix } from './story-tools'
+import { decodeAudio, type Decoded } from '@/lib/flux/audio-cut'
+import { realDuration } from '@/lib/flux/trim'
 import { MusicChip } from './video-player'
 import { CloseFriendsSheet } from './story-circles'
 import { useOfficialId } from '@/lib/flux/official'
 
-export interface SStatus { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string; expires_at?: string | null; bg?: string | null; audience_mode?: string | null; audience_ids?: string[] | null; allow_repost?: boolean | null; reposted_from?: string | null; music_ref?: string | null; music_title?: string | null }
+export interface SStatus { id: string; user_id: string; body: string; media_path: string | null; media_kind: string | null; created_at: string; expires_at?: string | null; bg?: string | null; audience_mode?: string | null; audience_ids?: string[] | null; allow_repost?: boolean | null; reposted_from?: string | null; music_ref?: string | null; music_title?: string | null; music_cover?: string | null; music_artist?: string | null; music_vol?: number | null; video_vol?: number | null }
 interface SPerson { id: string; username: string; display_name: string | null; verified?: boolean | null | undefined }
 const pname = (p?: SPerson) => (p ? p.display_name || p.username : 'مستخدم')
 
@@ -65,10 +67,10 @@ export function AudienceSheet({ mode, ids, friends, avatars, onSave, onClose, on
 /* ------------------------------------------------------------------ */
 /* Viewer: real progress, hold-to-pause, tap prev/next, real view log  */
 /* ------------------------------------------------------------------ */
-export function StatusViewer({ list, index, people, avatars, me, onClose, onViewed, onChanged, friends = [], onReply, onReport }: {
+export function StatusViewer({ list, index, people, avatars, me, onClose, onViewed, onChanged, friends = [], onReply, onReport, onUseSong }: {
   list: SStatus[]; index: number; people: Record<string, SPerson>; avatars: Record<string, string>; me: string
   onClose: () => void; onViewed?: (id: string) => void; onChanged?: () => void; friends?: SPerson[]
-  onReply?: (s: SStatus, text: string) => Promise<boolean>; onReport?: (s: SStatus) => void
+  onReply?: (s: SStatus, text: string) => Promise<boolean>; onReport?: (s: SStatus) => void; onUseSong?: (m: MusicPick) => void
 }) {
   const [i, setI] = useState(index)
   const [p, setP] = useState(0)
@@ -85,6 +87,8 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   const vid = useRef<HTMLVideoElement>(null)
   const img = useRef<HTMLImageElement>(null)
   const [musicErr, setMusicErr] = useState(false)
+  const [musicDur, setMusicDur] = useState<number | undefined>(undefined) // undefined = still loading, 0 = unknown
+  const [songOpen, setSongOpen] = useState(false)
   const soundTap = useRef(false)
   const elapsed = useRef(0)
   const iRef = useRef(i); iRef.current = i
@@ -106,9 +110,11 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   const musicSigned = useSignedUrl('statuses', musicRaw && !musicIsUrl ? musicRaw : null)
   const musicSrc = musicRaw ? (musicIsUrl ? musicRaw : musicSigned) : null
   const mine = !!s && s.user_id === me
+  const videoVol = s?.video_vol ?? (musicRaw ? 0 : 100) // old stories with a song kept the video silent
+  const musicVol = s?.music_vol ?? 100
   const officialId = useOfficialId()
   const isOfficial = !!s && !!officialId && s.user_id === officialId // official FLUX stories: view only, no reply, no like
-  const paused = holding || panel || menu || editing || aud || replyFocus
+  const paused = holding || panel || menu || editing || aud || replyFocus || songOpen
 
   const goNext = useCallback(() => { if (iRef.current < list.length - 1) setI(iRef.current + 1); else onClose() }, [list.length, onClose])
   const goPrev = useCallback(() => {
@@ -118,7 +124,7 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   // reset on story change + preload the next one
   useEffect(() => {
     if (!s) return
-    elapsed.current = 0; setP(0); setReady(!s.media_path); setBuffering(!!s.media_path); setMusicErr(false)
+    elapsed.current = 0; setP(0); setReady(!s.media_path); setBuffering(!!s.media_path); setMusicErr(false); setMusicDur(undefined)
     const nx = list[i + 1]; if (nx?.media_path) void signedUrl('statuses', nx.media_path)
     // a cached picture can finish loading BEFORE this effect runs, so its onLoad was missed and the bar stayed frozen: re-check, and never wait forever
     const check = () => {
@@ -127,32 +133,37 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
     }
     const t1 = window.setTimeout(check, 0); const t2 = window.setInterval(check, 400)
     const t3 = window.setTimeout(() => { setReady(true); setBuffering(false) }, 8000)
-    return () => { window.clearTimeout(t1); window.clearInterval(t2); window.clearTimeout(t3) }
+    const t4 = window.setTimeout(() => setMusicDur(d => d === undefined ? 0 : d), 5000) // never wait forever for the song's length
+    return () => { window.clearTimeout(t1); window.clearInterval(t2); window.clearTimeout(t3); window.clearTimeout(t4) }
   }, [s?.id, url]) // eslint-disable-line react-hooks/exhaustive-deps
 
 // timer for image / text stories
   useEffect(() => {
     if (!s || isVideo || !ready || paused) return
-    const dur = s.media_path ? IMG_MS : TEXT_MS
+    if (musicRaw && musicDur === undefined) return // wait for the song's length: the story lasts as long as the song part
+    const dur = musicRaw && musicDur ? Math.min(60000, Math.max(4000, musicDur * 1000)) : s.media_path ? IMG_MS : TEXT_MS
     let raf = 0; let last = performance.now()
     const tick = (t: number) => { elapsed.current += t - last; last = t; const v = Math.min(1, elapsed.current / dur); setP(v); if (v >= 1) { goNext(); return } raf = requestAnimationFrame(tick) }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [s?.id, isVideo, ready, paused, goNext]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [s?.id, isVideo, ready, paused, goNext, musicDur]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // video play / pause follows hold + panel
   useEffect(() => {
     const v = vid.current; if (!v || !isVideo) return
-    if (paused) v.pause(); else void v.play().catch(() => { v.muted = true; setMuted(true); setNeedSound(true); void v.play().catch(() => undefined) })
-  }, [paused, isVideo, url])
+    v.volume = Math.min(1, Math.max(0, videoVol / 100))
+    if (paused) v.pause(); else void v.play().catch((e: unknown) => { if ((e as { name?: string } | null)?.name !== 'NotAllowedError') return; v.muted = true; setMuted(true); setNeedSound(true); void v.play().catch(() => undefined) })
+  }, [paused, isVideo, url, videoVol])
 
   // the story's song: plays with the story, pauses when the story pauses
   useEffect(() => {
     const a = musicEl.current; if (!a || !musicSrc) return
+    a.volume = Math.min(1, Math.max(0, musicVol / 100))
     if (paused) { a.pause(); return }
     a.muted = muted
-    void a.play().catch(() => { setMuted(true); setNeedSound(true) })
-  }, [paused, musicSrc, muted, s?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+    // only a REAL "the phone blocked sound" counts: pausing / switching story also rejects play() and must not silence the song
+    void a.play().catch((e: unknown) => { if ((e as { name?: string } | null)?.name === 'NotAllowedError') { setMuted(true); setNeedSound(true) } })
+  }, [paused, musicSrc, muted, s?.id, musicVol]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // if the phone blocked the sound at the start, the very first touch anywhere turns it on
   useEffect(() => {
@@ -185,6 +196,20 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
     const ok = await onReply(s, t)
     setSending(false)
     if (ok) { setReplyText(''); setReplyFocus(false); toast.success('اتبعت ردك') } else toast.error('تعذر إرسال الرد')
+  }
+
+  /** open the composer with this story's song already chosen (a new photo / video can be added on top) */
+  async function useSong() {
+    if (!s || !musicSrc || !onUseSong) return
+    const tid = toast.loading('جاري تجهيز الأغنية…')
+    try {
+      const blob = await (await fetch(musicSrc)).blob()
+      const file = new File([blob], 'story-music.wav', { type: blob.type || 'audio/wav' })
+      let dec: Decoded | undefined
+      try { dec = await decodeAudio(await blob.arrayBuffer()) } catch { /* the song still works, it just can't be re-cut */ }
+      toast.dismiss(tid); setSongOpen(false)
+      onUseSong({ kind: 'file', file, title: s.music_title ?? 'أغنية', cover: s.music_cover ?? undefined, artist: s.music_artist ?? undefined, dec })
+    } catch { toast.error('تعذر تجهيز الأغنية', { id: tid }) }
   }
 
   async function repost() {
@@ -308,13 +333,13 @@ if (!s) return null
       <div className="fx-story-body" onPointerDown={down} onPointerUp={up} onPointerCancel={cancel} onPointerLeave={cancel}
         style={!s.media_path ? { background: STORY_BGS[Number(s.bg ?? 0) % STORY_BGS.length] ?? STORY_BGS[0]! } : undefined}>
         {s.media_kind === 'image' && url && <img ref={img} src={url} alt="" draggable={false} onLoad={() => { setReady(true); setBuffering(false) }} onError={() => { setReady(true); setBuffering(false) }} />}
-        {isVideo && url && <video ref={vid} src={url} playsInline autoPlay muted={muted || !!musicSrc} preload="auto" disablePictureInPicture controlsList="nodownload noremoteplayback"
+        {isVideo && url && <video ref={vid} src={url} playsInline autoPlay muted={muted} preload="auto" disablePictureInPicture controlsList="nodownload noremoteplayback"
           onLoadedData={() => { setReady(true); setBuffering(false) }} onCanPlay={() => { setReady(true); setBuffering(false) }} onError={() => { setReady(true); setBuffering(false); toast.error('تعذر تشغيل الفيديو') }} onPlaying={() => setBuffering(false)} onWaiting={() => setBuffering(true)}
           onTimeUpdate={e => { const v = e.currentTarget; if (v.duration) { elapsed.current = v.currentTime * 1000; setP(v.currentTime / v.duration) } }}
           onEnded={goNext} />}
-        {musicSrc && <audio key={s.id} ref={musicEl} src={musicSrc} loop playsInline preload="auto" onError={() => setMusicErr(true)} onPlaying={() => setMusicErr(false)} />}
+        {musicSrc && <audio key={s.id} ref={musicEl} src={musicSrc} loop playsInline preload="auto" onError={() => { setMusicErr(true); setMusicDur(0) }} onPlaying={() => setMusicErr(false)} onLoadedMetadata={e => { const d = e.currentTarget.duration; setMusicDur(Number.isFinite(d) ? d : 0) }} />}
         {needSound && <button type="button" data-mute-btn onClick={() => { setMuted(false); setNeedSound(false) }} style={{ position: 'absolute', top: 128, insetInline: 0, margin: '0 auto', width: 'fit-content', zIndex: 6, display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 20, border: 0, background: 'rgba(0,0,0,.55)', color: '#fff', fontSize: 13, cursor: 'pointer' }}><VolumeX size={15} /> اضغط لتشغيل الصوت</button>}
-        {!!musicRaw && <MusicChip title={musicErr ? `${s.music_title ?? 'الأغنية'} — تعذر تشغيلها` : s.music_title} />}
+        {!!musicRaw && <MusicChip title={musicErr ? `${s.music_title ?? 'الأغنية'} — تعذر تشغيلها` : s.music_title} cover={s.music_cover} onClick={() => setSongOpen(true)} />}
         {(buffering && s.media_path) && <div className="fx-story-spin"><InfinityTrail size={72} /></div>}
         {!s.media_path && <p className="fx-story-text">{s.body}</p>}
         {s.media_path && s.body !== '📷' && s.body !== '🎬' && <p className="fx-story-caption">{s.body}</p>}
@@ -345,6 +370,15 @@ if (!s) return null
           <button type="button" className="fx-row clickable" style={{ color: '#e5484d' }} onClick={() => void removeStory()}><Trash2 size={17} /><span className="grow">حذف الحالة</span></button>
         </div>
       </div>}
+      {songOpen && !!musicRaw && <div className="fx-story-panel" onClick={() => setSongOpen(false)}>
+        <div onClick={e => e.stopPropagation()} dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', textAlign: 'center' }}>
+          <header style={{ width: '100%' }}><b>الأغنية</b><button type="button" aria-label="إغلاق" onClick={() => setSongOpen(false)}><X size={18} /></button></header>
+          <span aria-hidden style={{ width: 120, height: 120, borderRadius: 18, background: s.music_cover ? `center/cover url(${s.music_cover})` : 'linear-gradient(135deg,#7c5cff,#e0457b)', display: 'grid', placeItems: 'center', color: '#fff', boxShadow: '0 10px 30px rgba(0,0,0,.35)' }}>{!s.music_cover && <Music size={44} />}</span>
+          <div><b style={{ display: 'block', fontSize: 17 }}>{s.music_title ?? 'أغنية'}</b>{s.music_artist && <small style={{ opacity: .75 }}>{s.music_artist}</small>}</div>
+          {onUseSong && <button type="button" className="fx-primary wide" onClick={() => void useSong()}><Music size={16} /> انشر حالتك بنفس الأغنية دي</button>}
+          <small style={{ opacity: .65 }}>هيفتح لك إنشاء حالة جديدة والأغنية جاهزة، تضيف عليها صورتك أو الفيديو بتاعك.</small>
+        </div>
+      </div>}
       {editing && <div className="fx-story-panel" onClick={() => setEditing(false)}>
         <div onClick={e => e.stopPropagation()} dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <header><b>تعديل النص</b><button type="button" aria-label="إغلاق" onClick={() => setEditing(false)}><X size={18} /></button></header>
@@ -360,7 +394,7 @@ if (!s) return null
 /* ------------------------------------------------------------------ */
 /* Composer: text story (coloured) or photo/video with caption         */
 /* ------------------------------------------------------------------ */
-export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [], avatars = {} }: { me: string; initialFile?: File | null; onClose: () => void; onPosted: () => void; friends?: SPerson[]; avatars?: Record<string, string> }) {
+export function StatusComposer({ me, initialFile, initialMusic, onClose, onPosted, friends = [], avatars = {} }: { me: string; initialFile?: File | null; initialMusic?: MusicPick | null; onClose: () => void; onPosted: () => void; friends?: SPerson[]; avatars?: Record<string, string> }) {
   const [file, setFile] = useState<File | null>(initialFile ?? null)
   const [orig, setOrig] = useState<File | null>(initialFile ?? null)
   const [layer, setLayer] = useState<Layer>(EMPTY_LAYER)
@@ -378,8 +412,11 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
   const [aud, setAud] = useState(loadAudience)
   const [audOpen, setAudOpen] = useState(false)
   const [allowRepost, setAllowRepost] = useState(true)
-  const [music, setMusic] = useState<MusicPick | null>(null)
-  const [musicOpen, setMusicOpen] = useState(false)
+  const [music, setMusic] = useState<MusicPick | null>(initialMusic ?? null)
+  const [musicOpen, setMusicOpen] = useState<false | 'list' | 'cut'>(false)
+  const [optsOpen, setOptsOpen] = useState(false)
+  const [mix, setMix] = useState<Mix>({ music: 100, video: 0 })
+  const songPrev = useRef<HTMLAudioElement | null>(null)
   const [closeOpen, setCloseOpen] = useState(false)
   const kind: 'image' | 'video' | null = file ? (file.type.startsWith('video/') ? 'video' : 'image') : null
 
@@ -388,6 +425,20 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
     const u = URL.createObjectURL(file); setPreview(u)
     return () => URL.revokeObjectURL(u)
   }, [file])
+
+  // video preview: your balance of the video's sound and the song is heard while you play it
+  useEffect(() => { const v = pv.current; if (v) v.volume = mix.video / 100 }, [mix.video, file, preview])
+  useEffect(() => {
+    const v = pv.current
+    if (!music || kind !== 'video' || !v) return
+    const url = music.kind === 'file' ? URL.createObjectURL(music.file) : music.url
+    const a = new Audio(url); a.loop = true; a.volume = mix.music / 100; songPrev.current = a
+    const play = () => { a.currentTime = 0; void a.play().catch(() => undefined) }; const pause = () => a.pause()
+    v.addEventListener('play', play); v.addEventListener('pause', pause)
+    if (!v.paused) play()
+    return () => { v.removeEventListener('play', play); v.removeEventListener('pause', pause); a.pause(); songPrev.current = null; if (music.kind === 'file') URL.revokeObjectURL(url) }
+  }, [music, kind, preview]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (songPrev.current) songPrev.current.volume = mix.music / 100 }, [mix.music])
 
   function choose(f?: File) {
     if (!f) return
@@ -415,11 +466,11 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
     setBusy(true)
     // quick checks first, while the composer is still open
     if (file && kind === 'video') {
-      const dur = await new Promise<number>(res => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => res(v.duration); v.onerror = () => res(0); v.src = preview })
+      const dur = await new Promise<number>(res => { const v = document.createElement('video'); v.preload = 'metadata'; v.onloadedmetadata = () => { void realDuration(v).then(res) }; v.onerror = () => res(0); v.src = preview })
       if (dur > 121) { toast.error('الفيديو أطول من دقيقتين — قصّه الأول'); setBusy(false); return }
       if (file.size > 50 * 1024 * 1024) { toast.error('الحجم أكبر من 50 ميغابايت — اضغط «قص / ضغط» الأول'); setBusy(false); return }
     }
-    const job = { file, kind, body: text.trim(), bgv: String(bg), aud, allowRepost, music }
+    const job = { file, kind, body: text.trim(), bgv: String(bg), aud, allowRepost, music, mix }
     try { localStorage.setItem(AUD_KEY, JSON.stringify(aud)) } catch { /* ignore */ }
     const upId = startUpload(job.file ? (job.kind === 'video' ? 'جاري رفع الفيديو' : 'جاري رفع الصورة') : 'جاري نشر حالتك')
     onClose() // the composer closes now; the upload keeps running in the background
@@ -437,8 +488,11 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
           else { const mu = await uploadMedia(job.music.file, me, undefined, 'statuses'); if (!mu.path) throw new Error(`فشل رفع الأغنية: ${mu.error ?? ''}`); music_ref = mu.path }
         }
         const body = job.body || (media_kind === 'video' ? '🎬' : media_kind === 'image' ? '📷' : '')
-        const extra = { ...(job.aud.mode === 'all' ? {} : { audience_mode: job.aud.mode, audience_ids: job.aud.ids }), ...(job.allowRepost ? {} : { allow_repost: false }), ...(music_ref && job.music ? { music_ref, music_title: job.music.title } : {}) }
-        const r = await supabase.from('statuses').insert({ user_id: me, body, media_path, media_kind, bg: job.file ? null : job.bgv, ...extra } as never)
+        const base = { ...(job.aud.mode === 'all' ? {} : { audience_mode: job.aud.mode, audience_ids: job.aud.ids }), ...(job.allowRepost ? {} : { allow_repost: false }), ...(music_ref && job.music ? { music_ref, music_title: job.music.title } : {}) }
+        // cover / artist / volumes need the v14 SQL; without it the story is still posted (song only)
+        const more = music_ref && job.music ? { ...(job.music.cover ? { music_cover: job.music.cover } : {}), ...(job.music.artist ? { music_artist: job.music.artist } : {}), music_vol: job.mix.music, ...(job.kind === 'video' ? { video_vol: job.mix.video } : {}) } : {}
+        let r = await supabase.from('statuses').insert({ user_id: me, body, media_path, media_kind, bg: job.file ? null : job.bgv, ...base, ...more } as never)
+        if (r.error && Object.keys(more).length && /music_(cover|artist|vol)|video_vol/.test(r.error.message)) r = await supabase.from('statuses').insert({ user_id: me, body, media_path, media_kind, bg: job.file ? null : job.bgv, ...base } as never)
         if (r.error) throw new Error(/music_/.test(r.error.message) ? 'شغّل ملف SQL الجديد (v13) الأول عشان الأغنية تشتغل' : r.error.message)
         endUpload(upId, true); toast.success('تم نشر حالتك — هتختفي بعد 24 ساعة'); onPosted()
       } catch (e) { const msg = e instanceof Error ? e.message : 'حصل خطأ'; endUpload(upId, false, msg); toast.error(msg) }
@@ -456,7 +510,7 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
     <div className="fx-compose-stage" style={{ position: 'relative', ...(!file ? { background: STORY_BGS[bg] ?? STORY_BGS[0]! } : {}) }}>
       {file && kind === 'image' && preview && <img src={preview} alt="" />}
       {file && kind === 'video' && preview && <FxVideoPreview src={preview} videoRef={pv} rangeRef={range} />}
-      {music && <MusicChip title={music.title} top={12} />}
+      {music && <MusicChip title={music.title} cover={music.cover} top={12} onClick={() => setOptsOpen(true)} />}
       {!file && <textarea autoFocus maxLength={700} value={text} onChange={e => setText(e.target.value)} placeholder="اكتب حالتك…" />}
     </div>
     {file && <input className="fx-compose-caption" maxLength={300} value={text} onChange={e => setText(e.target.value)} placeholder="أضف تعليقاً (اختياري)…" />}
@@ -472,7 +526,7 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
           <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setEditTool('text')}><Type size={15} /> كتابة</button>
           <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setEditTool('emoji')}><SmileIcon size={15} /> ملصقات</button>
         </>}
-        <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-pressed={!!music} onClick={() => setMusicOpen(true)}><Music size={15} /> {music ? 'الأغنية ✓' : 'أغنية'}</button>
+        <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-pressed={!!music} onClick={() => { if (music) setOptsOpen(true); else setMusicOpen('list') }}><Music size={15} /> {music ? 'الأغنية ✓' : 'أغنية'}</button>
         <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-pressed={aud.mode === 'only'} onClick={() => setCloseOpen(true)}><Star size={15} /> المقربون</button>
         <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} onClick={() => setAudOpen(true)}><Lock size={15} /> {audLabel(aud.mode, aud.ids.length)}</button>
         <button type="button" className="fx-chip" style={{ flexShrink: 0, whiteSpace: 'nowrap' }} aria-pressed={allowRepost} onClick={() => setAllowRepost(v => !v)}><Repeat2 size={15} /> {allowRepost ? 'الريبوست مسموح' : 'الريبوست ممنوع'}</button>
@@ -483,7 +537,8 @@ export function StatusComposer({ me, initialFile, onClose, onPosted, friends = [
     {editTool && orig && <StoryEditor file={orig} initial={layer} tool={editTool} onCancel={() => setEditTool(null)} onDone={l => void applyLayer(l)} />}
     <BurnBar pct={burn} />
     {closeOpen && <CloseFriendsSheet me={me} friends={friends} avatars={avatars} onApply={ids => { setAud({ mode: 'only', ids }); toast.success('الحالة هتظهر للمقربين بس') }} onClose={() => setCloseOpen(false)} />}
-    {musicOpen && <MusicSheet current={music?.title ?? null} onPick={setMusic} onClear={() => setMusic(null)} onClose={() => setMusicOpen(false)} />}
+    {musicOpen && <MusicSheet current={music?.title ?? null} pick={music} startCut={musicOpen === 'cut'} onPick={setMusic} onClear={() => setMusic(null)} onClose={() => setMusicOpen(false)} />}
+    {optsOpen && music && <MusicOptions pick={music} isVideo={kind === 'video'} mix={mix} onMix={setMix} onCut={() => { setOptsOpen(false); setMusicOpen('cut') }} onChange={() => { setOptsOpen(false); setMusicOpen('list') }} onRemove={() => { setMusic(null); setOptsOpen(false) }} onClose={() => setOptsOpen(false)} />}
     {audOpen && <AudienceSheet mode={aud.mode} ids={aud.ids} friends={friends} avatars={avatars} onSave={(m, ids) => setAud({ mode: m, ids })} onClose={() => setAudOpen(false)} onCloseFriends={() => setCloseOpen(true)} />}
     <input ref={pick} hidden type="file" accept="image/*,video/*" onChange={e => { choose(e.target.files?.[0]); e.target.value = '' }} />
   </div>
