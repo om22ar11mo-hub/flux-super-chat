@@ -178,7 +178,7 @@ export function useMessengerPart1() {
 
   const [viewedIds, setViewedIds] = useState<Set<string>>(new Set())
 
-  const [composer, setComposer] = useState<{ file: File | null } | null>(null)
+  const [composer, setComposer] = useState<{ file: File | null; music?: import('./story-tools').MusicPick | null } | null>(null)
 
   const [vaultOpen, setVaultOpen] = useState(false)
 
