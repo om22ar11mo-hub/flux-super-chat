@@ -6,7 +6,7 @@ import { signedUrl, peekSigned } from '@/lib/flux/media'
 import { isMentionOf } from './msg-extras'
 import { startAccountSync } from '@/lib/flux/accounts'
 import { registerDevice, getDeviceKey } from '@/lib/flux/device'
-import { pendingMsgs } from '@/lib/flux/pending'
+import { pendingMsgs, decorate, recentFor, hasPendingUpload, getThreadSnap, putThreadSnap } from '@/lib/flux/pending'
 import { markLoaded } from '@/lib/flux/loaded'
 import { Person, sbx, Conv, label, friendlyBody, Friendship, Status, Community, msgCols, isColErr, MSG_COLS_BASE, Msg, Reaction, markReadSrv } from './messenger-part-1'
 import type { Part1 } from './messenger-part-1'
@@ -247,11 +247,18 @@ useEffect(() => {
     const hidden = new Set((h.data ?? []).map(x => x.message_id))
     const g: Record<string, Reaction[]> = {}
     ;(re.data ?? []).forEach(x => { (g[x.message_id] ??= []).push(x) })
-    const waiting = [...pendingMsgs.values()].filter(m => m.conversation_id === cid && !list.some(x => x.id === m.id))
-    setMessages([...list.filter(m => !hidden.has(m.id)), ...waiting])
-    setReactions(g)
+    const shown = list.filter(m => !hidden.has(m.id)).map(decorate)
+    const have = new Set(shown.map(x => x.id))
+    // keep what was just sent from this phone even if this refresh started before the server had it (no vanish / reappear)
+    const recent = recentFor(cid, have); recent.forEach(m => have.add(m.id))
+    const waiting = [...pendingMsgs.values()].filter(m => m.conversation_id === cid && !have.has(m.id))
+    const finalList = [...shown, ...recent, ...waiting]
     // receipts off = you do not see anyone's "seen" either (same rule as WhatsApp)
-    setReads(selfId.current && !readReceiptsOn(selfId.current) ? [] : (rm.data ?? []).filter(x => x.user_id !== selfId.current).map(x => (viaReceipt ? x.receipt_read_at : x.last_read_at) ?? ''))
+    const readsNow = selfId.current && !readReceiptsOn(selfId.current) ? [] : (rm.data ?? []).filter(x => x.user_id !== selfId.current).map(x => (viaReceipt ? x.receipt_read_at : x.last_read_at) ?? '')
+    setMessages(finalList)
+    setReactions(g)
+    setReads(readsNow)
+    if (selfId.current) putThreadSnap(selfId.current, cid, { messages: finalList, reactions: g, reads: readsNow })
   }, [])
 
 
@@ -265,7 +272,8 @@ useEffect(() => {
         const m = payload.new as Msg
         if (m.sender_id !== user.id && (m.conversation_id !== selectedRef.current || document.visibilityState !== 'visible')) window.dispatchEvent(new CustomEvent('flux:incoming', { detail: { id: m.id, kind: 'chat', convId: m.conversation_id, senderId: m.sender_id, body: m.body } }))
         if (m.conversation_id === selectedRef.current) {
-          setMessages(ms => ms.some(x => x.id === m.id) ? ms : [...ms, m])
+          // my own upload that is still being confirmed adds its real bubble by itself (otherwise it would show twice for a moment)
+          if (!(m.sender_id === user.id && hasPendingUpload(m.conversation_id))) setMessages(ms => ms.some(x => x.id === m.id) ? ms : [...ms, decorate(m)])
           if (m.sender_id !== user.id && document.visibilityState === 'visible') void markReadSrv(m.conversation_id, user.id)
         }
         later()
@@ -294,7 +302,8 @@ useEffect(() => {
   useEffect(() => {
     if (!selectedId || !user) return
     openLastRead.current = convs.find(c => c.id === selectedId)?.lastRead; setMentionIds([])
-    setMessages([]); setReactions({}); setReplyTo(null); void loadThread(selectedId)
+    const snap = getThreadSnap(user.id, selectedId) // last messages of this chat are shown at once; fresh ones replace them a moment later
+    setMessages(snap?.messages ?? []); setReactions(snap?.reactions ?? {}); setReads(snap?.reads ?? []); setReplyTo(null); void loadThread(selectedId)
     const cid = selectedId; const uid = user.id
     setConvs(cs => cs.map(c => c.id === cid ? { ...c, unread: 0 } : c))
     if (document.visibilityState === 'visible') void markReadSrv(cid, uid).then(() => loadData())
