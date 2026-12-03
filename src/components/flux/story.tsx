@@ -83,6 +83,9 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   const [liked, setLiked] = useState(false)
   const [extra, setExtra] = useState<Record<string, SPerson>>({})
   const vid = useRef<HTMLVideoElement>(null)
+  const img = useRef<HTMLImageElement>(null)
+  const [musicErr, setMusicErr] = useState(false)
+  const soundTap = useRef(false)
   const elapsed = useRef(0)
   const iRef = useRef(i); iRef.current = i
   const seen = useRef(new Set<string>())
@@ -115,9 +118,17 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   // reset on story change + preload the next one
   useEffect(() => {
     if (!s) return
-    elapsed.current = 0; setP(0); setReady(!s.media_path); setBuffering(!!s.media_path)
+    elapsed.current = 0; setP(0); setReady(!s.media_path); setBuffering(!!s.media_path); setMusicErr(false)
     const nx = list[i + 1]; if (nx?.media_path) void signedUrl('statuses', nx.media_path)
-  }, [s?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+    // a cached picture can finish loading BEFORE this effect runs, so its onLoad was missed and the bar stayed frozen: re-check, and never wait forever
+    const check = () => {
+      const im = img.current; const v = vid.current
+      if ((im && im.complete) || (v && v.readyState >= 2)) { setReady(true); setBuffering(false) }
+    }
+    const t1 = window.setTimeout(check, 0); const t2 = window.setInterval(check, 400)
+    const t3 = window.setTimeout(() => { setReady(true); setBuffering(false) }, 8000)
+    return () => { window.clearTimeout(t1); window.clearInterval(t2); window.clearTimeout(t3) }
+  }, [s?.id, url]) // eslint-disable-line react-hooks/exhaustive-deps
 
 // timer for image / text stories
   useEffect(() => {
@@ -146,7 +157,7 @@ export function StatusViewer({ list, index, people, avatars, me, onClose, onView
   // if the phone blocked the sound at the start, the very first touch anywhere turns it on
   useEffect(() => {
     if (!needSound) return
-    const on = (e: Event) => { if ((e.target as HTMLElement | null)?.closest?.('[data-mute-btn]')) return; setMuted(false); setNeedSound(false) }
+    const on = (e: Event) => { if ((e.target as HTMLElement | null)?.closest?.('[data-mute-btn]')) return; soundTap.current = true; setMuted(false); setNeedSound(false) }
     window.addEventListener('pointerdown', on, { once: true }); window.addEventListener('keydown', on, { once: true })
     return () => { window.removeEventListener('pointerdown', on); window.removeEventListener('keydown', on) }
   }, [needSound])
@@ -237,6 +248,7 @@ if (!s) return null
   }
   const up = (e: React.PointerEvent) => {
     const c = ptr.current; window.clearTimeout(c.hold); window.clearTimeout(c.menu)
+    if (soundTap.current) { soundTap.current = false; if (c.fired) setHolding(false); return } // the first tap only turns the sound on, it must not skip or close the story
     if (c.menuFired) return
     if (c.fired) { setHolding(false); return }
     const dy = e.clientY - c.y; const dx = Math.abs(e.clientX - c.x)
@@ -295,14 +307,14 @@ if (!s) return null
 
       <div className="fx-story-body" onPointerDown={down} onPointerUp={up} onPointerCancel={cancel} onPointerLeave={cancel}
         style={!s.media_path ? { background: STORY_BGS[Number(s.bg ?? 0) % STORY_BGS.length] ?? STORY_BGS[0]! } : undefined}>
-        {s.media_kind === 'image' && url && <img src={url} alt="" draggable={false} onLoad={() => { setReady(true); setBuffering(false) }} />}
+        {s.media_kind === 'image' && url && <img ref={img} src={url} alt="" draggable={false} onLoad={() => { setReady(true); setBuffering(false) }} onError={() => { setReady(true); setBuffering(false) }} />}
         {isVideo && url && <video ref={vid} src={url} playsInline autoPlay muted={muted || !!musicSrc} preload="auto" disablePictureInPicture controlsList="nodownload noremoteplayback"
-          onLoadedData={() => { setReady(true) }} onPlaying={() => setBuffering(false)} onWaiting={() => setBuffering(true)}
+          onLoadedData={() => { setReady(true); setBuffering(false) }} onCanPlay={() => { setReady(true); setBuffering(false) }} onError={() => { setReady(true); setBuffering(false); toast.error('تعذر تشغيل الفيديو') }} onPlaying={() => setBuffering(false)} onWaiting={() => setBuffering(true)}
           onTimeUpdate={e => { const v = e.currentTarget; if (v.duration) { elapsed.current = v.currentTime * 1000; setP(v.currentTime / v.duration) } }}
           onEnded={goNext} />}
-        {musicSrc && <audio key={s.id} ref={musicEl} src={musicSrc} loop preload="auto" />}
+        {musicSrc && <audio key={s.id} ref={musicEl} src={musicSrc} loop playsInline preload="auto" onError={() => setMusicErr(true)} onPlaying={() => setMusicErr(false)} />}
         {needSound && <button type="button" data-mute-btn onClick={() => { setMuted(false); setNeedSound(false) }} style={{ position: 'absolute', top: 128, insetInline: 0, margin: '0 auto', width: 'fit-content', zIndex: 6, display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 20, border: 0, background: 'rgba(0,0,0,.55)', color: '#fff', fontSize: 13, cursor: 'pointer' }}><VolumeX size={15} /> اضغط لتشغيل الصوت</button>}
-        {!!musicRaw && <MusicChip title={s.music_title} />}
+        {!!musicRaw && <MusicChip title={musicErr ? `${s.music_title ?? 'الأغنية'} — تعذر تشغيلها` : s.music_title} />}
         {(buffering && s.media_path) && <div className="fx-story-spin"><InfinityTrail size={72} /></div>}
         {!s.media_path && <p className="fx-story-text">{s.body}</p>}
         {s.media_path && s.body !== '📷' && s.body !== '🎬' && <p className="fx-story-caption">{s.body}</p>}
