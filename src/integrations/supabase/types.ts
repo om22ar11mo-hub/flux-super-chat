@@ -1403,10 +1403,14 @@ export type Database = {
           id: string
           media_kind: string | null
           media_path: string | null
+          music_artist: string | null
+          music_cover: string | null
           music_ref: string | null
           music_title: string | null
+          music_vol: number | null
           reposted_from: string | null
           user_id: string
+          video_vol: number | null
         }
         ComputedFields: never
         Insert: {
@@ -1420,10 +1424,14 @@ export type Database = {
           id?: string
           media_kind?: string | null
           media_path?: string | null
+          music_artist?: string | null
+          music_cover?: string | null
           music_ref?: string | null
           music_title?: string | null
+          music_vol?: number | null
           reposted_from?: string | null
           user_id?: string
+          video_vol?: number | null
         }
         Update: {
           allow_repost?: boolean
@@ -1436,10 +1444,14 @@ export type Database = {
           id?: string
           media_kind?: string | null
           media_path?: string | null
+          music_artist?: string | null
+          music_cover?: string | null
           music_ref?: string | null
           music_title?: string | null
+          music_vol?: number | null
           reposted_from?: string | null
           user_id?: string
+          video_vol?: number | null
         }
         Relationships: []
       }
