@@ -37,8 +37,9 @@ import {
   adminAddMember,
   adminForceLogout,
   adminCommunity,
+  adminDeleteAccount,
 } from '@/lib/flux/admin.functions'
-import { canAdmin } from '@/lib/flux/rules'
+import { ADMIN_SECTION_IDS, roleSections } from '@/lib/flux/rules'
 import { Logo, Avatar, IconButton, useTheme } from './primitives'
 import { AdminCharts } from './admin-charts'
 import { ThemePicker } from './theme'
@@ -107,6 +108,7 @@ export function AdminPanel() {
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches)
   useEffect(() => { const mq = window.matchMedia('(max-width: 900px)'); const f = () => setNarrow(mq.matches); mq.addEventListener('change', f); return () => mq.removeEventListener('change', f) }, [])
   const [data, setData] = useState<Awaited<ReturnType<typeof adminData>> | null>(null)
+  const can = (s: string) => !!data && data.sections.includes(s)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
   const [code, setCode] = useState('')
@@ -121,13 +123,14 @@ export function AdminPanel() {
     deepLinked.current = true
     const q = new URLSearchParams(window.location.search)
     const sec = q.get('section')
-    if (!sec || !canAdmin(data.role, sec)) return
+    if (!sec || !can(sec)) return
     setSection(sec); setHome(false)
     const rid = q.get('rid')
     if (rid) { const r = data.reports.find(x => x.id === rid); if (r) setReport(r) }
   }, [data])
   const fetchData = useServerFn(adminData)
   const perform = useServerFn(adminAction)
+  const deleteAccountFn = useServerFn(adminDeleteAccount)
   const manageFn = useServerFn(adminManageAdmin)
   const officialFn = useServerFn(adminOfficial)
   const forceFn = useServerFn(adminForceLogout)
@@ -195,6 +198,56 @@ export function AdminPanel() {
       : 'مستخدم'
   }
 
+  // team editor: one admin at a time (role, login method, password, section-by-section permissions)
+  const MAIN_EMAIL = 'om22ar11mo@gmail.com'
+  const SECTION_AR: Record<string, string> = {
+    overview: 'نظرة عامة', users: 'المستخدمون', devices: 'الأجهزة', parental: 'الرقابة الأبوية', reports: 'البلاغات',
+    communities: 'المجتمعات', notifications: 'الإشعارات', official: 'الحالات الرسمية', support: 'الدعم', ai: 'الذكاء الاصطناعي',
+    analytics: 'التحليلات', appearance: 'المظهر', team: 'الفريق', audit: 'السجل', verify: 'التوثيق', premium: 'المميزة', inbox: 'صندوق الأدمن',
+  }
+  const [editId, setEditId] = useState<string | null>(null)
+  const [eRole, setERole] = useState<'support' | 'content' | 'operations' | 'general_manager'>('support')
+  const [eMode, setEMode] = useState<'mfa' | 'password'>('mfa')
+  const [ePw, setEPw] = useState('')
+  const [eSecs, setESecs] = useState<string[]>([])
+  const [eBusy, setEBusy] = useState(false)
+  const effectiveSections = (id: string, role: string) => data?.perms.find((x) => x.user_id === id)?.sections ?? roleSections(role)
+  function openEdit(id: string, role: string, mode: string | undefined) {
+    if (editId === id) { setEditId(null); return }
+    setEditId(id)
+    setERole((role as typeof eRole) in ROLE_AR ? (role as typeof eRole) : 'support')
+    setEMode(mode === 'password' ? 'password' : 'mfa')
+    setEPw('')
+    setESecs(effectiveSections(id, role))
+  }
+  /** Anyone except the main admin who tries to change the team gets a message instead of a change. */
+  function chiefOnly(isChief: boolean) {
+    toast.error(isChief ? 'ده الجنرال الرئيس، مينفعش حد يلمسه' : 'إدارة الفريق للجنرال الرئيس بس')
+  }
+  async function saveEdit(username: string) {
+    if (eBusy) return
+    setEBusy(true)
+    try {
+      await manageFn({ data: { handle: username, role: eRole, mode: eMode, sections: eSecs as never, ...(ePw ? { password: ePw } : {}) } })
+      toast.success('تم حفظ التعديل وتسجيله')
+      setEditId(null)
+      void load()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'تعذر الحفظ')
+    } finally {
+      setEBusy(false)
+    }
+  }
+  async function resetMfa(username: string, role: string, id: string) {
+    if (!window.confirm('هتتمسح المصادقة الثنائية للأدمن ده، وهيظهر له QR جديد أول ما يدخل. متأكد؟')) return
+    try {
+      await manageFn({ data: { handle: username, role: role as typeof eRole, mode: 'mfa', reset_mfa: true, sections: effectiveSections(id, role) as never } })
+      toast.success('اتصفّرت المصادقة، هيظهر له QR جديد')
+      void load()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'تعذر التصفير')
+    }
+  }
   async function assignRole(h = handle, r = newRole) {
     try {
       const create = newAcc && r !== 'none' ? { email: accEmail, username: accUser } : undefined
@@ -388,6 +441,24 @@ export function AdminPanel() {
     setReport(null)
     void load()
   }
+  async function deleteAccount(id: string, username: string) {
+    const typed = window.prompt(
+      `حذف نهائي للحساب @${username} وكل بياناته (رسائل، حالات، جهات اتصال). مش حظر ومش تعليق، ومينفعش التراجع. صاحب الحساب يقدر يسجّل من جديد بعدها.\n\nاكتب اسم المستخدم للتأكيد:`,
+      '',
+    )
+    if (typed === null) return
+    if (typed.trim().replace(/^@/, '').toLowerCase() !== username.toLowerCase()) {
+      toast.error('اسم المستخدم مش مطابق، اتلغى الحذف')
+      return
+    }
+    try {
+      await deleteAccountFn({ data: { id } })
+      toast.success('اتحذف الحساب نهائياً')
+      void load()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'تعذر حذف الحساب')
+    }
+  }
   async function action(
     action: 'ban' | 'freeze' | 'unban' | 'restrict' | 'dismiss' | 'suspend' | 'remove' | 'broadcast',
     id?: string,
@@ -539,7 +610,7 @@ export function AdminPanel() {
     label: 'نظرة عامة',
     icon: LayoutDashboard,
   }
-  const permitted = sections.filter((s) => canAdmin(data.role, s.id))
+  const permitted = sections.filter((s) => can(s.id))
   function exportCsv() {
     if (!data) return
     const rows = [
@@ -842,6 +913,11 @@ export function AdminPanel() {
                           )}
                         </>
                       )}
+                      {data.role === 'general_manager' && !roleOf(u.id) && (
+                        <Button variant="destructive" size="sm" onClick={() => void deleteAccount(u.id, u.username)}>
+                          حذف نهائي
+                        </Button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1037,7 +1113,7 @@ export function AdminPanel() {
                         variant="destructive"
                         size="sm"
                         disabled={
-                          !canAdmin(data.role, 'users') ||
+                          !can('users') ||
                           id === data.team.find((t) => t.role === 'general_manager')?.user_id
                         }
                         onClick={() => void action('ban', id)}
@@ -1062,7 +1138,7 @@ export function AdminPanel() {
                   <br />
                   <small className="subtle">{new Date(e.created_at).toLocaleString('ar')}</small>
                 </span>
-                {canAdmin(data.role, 'users') && (
+                {can('users') && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -1086,7 +1162,7 @@ export function AdminPanel() {
                     <b style={{ flex: 1 }}>
                       {u.display_name || u.username} <small dir="ltr">@{u.username}</small>
                     </b>
-                    {canAdmin(data.role, 'users') && (
+                    {can('users') && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -1384,30 +1460,81 @@ export function AdminPanel() {
             </div>
             {data.team.map((t) => {
               const u = data.users.find((x) => x.id === t.user_id)
+              const isChief = (u?.email ?? '').toLowerCase() === MAIN_EMAIL
+              const open = editId === t.user_id
               return (
-                <div className="admin-content-row" key={t.id}>
-                  <UserCog />
-                  <div>
-                    <b>{u?.display_name || u?.username || 'مستخدم'}</b>
-                    <p className="subtle" dir="ltr">
-                      @{u?.username}
-                    </p>
-                  </div>
-                  <span className="pill">{ROLE_AR[t.role] ?? t.role}</span>
-                  <span className="pill">{modeOf(t.user_id) === 'password' ? 'إيميل وباسورد' : '2FA'}</span>
-                  {data.isMain &&
-                    u &&
-                    u.id !==
-data.team.find((x) => x.role === 'general_manager' && x.user_id === t.user_id)
-                        ?.user_id && (
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        onClick={() => void assignRole(u.username, 'none')}
-                      >
-                        إزالة
-                      </Button>
+                <div key={t.id}>
+                  <div className="admin-content-row">
+                    <UserCog />
+                    <div>
+                      <b>{u?.display_name || u?.username || 'مستخدم'}</b>
+                      <p className="subtle" dir="ltr">
+                        @{u?.username}
+                      </p>
+                    </div>
+                    {isChief && <span className="pill">الجنرال الرئيس</span>}
+                    <span className="pill">{ROLE_AR[t.role] ?? t.role}</span>
+                    <span className="pill">{modeOf(t.user_id) === 'password' ? 'إيميل وباسورد' : '2FA'}</span>
+                    {u && (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => (data.isMain && !isChief ? openEdit(t.user_id, t.role, modeOf(t.user_id)) : chiefOnly(isChief))}
+                        >
+                          {open ? 'إغلاق' : 'تعديل'}
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => (data.isMain && !isChief ? void assignRole(u.username, 'none') : chiefOnly(isChief))}
+                        >
+                          إزالة
+                        </Button>
+                      </>
                     )}
+                  </div>
+                  {open && u && data.isMain && (
+                    <div className="admin-content-row" style={{ display: 'grid', gap: 10 }}>
+                      <select className="admin-select" value={eRole} onChange={(e) => { const r = e.target.value as typeof eRole; setERole(r); setESecs(roleSections(r)) }}>
+                        {Object.entries(ROLE_AR).map(([k, v]) => (
+                          <option key={k} value={k}>{v}</option>
+                        ))}
+                      </select>
+                      <select className="admin-select" value={eMode} onChange={(e) => setEMode(e.target.value as typeof eMode)}>
+                        <option value="mfa">يدخل بمصادقة ثنائية (QR وكود)</option>
+                        <option value="password">يدخل بالإيميل والباسورد فقط</option>
+                      </select>
+                      <div className="search-field">
+                        <LockKeyhole />
+                        <input dir="ltr" type="password" autoComplete="new-password" placeholder="باسورد جديد (اختياري)" value={ePw} onChange={(e) => setEPw(e.target.value)} />
+                      </div>
+                      <b>الأقسام المسموحة</b>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        {ADMIN_SECTION_IDS.map((k) => (
+                          <label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <input
+                              type="checkbox"
+                              checked={eSecs.includes(k)}
+                              onChange={(e) => setESecs((cur) => (e.target.checked ? [...cur, k] : cur.filter((x) => x !== k)))}
+                            />
+                            {SECTION_AR[k] ?? k}
+                          </label>
+                        ))}
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        <Button disabled={eBusy || (eMode === 'password' && !!ePw && ePw.length < 8)} onClick={() => void saveEdit(u.username)}>
+                          حفظ التعديل
+                        </Button>
+                        <Button variant="outline" onClick={() => void resetMfa(u.username, t.role, t.user_id)}>
+                          تصفير المصادقة الثنائية
+                        </Button>
+                      </div>
+                      <small className="subtle">
+                        لو غيّرت الدور هيوصله إشعار «تم ترقيتك من كذا إلى كذا». لو رجّعت الأقسام زي الدور بالظبط، بيرجع للإعداد الافتراضي للدور.
+                      </small>
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -1499,7 +1626,7 @@ data.team.find((x) => x.role === 'general_manager' && x.user_id === t.user_id)
             {report && statusOf(report.reported_id) === 'active' ? (
               <Button
                 variant="destructive"
-                disabled={!canAdmin(data.role, 'users')}
+                disabled={!can('users')}
                 onClick={() => void action('ban', report.reported_id)}
               >
                 حظر المستخدم
@@ -1507,7 +1634,7 @@ data.team.find((x) => x.role === 'general_manager' && x.user_id === t.user_id)
             ) : (
               <Button
                 variant="default"
-                disabled={!canAdmin(data.role, 'users')}
+                disabled={!can('users')}
                 onClick={() => {
                   if (report) void action('unban', report.reported_id)
                 }}
