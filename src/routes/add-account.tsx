@@ -30,6 +30,15 @@ function AddAccountPage() {
   const [showPw, setShowPw] = useState(false)
   const [busy, setBusy] = useState(false); const [sent, setSent] = useState(false)
   const [count, setCount] = useState(readAccounts().length)
+  // «نسيت كلمة السر»: send a reset link to the email, then the user types the new password in the normal form
+  const [forgot, setForgot] = useState(false)
+  const [fMsg, setFMsg] = useState(''); const [cool, setCool] = useState(0)
+
+  useEffect(() => {
+    if (cool <= 0) return
+    const t = setTimeout(() => setCool(c => c - 1), 1000)
+    return () => clearTimeout(t)
+  }, [cool])
 
   useEffect(() => {
     void (async () => {
@@ -47,6 +56,19 @@ function AddAccountPage() {
     setBusy(true); const r = await addAccount(email, pw); setBusy(false)
     if (!r.ok) { toast.error(r.error ?? 'تعذر إضافة الحساب'); return }
     toast.success('تمت إضافة الحساب'); window.location.assign('/')
+  }
+
+  async function sendReset() {
+    const em = email.trim().toLowerCase()
+    if (busy || cool > 0) return
+    if (!em) { toast.error('اكتب الإيميل الأول'); return }
+    setBusy(true)
+    await rememberCurrent() // keep the current account safe in case the link opens in this browser
+    const { error } = await supabase.auth.resetPasswordForEmail(em, { redirectTo: `${window.location.origin}/reset-password` })
+    setBusy(false)
+    if (error) { toast.error('مقدرناش نبعت دلوقتي. جرّب تاني بعد شوية.'); return }
+    setCool(60)
+    setFMsg('لو الإيميل ده مسجّل عندنا هيوصلك لينك. افتحه وغيّر كلمة السر، وبعدين ارجع هنا واكتب كلمة السر الجديدة. بص في الـ Spam كمان.')
   }
 
   async function signup() {
@@ -92,6 +114,12 @@ function AddAccountPage() {
         </label>
         <button type="button" className="acct-save" disabled={busy || full || !email.trim() || !pw || (mode === 'signup' && !username.trim())} onClick={() => void (mode === 'login' ? login() : signup())}>{mode === 'login' ? 'دخول وإضافة' : 'إنشاء الحساب'}</button>
         <small>لازم يكون إيميل مختلف عن الحسابات المضافة. الدخول بجوجل في الحسابات الإضافية مش متاح حالياً.</small>
+        {mode === 'login' && !full && <button type="button" className="acct-ghost" style={{ marginTop: 6 }} onClick={() => { setForgot(v => !v); setFMsg('') }}>نسيت كلمة السر؟</button>}
+        {mode === 'login' && !full && forgot && <div style={{ marginTop: 10, display: 'grid', gap: 8 }}>
+          <p className="subtle">اكتب إيميل الحساب فوق وهنبعتلك لينك تغيّر منه كلمة السر.</p>
+          <button type="button" className="acct-save" disabled={busy || cool > 0 || !email.trim()} onClick={() => void sendReset()}>{cool > 0 ? `إعادة الإرسال بعد ${cool} ث` : 'ابعتلي اللينك'}</button>
+          {fMsg && <p role="status" className="subtle">{fMsg}</p>}
+        </div>}
       </div></section>}
   </main>
 }
