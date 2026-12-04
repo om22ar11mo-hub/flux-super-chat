@@ -14,6 +14,11 @@ export const passwordSchema = z.string().min(8, 'كلمة المرور 8 أحر�
 export const otpSchema = z.string().regex(/^\d{6}$/, 'أدخل رمزاً من 6 أرقام')
 export const REPORT_MESSAGE_LIMIT = 50
 
+/** Supabase masks signups for an already-registered email with a user that has no identities. */
+export function isExistingEmailSignup(user: { identities?: readonly unknown[] | null } | null | undefined): boolean {
+  return !!user && Array.isArray(user.identities) && user.identities.length === 0
+}
+
 export function reportSnapshot<T>(messages: T[]) {
   return messages.slice(-REPORT_MESSAGE_LIMIT)
 }

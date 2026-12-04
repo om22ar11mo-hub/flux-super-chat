@@ -31,7 +31,7 @@ import { VerifyRequestPanel } from '@/components/flux/verify-request'
 
 export const Route = createFileRoute('/settings')({
   validateSearch: z.object({ section: z.string().optional(), pi: z.string().regex(/^[0-9a-f-]{36}$/i).optional(), ps: z.string().regex(/^[0-9a-f]{32}$/i).optional() }),
-  head: () => ({ meta: [{ title: 'حسابي والإعدادات — FLUX' }, { name: 'description', content: 'إدارة حسابك في FLUX.' }, { property: 'og:title', content: 'حسابي — FLUX' }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary' }] }),
+  head: () => ({ meta: [{ title: 'حسابي والإعدادات — FLUX' }, { name: 'description', content: 'إدارة حسابك وتفضيلات الخصوصية والمظهر في FLUX.' }, { property: 'og:title', content: 'حسابي والإعدادات — FLUX' }, { property: 'og:description', content: 'تحكّم في حسابك وتفضيلاتك وإعدادات الخصوصية في FLUX.' }, { property: 'og:type', content: 'website' }, { name: 'twitter:card', content: 'summary' }] }),
   component: SettingsPage,
 })
 

@@ -9,7 +9,15 @@ import { FxLoading } from '@/components/flux/fx-ui'
 import { VName } from '@/components/flux/verified'
 
 export const Route = createFileRoute('/join/$code')({
-  head: () => ({ meta: [{ title: 'دعوة للانضمام — FLUX' }, { name: 'robots', content: 'noindex' }] }),
+  head: () => ({ meta: [
+    { title: 'دعوة للانضمام — FLUX' },
+    { name: 'description', content: 'انضم إلى روم أو قناة على FLUX من خلال دعوة خاصة.' },
+    { property: 'og:title', content: 'دعوة للانضمام — FLUX' },
+    { property: 'og:description', content: 'افتح دعوة FLUX وانضم إلى المحادثة أو القناة.' },
+    { property: 'og:type', content: 'website' },
+    { name: 'twitter:card', content: 'summary' },
+    { name: 'robots', content: 'noindex' },
+  ] }),
   component: JoinPage,
 })
 

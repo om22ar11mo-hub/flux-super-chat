@@ -21,6 +21,9 @@ export function AuthScreen() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [modal, setModal] = useState<string>('')
+  const [resetMessage, setResetMessage] = useState('')
+  const [resetError, setResetError] = useState('')
+  const [resetBusy, setResetBusy] = useState(false)
   const navigate = useNavigate()
   const { dark, toggle } = useTheme()
   const [sheet, setSheet] = useState<'' | 'qr' | 'parental' | 'support'>('')
@@ -221,7 +224,7 @@ export function AuthScreen() {
                 {!isSignUp && (
                   <button
                     type="button"
-                    onClick={() => setModal('forgot')}
+                    onClick={() => { setResetMessage(''); setResetError(''); setModal('forgot') }}
                     className="text-[11px] text-primary hover:underline"
                   >
                     نسيت كلمة المرور؟
@@ -293,7 +296,7 @@ export function AuthScreen() {
       {sheet === 'parental' && <ParentalLoginSheet onClose={() => setSheet('')} onDone={afterParent} />}
       {sheet === 'support' && <GuestSupportSheet onClose={() => setSheet('')} defaultContact={email} />}
 
-      <Dialog open={!!modal} onOpenChange={() => setModal('')}>
+      <Dialog open={!!modal} onOpenChange={() => { setModal(''); setResetMessage(''); setResetError('') }}>
         <DialogContent dir="rtl" className="sm:max-w-md rounded-2xl">
           <DialogTitle>
             {modal === 'confirmEmail' ? 'تحقق من بريدك الإلكتروني' : modal === 'help' ? 'مساعدة' : 'استعادة كلمة المرور'}
@@ -314,17 +317,31 @@ export function AuthScreen() {
                 onChange={e => setEmail(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-border text-sm"
               />
+              {resetMessage && <p role="status" className="text-xs text-primary">{resetMessage}</p>}
+              {resetError && <p role="alert" className="form-error">{resetError}</p>}
               <Button
                 className="w-full"
+                disabled={resetBusy}
                 onClick={async () => {
-                  if (!email) return
-                  await supabase.auth.resetPasswordForEmail(email, {
-                    redirectTo: `${window.location.origin}/reset-password`,
-                  })
-                  setModal('')
+                  const address = email.trim()
+                  if (!address) { setResetError('أدخل بريدك الإلكتروني أولاً.'); return }
+                  setResetBusy(true)
+                  setResetMessage('')
+                  setResetError('')
+                  try {
+                    const { error: sendError } = await supabase.auth.resetPasswordForEmail(address, {
+                      redirectTo: `${window.location.origin}/reset-password`,
+                    })
+                    if (sendError) throw sendError
+                    setResetMessage('إذا كان هذا البريد مسجلاً، فسيصلك رابط الاستعادة. تحقّق من البريد ومجلد الرسائل غير المرغوب فيها.')
+                  } catch {
+                    setResetError('تعذر إرسال رابط الاستعادة الآن. حاول مرة أخرى بعد قليل.')
+                  } finally {
+                    setResetBusy(false)
+                  }
                 }}
               >
-                إرسال الرابط
+                {resetBusy ? 'جارٍ الإرسال…' : 'إرسال الرابط'}
               </Button>
             </div>
           )}

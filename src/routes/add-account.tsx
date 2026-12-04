@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
-import { ArrowRight, LogIn, UserPlus } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, LogIn, UserPlus } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { MAX_ACCOUNTS, addAccount, readAccounts, rememberCurrent } from '@/lib/flux/accounts'
@@ -9,7 +10,15 @@ import { useIsChild } from '@/lib/flux/parental-state'
 import { emailProblem } from '@/lib/flux/email-policy'
 
 export const Route = createFileRoute('/add-account')({
-  head: () => ({ meta: [{ title: 'إضافة حساب — FLUX' }, { name: 'robots', content: 'noindex' }] }),
+  head: () => ({ meta: [
+    { title: 'إضافة حساب — FLUX' },
+    { name: 'description', content: 'أضف حساب FLUX آخر إلى هذا الجهاز بتسجيل الدخول أو إنشاء حساب جديد.' },
+    { property: 'og:title', content: 'إضافة حساب — FLUX' },
+    { property: 'og:description', content: 'أضف حساباً آخر إلى FLUX أو أنشئ حساباً جديداً.' },
+    { property: 'og:type', content: 'website' },
+    { name: 'twitter:card', content: 'summary' },
+    { name: 'robots', content: 'noindex' },
+  ] }),
   component: AddAccountPage,
 })
 
@@ -18,6 +27,7 @@ function AddAccountPage() {
   const navigate = useNavigate()
   const [mode, setMode] = useState<'login' | 'signup'>('login')
   const [email, setEmail] = useState(''); const [pw, setPw] = useState(''); const [username, setUsername] = useState('')
+  const [showPw, setShowPw] = useState(false)
   const [busy, setBusy] = useState(false); const [sent, setSent] = useState(false)
   const [count, setCount] = useState(readAccounts().length)
 
@@ -46,14 +56,15 @@ function AddAccountPage() {
       if (readAccounts().length >= MAX_ACCOUNTS) throw new Error(`وصلت للحد الأقصى (${MAX_ACCOUNTS} حسابات)`)
       const em = email.trim().toLowerCase()
       const bad = emailProblem(em); if (bad) throw new Error(bad)
-      if (readAccounts().some(a => a.email.toLowerCase() === em)) throw new Error('الإيميل ده مضاف بالفعل. لازم يكون إيميل مختلف')
+      if (readAccounts().some(a => a.email.toLowerCase() === em)) throw new Error('هذا البريد الإلكتروني موجود بالفعل. اختر «تسجيل الدخول» لإضافته.')
       const parsed = passwordSchema.safeParse(pw); if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? 'باسورد ضعيف')
       const u = usernameSchema.safeParse(username.replace(/^@/, '')); if (!u.success) throw new Error(u.error.issues[0]?.message ?? 'اسم مستخدم غير صالح')
       const taken = await supabase.rpc('flux_username_taken', { name: u.data })
       if (taken.data) throw new Error('اسم المستخدم مستخدم بالفعل، اختر اسماً آخر')
       await rememberCurrent() // keep the current account safe before the new one signs in
       const { data, error } = await supabase.auth.signUp({ email: em, password: pw, options: { data: { username: u.data, display_name: u.data }, emailRedirectTo: window.location.origin } })
-      if (error) throw new Error(error.message.includes('registered') ? 'الإيميل ده مسجل بالفعل. استخدم تسجيل الدخول' : error.message)
+      if (error) throw new Error(/registered|already/i.test(error.message) ? 'هذا البريد الإلكتروني موجود بالفعل. اختر «تسجيل الدخول» لإضافة الحساب.' : error.message)
+      if (isExistingEmailSignup(data.user)) throw new Error('هذا البريد الإلكتروني موجود بالفعل. اختر «تسجيل الدخول» لإضافة الحساب.')
       if (data.session) { await rememberCurrent(); toast.success('تم إنشاء الحساب وإضافته'); window.location.assign('/'); return }
       setSent(true)
     } catch (e) { toast.error(e instanceof Error ? e.message : 'حصل خطأ') } finally { setBusy(false) }
@@ -71,7 +82,14 @@ function AddAccountPage() {
       : <section className="acct-card"><div className="acct-body">
         {mode === 'signup' && <label className="acct-field">اسم المستخدم<input dir="ltr" autoComplete="off" value={username} maxLength={24} onChange={e => setUsername(e.target.value)} /></label>}
         <label className="acct-field">الإيميل<input dir="ltr" type="email" autoComplete="off" value={email} onChange={e => setEmail(e.target.value)} /></label>
-        <label className="acct-field">الباسورد<input dir="ltr" type="password" autoComplete="new-password" value={pw} onChange={e => setPw(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void (mode === 'login' ? login() : signup()) }} /></label>
+        <label className="acct-field">الباسورد
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+            <input dir="ltr" type={showPw ? 'text' : 'password'} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={pw} onChange={e => setPw(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void (mode === 'login' ? login() : signup()) }} style={{ width: '100%', paddingRight: 42 }} />
+            <Button type="button" variant="ghost" size="icon" aria-label={showPw ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'} title={showPw ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'} onClick={() => setShowPw(v => !v)} style={{ position: 'absolute', right: 4, width: 34, height: 34 }}>
+              {showPw ? <EyeOff size={17} /> : <Eye size={17} />}
+            </Button>
+          </div>
+        </label>
         <button type="button" className="acct-save" disabled={busy || full || !email.trim() || !pw || (mode === 'signup' && !username.trim())} onClick={() => void (mode === 'login' ? login() : signup())}>{mode === 'login' ? 'دخول وإضافة' : 'إنشاء الحساب'}</button>
         <small>لازم يكون إيميل مختلف عن الحسابات المضافة. الدخول بجوجل في الحسابات الإضافية مش متاح حالياً.</small>
       </div></section>}

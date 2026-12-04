@@ -12,7 +12,7 @@ type Item = { id: string; audience_mode?: string | null }
 
 const UNSEEN = 'linear-gradient(135deg,#ffb020,#ff3b8d 55%,#8a3cff)'
 const SEEN = 'rgba(150,150,165,.5)'
-const CLOSE = 'linear-gradient(135deg,#22c55e,#16a34a)'
+const CLOSE = 'linear-gradient(135deg, color-mix(in oklch, var(--avatar-pink) 72%, var(--background)), var(--avatar-pink))'
 
 /** Round story bubbles at the top of the chats (the "circles" look). */
 export function StoryCircles({ meName, meAvatar, myCount, order, groups, viewed, people, avatars, officialId, onMine, onAdd, onOpen }: {
@@ -38,7 +38,7 @@ export function StoryCircles({ meName, meAvatar, myCount, order, groups, viewed,
       const first = lst.findIndex(x => !viewed.has(x.id)); const allSeen = first < 0
       const close = lst.some(x => x.audience_mode === 'only')
       const isOff = id === officialId
-      return bubble(allSeen ? SEEN : close ? CLOSE : UNSEEN, isOff ? <OfficialAvatar size={60} /> : <Avatar name={nm(people[id])} src={avatars[id]} />, isOff ? 'FLUX' : nm(people[id]), () => onOpen(id, allSeen ? 0 : first), id)
+      return bubble(close ? CLOSE : allSeen ? SEEN : UNSEEN, isOff ? <OfficialAvatar size={60} /> : <Avatar name={nm(people[id])} src={avatars[id]} />, isOff ? 'FLUX' : nm(people[id]), () => onOpen(id, allSeen ? 0 : first), id)
     })}
   </div>
 }

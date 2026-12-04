@@ -14,3 +14,4 @@
 - [ ] Review, reconcile, and apply the three uploaded FLUX batches, including their database changes, then validate the integrated app.
 - [ ] Change the Story label to the exact wording requested; waiting for the user's clarification.
 - [ ] Allow creating a still sticker from a phone video frame and optionally attach audio from that same clip.
+- [x] Add password visibility and clear email feedback to account creation, show password-reset delivery status, and use a pink ring for close-friends stories.
