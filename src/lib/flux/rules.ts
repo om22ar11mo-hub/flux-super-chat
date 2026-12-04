@@ -30,6 +30,13 @@ export const adminPermissions = {
   general_manager: ['overview', 'users', 'devices', 'parental', 'reports', 'communities', 'notifications', 'official', 'support', 'ai', 'analytics', 'appearance', 'team', 'audit', 'verify', 'premium', 'inbox']
 } as const
 
+/** Every admin-panel section an admin can be given or denied one by one. */
+export const ADMIN_SECTION_IDS = ['overview', 'users', 'devices', 'parental', 'reports', 'communities', 'notifications', 'official', 'support', 'ai', 'analytics', 'appearance', 'team', 'audit', 'verify', 'premium', 'inbox'] as const
+/** The sections a role gets when the main admin has not customised that admin. */
+export function roleSections(role: string): string[] {
+  return [...(((adminPermissions as unknown as Record<string, readonly string[]>)[role]) ?? [])]
+}
+
 export function canAdmin(role: string, section: string) {
   return Object.entries(adminPermissions).some(([r, permissions]) => r === role && (permissions as readonly string[]).includes(section))
 }
