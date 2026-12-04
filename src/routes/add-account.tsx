@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { MAX_ACCOUNTS, addAccount, readAccounts, rememberCurrent } from '@/lib/flux/accounts'
-import { passwordSchema, usernameSchema } from '@/lib/flux/rules'
+import { isExistingEmailSignup, passwordSchema, usernameSchema } from '@/lib/flux/rules'
 import { useIsChild } from '@/lib/flux/parental-state'
 import { emailProblem } from '@/lib/flux/email-policy'
 
