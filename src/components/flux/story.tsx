@@ -150,6 +150,7 @@ const s = list[i]
     return () => cancelAnimationFrame(raf)
   }, [s?.id, isVideo, ready, paused, goNext, musicDur]) // eslint-disable-line react-hooks/exhaustive-deps
 
+
   // video play / pause follows hold + panel
   useEffect(() => {
     const v = vid.current; if (!v || !isVideo) return
@@ -307,7 +308,7 @@ if (!s) return null
   }
   const cancel = () => { window.clearTimeout(ptr.current.hold); window.clearTimeout(ptr.current.menu); if (ptr.current.fired) setHolding(false) }
 
-  async function removeStory() {
+async function removeStory() {
     if (!s) return
     const r = await supabase.from('statuses').delete().eq('id', s.id)
     if (r.error) { toast.error('تعذر حذف الحالة'); return }
@@ -459,7 +460,7 @@ export function StatusComposer({ me, initialFile, initialMusic, onClose, onPoste
   }, [file])
 
   // video preview: your balance of the video's sound and the song is heard while you play it
-  useEffect(() => { const v = pv.current; if (v) v.volume = mix.video / 100 }, [mix.video, file, preview])
+  useEffect(() => { const v = pv.current; if (v) { v.muted = false; v.volume = music ? mix.video / 100 : 1 } }, [mix.video, music, file, preview])
   useEffect(() => {
     const v = pv.current
     if (!music || kind !== 'video' || !v) return
