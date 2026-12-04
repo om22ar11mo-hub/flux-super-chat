@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Mic, MicOff, Moon, Phone, PhoneOff, Video, VideoOff, Volume1, Volume2 } from 'lucide-react'
+import { Mic, MicOff, Minimize2, Moon, Phone, PhoneOff, Video, VideoOff, Volume1, Volume2 } from 'lucide-react'
 import { supabase } from '@/integrations/supabase/client'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { Avatar } from './primitives'
@@ -205,7 +205,7 @@ void notifyCall({ data: { to, kind: k } }).catch(() => undefined)
         logCall(m.t === 'reject' ? 'rejected' : undefined); cleanup()
       }
     })
-    // ring the peer's inbox
+// ring the peer's inbox
     // (repeats every 4 s for ~45 s, so someone who opens the app a few seconds late still gets the call)
     const inboxCh = supabase.channel(`flux-call-inbox-${to}`)
     ringCh.current = inboxCh
@@ -372,59 +372,94 @@ void notifyCall({ data: { to, kind: k } }).catch(() => undefined)
 
 const fmt = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 
+const CX_CSS = `
+.cx{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;color:var(--foreground,#fff);background:var(--page-bg,#0b0b14);overflow:hidden;animation:cxIn .32s cubic-bezier(.2,.8,.2,1)}
+@keyframes cxIn{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
+.cx-top{position:relative;z-index:2;width:100%;display:flex;align-items:center;justify-content:space-between;padding:calc(env(safe-area-inset-top,0px) + 14px) 16px 0}
+.cx-round{width:48px;height:48px;border-radius:50%;border:1px solid var(--glass-brd,rgba(255,255,255,.14));background:var(--glass,rgba(255,255,255,.08));color:inherit;display:grid;place-items:center;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);transition:transform .15s}
+.cx-round:active{transform:scale(.92)}
+.cx-round svg{width:22px;height:22px}
+.cx-title{position:absolute;inset-inline:72px;top:calc(env(safe-area-inset-top,0px) + 14px);text-align:center;min-height:48px;display:flex;flex-direction:column;justify-content:center}
+.cx-title h2{margin:0;font-size:19px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cx-status{font-size:14px;opacity:.72;font-variant-numeric:tabular-nums}
+.cx-dots::after{content:'';animation:cxDots 1.4s steps(4,end) infinite}
+@keyframes cxDots{0%{content:''}25%{content:'.'}50%{content:'..'}75%,100%{content:'...'}}
+.cx-stage{position:relative;z-index:1;flex:1;width:100%;display:grid;place-items:center}
+.cx-avatar{position:relative;width:200px;height:200px;display:grid;place-items:center}
+.cx-avatar .flux-avatar{width:200px!important;height:200px!important;font-size:80px!important;border-radius:50%;box-shadow:0 0 0 1px var(--glass-brd,rgba(255,255,255,.14)),var(--shadow,0 16px 40px rgba(0,0,0,.4))}
+.cx-pulse{position:absolute;inset:0;border-radius:50%;border:2px solid var(--primary,#7c6df2);opacity:0;animation:cxPulse 2.4s ease-out infinite}
+.cx-pulse.b{animation-delay:.8s}.cx-pulse.c{animation-delay:1.6s}
+@keyframes cxPulse{0%{transform:scale(1);opacity:.55}100%{transform:scale(1.7);opacity:0}}
+.cx-panel{position:relative;z-index:2;width:calc(100% - 32px);max-width:440px;margin-bottom:calc(env(safe-area-inset-bottom,0px) + 16px);padding:20px 12px 18px;border-radius:34px;border:1px solid var(--glass-brd,rgba(255,255,255,.14));background:var(--nav-bg,rgba(18,14,46,.78));backdrop-filter:blur(28px) saturate(1.4);-webkit-backdrop-filter:blur(28px) saturate(1.4);box-shadow:var(--shadow,0 16px 40px rgba(0,0,0,.5));display:grid;grid-template-columns:repeat(3,1fr);gap:18px 8px;animation:cxUp .4s .08s cubic-bezier(.2,.8,.2,1) both}
+@keyframes cxUp{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:none}}
+.cx-item{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:13px}
+.cx-btn{width:66px;height:66px;border-radius:50%;border:1px solid var(--glass-brd,rgba(255,255,255,.12));background:var(--glass,rgba(255,255,255,.08));color:inherit;display:grid;place-items:center;transition:transform .15s,background .25s,color .25s}
+.cx-btn:active{transform:scale(.9)}
+.cx-btn svg{width:26px;height:26px}
+.cx-btn.on{background:var(--prim-bg,var(--primary,#7c6df2));color:var(--prim-fg,#fff);border-color:transparent;box-shadow:var(--prim-shadow,none)}
+.cx-btn.off{background:var(--foreground,#fff);color:var(--background,#111)}
+.cx-btn.dis{opacity:.4;pointer-events:none}
+.cx-btn.end{background:var(--destructive,#ff4d6d);color:#fff;border-color:transparent;box-shadow:0 8px 22px color-mix(in srgb,var(--destructive,#ff4d6d) 50%,transparent)}
+.cx-btn.ok{background:var(--online,#22c55e);color:#fff;border-color:transparent;animation:cxShake 1.2s ease-in-out infinite}
+@keyframes cxShake{0%,100%{transform:rotate(0)}20%{transform:rotate(-12deg)}40%{transform:rotate(12deg)}60%{transform:rotate(-8deg)}80%{transform:rotate(8deg)}}
+.cx-remote{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+.cx-audio{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.cx-local{position:absolute;z-index:3;top:calc(env(safe-area-inset-top,0px) + 76px);inset-inline-start:16px;width:104px;height:144px;object-fit:cover;border-radius:18px;border:2px solid var(--glass-brd,rgba(255,255,255,.3));box-shadow:var(--shadow,none)}
+.cx.vid::before{content:'';position:absolute;inset:0;z-index:1;background:linear-gradient(#000a,transparent 28%,transparent 55%,#000b)}
+.cx.vid .cx-title,.cx.vid .cx-panel{color:#fff}
+.cx-incoming .cx-panel{grid-template-columns:1fr 1fr;padding:22px 24px}
+.cx-dim{position:absolute;inset:0;z-index:20;display:grid;place-items:center;background:#000;color:#777;font-size:13px}
+.cx-mini{position:fixed;z-index:9999;top:calc(env(safe-area-inset-top,0px) + 8px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 16px;border-radius:999px;border:1px solid var(--glass-brd,rgba(255,255,255,.14));background:var(--prim-bg,var(--primary,#7c6df2));color:var(--prim-fg,#fff);box-shadow:var(--prim-shadow,none);font-size:14px;font-weight:700;animation:cxIn .25s both}
+.cx-mini svg{width:16px;height:16px}
+`
+
 export function CallOverlay({ call }: { call: CallState }) {
+  const [mini, setMini] = useState(false)
+  useEffect(() => { if (call.phase === 'idle' || call.phase === 'incoming') setMini(false) }, [call.phase])
   if (call.phase === 'idle') return null
+  const video = call.kind === 'video'
+
   if (call.phase === 'incoming') {
-    // big full-page incoming call (like WhatsApp Web), in the app's theme colours
-    const video = call.kind === 'video'
     return (
-      <div className="call-overlay call-incoming-page" dir="rtl" role="alertdialog" aria-label="مكالمة واردة" style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'space-between', padding: 'calc(env(safe-area-inset-top, 0px) + 48px) 24px calc(env(safe-area-inset-bottom, 0px) + 56px)', background: 'radial-gradient(120% 90% at 50% 20%, color-mix(in srgb, var(--primary, #6d5dfc) 70%, #000) 0%, #0b0b14 75%)', color: '#fff', textAlign: 'center' }}>
-        <style>{`@keyframes fxRing{0%{transform:scale(1);opacity:.55}100%{transform:scale(1.9);opacity:0}}@keyframes fxShake{0%,100%{transform:rotate(0)}20%{transform:rotate(-14deg)}40%{transform:rotate(14deg)}60%{transform:rotate(-10deg)}80%{transform:rotate(10deg)}}`}</style>
-        <div style={{ opacity: .8, fontSize: 15, letterSpacing: .3 }}>FLUX · {video ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة'}</div>
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 18 }}>
-          <div style={{ position: 'relative', width: 168, height: 168, display: 'grid', placeItems: 'center' }}>
-            <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', border: '3px solid rgba(255,255,255,.55)', animation: 'fxRing 1.8s ease-out infinite' }} />
-            <span style={{ position: 'absolute', inset: 0, borderRadius: '50%', border: '3px solid rgba(255,255,255,.55)', animation: 'fxRing 1.8s ease-out .9s infinite' }} />
-            <div style={{ transform: 'scale(2.2)' }}><Avatar name={call.peerName} src={call.peerAvatar} /></div>
-          </div>
-          <h1 style={{ margin: 0, fontSize: 'clamp(28px, 7vw, 44px)', fontWeight: 800 }}>{call.peerName}</h1>
-          <p style={{ margin: 0, opacity: .8, fontSize: 17 }}>بيتصل بيك…</p>
-        </div>
-        <div style={{ display: 'flex', gap: 'clamp(48px, 14vw, 120px)', alignItems: 'center' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-            <button className="call-btn call-decline" onClick={call.reject} aria-label="رفض المكالمة" style={{ width: 76, height: 76 }}><PhoneOff /></button>
-            <span style={{ fontSize: 14, opacity: .85 }}>رفض</span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-            <button className="call-btn call-accept" onClick={call.accept} aria-label="قبول المكالمة" style={{ width: 76, height: 76, animation: 'fxShake 1.2s ease-in-out infinite' }}>{video ? <Video /> : <Phone />}</button>
-            <span style={{ fontSize: 14, opacity: .85 }}>رد</span>
-          </div>
+      <div className={`cx cx-incoming${''}`} dir="rtl" role="alertdialog" aria-label="مكالمة واردة">
+        <style>{CX_CSS}</style>
+        <div className="cx-top"><span style={{ width: 48 }} /><div className="cx-title"><h2>{call.peerName}</h2><span className="cx-status">{video ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة'}</span></div><span style={{ width: 48 }} /></div>
+        <div className="cx-stage"><div className="cx-avatar"><i className="cx-pulse" /><i className="cx-pulse b" /><i className="cx-pulse c" /><Avatar name={call.peerName} src={call.peerAvatar} /></div></div>
+        <div className="cx-panel">
+          <div className="cx-item"><button className="cx-btn end" onClick={call.reject} aria-label="رفض المكالمة"><PhoneOff /></button><span>رفض</span></div>
+          <div className="cx-item"><button className="cx-btn ok" onClick={call.accept} aria-label="قبول المكالمة">{video ? <Video /> : <Phone />}</button><span>رد</span></div>
         </div>
       </div>
     )
   }
+
+  const status = call.phase === 'outgoing' ? <span className="cx-status">جارٍ الرنين<span className="cx-dots" /></span> : <span className="cx-status">{fmt(call.seconds)}</span>
   return (
-    <div className="call-overlay" dir="rtl">
-      {call.dimMode !== 'off' && <div className="call-dim" onClick={() => { if (call.dimMode === 'manual') call.toggleDim() }}><span>{call.dimMode === 'manual' ? 'المس الشاشة للعودة' : ''}</span></div>}
-      {call.kind === 'video' && <video ref={call.remoteRef} autoPlay playsInline className="call-remote" />}
-      {call.kind === 'audio' && <video ref={call.remoteRef} autoPlay playsInline className="call-remote-audio" />}
-      {call.kind === 'video' && <video ref={call.localRef} autoPlay playsInline muted className="call-local" />}
-      <div className="call-info">
-        <Avatar name={call.peerName} src={call.peerAvatar} />
-        <h2>{call.peerName}</h2>
-        <p className="call-status">
-          {call.phase === 'outgoing' ? 'جارٍ الاتصال…' : fmt(call.seconds)}
-        </p>
+    <>
+      <style>{CX_CSS}</style>
+      {mini && (
+        <button className="cx-mini" onClick={() => setMini(false)} dir="rtl"><Phone /><span>{call.peerName}</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{call.phase === 'active' ? fmt(call.seconds) : '…'}</span></button>
+      )}
+      <div className={`cx${video ? ' vid' : ''}`} dir="rtl" style={mini ? { visibility: 'hidden', pointerEvents: 'none' } : undefined}>
+        {call.dimMode !== 'off' && <div className="cx-dim" onClick={() => { if (call.dimMode === 'manual') call.toggleDim() }}>{call.dimMode === 'manual' ? 'المس الشاشة للعودة' : ''}</div>}
+        <video ref={call.remoteRef} autoPlay playsInline className={video ? 'cx-remote' : 'cx-audio'} />
+        {video && <video ref={call.localRef} autoPlay playsInline muted className="cx-local" />}
+        <div className="cx-top">
+          <button className="cx-round" onClick={() => setMini(true)} aria-label="تصغير"><Minimize2 /></button>
+          <div className="cx-title"><h2>{call.peerName}</h2>{status}</div>
+          <span style={{ width: 48 }} />
+        </div>
+        <div className="cx-stage">
+          {!video && <div className="cx-avatar">{call.phase === 'outgoing' && <><i className="cx-pulse" /><i className="cx-pulse b" /><i className="cx-pulse c" /></>}<Avatar name={call.peerName} src={call.peerAvatar} /></div>}
+        </div>
+        <div className="cx-panel">
+          <div className="cx-item"><button className={`cx-btn ${call.speaker ? 'on' : ''}`} onClick={call.toggleSpeaker} aria-label="مكبر الصوت">{call.speaker ? <Volume2 /> : <Volume1 />}</button><span>سماعة</span></div>
+          <div className="cx-item"><button className={`cx-btn ${video ? (call.cameraOff ? 'off' : 'on') : 'dis'}`} onClick={call.toggleCamera} aria-label="الكاميرا">{call.cameraOff || !video ? <VideoOff /> : <Video />}</button><span>كاميرا</span></div>
+          <div className="cx-item"><button className={`cx-btn ${call.muted ? 'off' : ''}`} onClick={call.toggleMute} aria-label="كتم الصوت">{call.muted ? <MicOff /> : <Mic />}</button><span>{call.muted ? 'مكتوم' : 'كتم'}</span></div>
+          <div className="cx-item"><button className={`cx-btn ${call.dimMode !== 'off' ? 'on' : ''} ${call.phase === 'active' && !video ? '' : 'dis'}`} onClick={call.toggleDim} aria-label="شاشة سوداء"><Moon /></button><span>شاشة سوداء</span></div>
+          <div className="cx-item" style={{ gridColumn: 'span 2' }}><button className="cx-btn end" style={{ width: 'min(72%,190px)', borderRadius: 40 }} onClick={call.hangup} aria-label="إنهاء المكالمة"><PhoneOff /></button><span>إنهاء</span></div>
+        </div>
       </div>
-      <div className="call-controls">
-                  <>
-            <button className={`call-btn ${call.muted ? 'call-btn-off' : ''}`} onClick={call.toggleMute} aria-label="كتم الصوت">{call.muted ? <MicOff /> : <Mic />}</button>
-            {call.kind === 'video' && <button className={`call-btn ${call.cameraOff ? 'call-btn-off' : ''}`} onClick={call.toggleCamera} aria-label="إيقاف الكاميرا">{call.cameraOff ? <VideoOff /> : <Video />}</button>}
-            {<button className={`call-btn ${call.speaker ? 'call-btn-on' : ''}`} onClick={call.toggleSpeaker} aria-label="مكبر الصوت">{call.speaker ? <Volume2 /> : <Volume1 />}</button>}
-            {call.phase === 'active' && call.kind === 'audio' && <button className="call-btn" onClick={call.toggleDim} aria-label="شاشة سوداء"><Moon /></button>}
-            <button className="call-btn call-decline" onClick={call.hangup} aria-label="إنهاء المكالمة"><PhoneOff /></button>
-          </>
-      </div>
-    </div>
+    </>
   )
 }
