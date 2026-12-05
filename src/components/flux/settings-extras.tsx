@@ -3,20 +3,20 @@ import { useEffect, useState } from 'react'
 /* Settings pages added for FLUX: power saving, message look, auto-download, folders-free tools.
    Everything is stored on this device only (no server, no phone number). */
 
-const KEY = 'flux-extras-v1'
+const KEY = 'flux-extras-v2'
 export type FxExtras = {
   power: { auto: boolean; threshold: number; manual: boolean; smooth: boolean; stickers: boolean; video: boolean; effects: boolean }
   look: { radius: number; density: 'two' | 'three' }
-  dl: { mobile: { img: number; vid: number }; wifi: { img: number; vid: number }; roaming: { img: number } }
+  dl: { mobile: { img: boolean; vid: boolean }; wifi: { img: boolean; vid: boolean } }
 }
 export const FX_DEFAULT: FxExtras = {
   power: { auto: true, threshold: 15, manual: false, smooth: true, stickers: true, video: true, effects: true },
   look: { radius: 18, density: 'two' },
-  dl: { mobile: { img: 10, vid: 1 }, wifi: { img: 15, vid: 15 }, roaming: { img: 0 } },
+  dl: { mobile: { img: true, vid: false }, wifi: { img: true, vid: true } },
 }
 
 export function loadExtras(): FxExtras {
-  try { const r = JSON.parse(localStorage.getItem(KEY) || 'null'); if (r) return { ...FX_DEFAULT, ...r, power: { ...FX_DEFAULT.power, ...r.power }, look: { ...FX_DEFAULT.look, ...r.look }, dl: { ...FX_DEFAULT.dl, ...r.dl } } } catch { /* ignore */ }
+  try { const r = JSON.parse(localStorage.getItem(KEY) || 'null'); if (r) return { ...FX_DEFAULT, ...r, power: { ...FX_DEFAULT.power, ...r.power }, look: { ...FX_DEFAULT.look, ...r.look }, dl: { mobile: { ...FX_DEFAULT.dl.mobile, ...r.dl?.mobile }, wifi: { ...FX_DEFAULT.dl.wifi, ...r.dl?.wifi } } } } catch { /* ignore */ }
   return FX_DEFAULT
 }
 export function save(x: FxExtras) { try { localStorage.setItem(KEY, JSON.stringify(x)) } catch { /* private mode */ } apply(x) }
@@ -97,16 +97,26 @@ export function MessageLookPanel() {
   </div>
 }
 
+/** التنزيل التلقائي: هل الصورة/الفيديو ينزل لوحده دلوقتي؟ (حسب نوع الشبكة) */
+export function autoDownloadAllowed(kind: 'image' | 'video'): boolean {
+  const c = (navigator as unknown as { connection?: { type?: string; saveData?: boolean } }).connection
+  const mobile = c?.type === 'cellular'
+  const d = loadExtras().dl[mobile ? 'mobile' : 'wifi']
+  return kind === 'image' ? d.img : d.vid
+}
+
 /** التنزيل التلقائي */
 export function AutoDownloadPanel() {
   const [x, set] = useExtras()
-  const row = (title: string, k: 'mobile' | 'wifi') => <div className="fxx-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
-    <b>{title}</b>
-    <small>الصور حتى {x.dl[k].img} MB</small><input className="fxx-range" type="range" min={0} max={30} value={x.dl[k].img} onChange={e => set(s => ({ ...s, dl: { ...s.dl, [k]: { ...s.dl[k], img: +e.target.value } } }))} />
-    <small>الفيديو حتى {x.dl[k].vid} MB</small><input className="fxx-range" type="range" min={0} max={50} value={x.dl[k].vid} onChange={e => set(s => ({ ...s, dl: { ...s.dl, [k]: { ...s.dl[k], vid: +e.target.value } } }))} />
+  const row = (title: string, hint: string, k: 'mobile' | 'wifi') => <div className="fxx-card">
+    <b>{title}</b><small className="subtle">{hint}</small>
+    <Sw v={x.dl[k].img} on={b => set(s => ({ ...s, dl: { ...s.dl, [k]: { ...s.dl[k], img: b } } }))} t="الصور" h="تنزل لوحدها" />
+    <Sw v={x.dl[k].vid} on={b => set(s => ({ ...s, dl: { ...s.dl, [k]: { ...s.dl[k], vid: b } } }))} t="الفيديوهات" h="تنزل لوحدها" />
   </div>
-  return <div className="fxx-card"><style>{CSS}</style>{row('عند استخدام بيانات الجوال', 'mobile')}{row('عند الاتصال بالواي فاي', 'wifi')}
+  return <div className="fxx-card"><style>{CSS}</style>
+    {row('عند استخدام بيانات الجوال', 'الأفضل توقف الفيديو هنا لتوفير الباقة', 'mobile')}
+    {row('عند الاتصال بالواي فاي', 'أو أي شبكة غير الجوال', 'wifi')}
+    <small className="subtle">اللي مش بينزل لوحده بيظهر مكانه زر «اضغط للتحميل». الصور والفيديوهات اللي إنت بتبعتها بتظهر دايماً.</small>
     <button type="button" className="fxx-row" style={{ border: 0, color: 'var(--destructive,#e5484d)', justifyContent: 'center' }} onClick={() => set(() => FX_DEFAULT)}>إعادة تعيين الإعدادات</button>
-    <small className="subtle">الحدود دي بتتحفظ على جهازك، ومحتاجة ربط بتحميل الوسائط عشان تتطبق على الصور والفيديو.</small>
   </div>
 }
