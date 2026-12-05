@@ -150,7 +150,6 @@ const s = list[i]
     return () => cancelAnimationFrame(raf)
   }, [s?.id, isVideo, ready, paused, goNext, musicDur]) // eslint-disable-line react-hooks/exhaustive-deps
 
-
   // video play / pause follows hold + panel
   useEffect(() => {
     const v = vid.current; if (!v || !isVideo) return
@@ -295,7 +294,10 @@ if (!s) return null
       menu: mine ? window.setTimeout(() => { ptr.current.menuFired = true; setHolding(false); setMenu(true) }, 700) : 0,
     }
   }
+  // after a tap/swipe on the story the viewer changes or closes; the browser then sends a click to whatever is under the finger. Swallow it.
+  const swallowClick = () => { const h = (ev: Event) => { ev.stopPropagation(); ev.preventDefault() }; window.addEventListener('click', h, true); window.setTimeout(() => window.removeEventListener('click', h, true), 450) }
   const up = (e: React.PointerEvent) => {
+    swallowClick()
     const c = ptr.current; window.clearTimeout(c.hold); window.clearTimeout(c.menu)
     if (soundTap.current) { soundTap.current = false; if (c.fired) setHolding(false); return } // the first tap only turns the sound on, it must not skip or close the story
     if (c.menuFired) return
@@ -308,7 +310,7 @@ if (!s) return null
   }
   const cancel = () => { window.clearTimeout(ptr.current.hold); window.clearTimeout(ptr.current.menu); if (ptr.current.fired) setHolding(false) }
 
-async function removeStory() {
+  async function removeStory() {
     if (!s) return
     const r = await supabase.from('statuses').delete().eq('id', s.id)
     if (r.error) { toast.error('تعذر حذف الحالة'); return }
@@ -370,7 +372,7 @@ async function removeStory() {
         {holding && <span className="fx-story-paused">مُوقّف مؤقتاً</span>}
       </div>
 
-      {mine && <button type="button" className="fx-story-views" onClick={() => setPanel(true)}><Eye size={16} /> {viewers.length} مشاهدة{viewers.some(v => v.liked) ? ` · ❤ ${viewers.filter(v => v.liked).length}` : ''}</button>}
+{mine && <button type="button" className="fx-story-views" onClick={() => setPanel(true)}><Eye size={16} /> {viewers.length} مشاهدة{viewers.some(v => v.liked) ? ` · ❤ ${viewers.filter(v => v.liked).length}` : ''}</button>}
       {!mine && !isOfficial && onReply && <div dir="rtl" style={{ position: 'absolute', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)', insetInlineStart: 16, insetInlineEnd: 76, zIndex: 5, height: 48, borderRadius: 24, background: 'rgba(0,0,0,.45)', display: 'flex', alignItems: 'center', padding: '0 6px 0 14px', gap: 6 }}>
         <input value={replyText} maxLength={500} placeholder="اكتب رد…" onFocus={() => setReplyFocus(true)} onBlur={() => { if (!replyText.trim()) setReplyFocus(false) }}
           onChange={e => setReplyText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void sendReply() }}
@@ -386,7 +388,7 @@ async function removeStory() {
             <Avatar name={pname(pp)} src={avatars[v.viewer_id]} small /><span className="grow"><span>{pname(pp)}</span><small>{agoLabel(v.viewed_at)}</small></span>{v.liked && <Heart size={18} fill="#ff3b5c" color="#ff3b5c" />}</div> })}
         </div>
       </div>}
-      {menu && !editing && !aud && <div className="fx-story-panel" onClick={() => setMenu(false)}>
+     {menu && !editing && !aud && <div className="fx-story-panel" onClick={() => setMenu(false)}>
         <div onClick={e => e.stopPropagation()} dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <header><b>خيارات الحالة</b><button type="button" aria-label="إغلاق" onClick={() => setMenu(false)}><X size={18} /></button></header>
           <button type="button" className="fx-row clickable" onClick={() => { setEditText(s.body === '📷' || s.body === '🎬' ? '' : s.body); setEditing(true) }}><Pencil size={17} /><span className="grow">تعديل النص</span></button>
