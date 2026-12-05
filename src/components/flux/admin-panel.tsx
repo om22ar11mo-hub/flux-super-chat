@@ -31,6 +31,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { supabase } from '@/integrations/supabase/client'
 import {
   adminData,
+  adminInsights,
   adminAction,
   adminManageAdmin,
   adminOfficial,
@@ -99,6 +100,54 @@ const sections = [
   { id: 'team', label: 'فريق الإدارة', icon: UserCog },
   { id: 'audit', label: 'سجل النشاطات', icon: ScrollText },
 ]
+
+
+type Dev = { user_id: string; device_key: string; label: string | null; last_seen: string }
+
+/** Devices that refreshed in the last 3 minutes, i.e. FLUX is open on them right now. */
+function LiveDevices({ devices, who }: { devices: Dev[]; who: (id: string) => string }) {
+  const now = Date.now()
+  const live = devices.filter((d) => now - new Date(d.last_seen).getTime() < 3 * 60_000)
+  return (
+    <>
+      <h2>الأجهزة المفتوحة دلوقتي ({live.length})</h2>
+      <p className="subtle">جهاز اتجدّد من آخر 3 دقايق وهو فاتح FLUX. بيتحدّث كل دقيقة.</p>
+      {!live.length && <p className="subtle">مفيش جهاز مفتوح حالياً.</p>}
+      {live.map((d) => (
+        <div className="admin-content-row" key={d.user_id + d.device_key} style={{ gap: 8, alignItems: 'center' }}>
+          <Smartphone />
+          <span style={{ flex: 1 }}><b>{who(d.user_id)}</b> · {d.label || 'جهاز'}</span>
+          <small style={{ opacity: 0.7 }}>من {Math.max(0, Math.round((now - new Date(d.last_seen).getTime()) / 1000))} ث</small>
+        </div>
+      ))}
+    </>
+  )
+}
+
+function AdminInsightsCard() {
+  const fetchIns = useServerFn(adminInsights)
+  const [ins, setIns] = useState<Awaited<ReturnType<typeof adminInsights>> | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => { let alive = true; fetchIns().then((r) => { if (alive) setIns(r) }).catch(() => { if (alive) setErr('مقدرتش أحمّل التحليل') }); return () => { alive = false } }, [fetchIns])
+  return (
+    <div className="admin-content-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+      <h2 style={{ margin: 0 }}>أنشط محادثات و الترند (آخر 7 أيام)</h2>
+      {err && <p role="alert">{err}</p>}
+      {!ins && !err && <p className="subtle">جارٍ التحميل…</p>}
+      {ins && (
+        <>
+          <b>أكتر اتنين بيتكلموا مع بعض</b>
+          {!ins.pairs.length && <p className="subtle">لسه مفيش بيانات.</p>}
+          {ins.pairs.map((p, i) => <div key={i} style={{ display: 'flex', gap: 8 }}><span style={{ flex: 1 }}>{i + 1}. {p.a} ↔ {p.b}</span><small>{p.count} رسالة</small></div>)}
+          <b>الكلام المتداول في الجروبات والقنوات</b>
+          <small className="subtle">الكلمة لازم تتقال من 3 أشخاص مختلفين على الأقل، والتكرار من شخص واحد مش بيتحسب. المحادثات الخاصة مش بتتقرا.</small>
+          {!ins.words.length && <p className="subtle">مفيش ترند واضح دلوقتي.</p>}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{ins.words.map((w) => <span className="pill" key={w.word}>{w.word} · {w.people}</span>)}</div>
+        </>
+      )}
+    </div>
+  )
+}
 
 export function AdminPanel() {
   const { dark, toggle } = useTheme()
@@ -729,6 +778,7 @@ export function AdminPanel() {
           <AdminInboxPage />
         ) : section === 'overview' ? (
           <>
+            <AdminInsightsCard />
             <div className="metrics-grid">
               {[
                 { label: 'المستخدمون', value: data.counts[0] ?? 0, icon: UsersRound, color: 0 },
@@ -1081,6 +1131,7 @@ export function AdminPanel() {
               كل جهاز بيتسجّل أول ما الشخص يفتح FLUX. لو نفس الجهاز ظهر على أكتر من حساب، بيظهر هنا وتقدر تحظر
               الحساب المكرر.
             </p>
+            <LiveDevices devices={data.devices} who={who} />
             <h2>أجهزة عليها أكتر من حساب ({sharedKeys.length})</h2>
             {!sharedKeys.length && <p className="subtle">مفيش جهاز مشترك بين حسابات.</p>}
             {sharedKeys.map(([k, set]) => (
