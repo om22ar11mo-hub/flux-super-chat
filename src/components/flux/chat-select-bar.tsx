@@ -1,4 +1,6 @@
-import { Archive, BellOff, Bell, Pin, Trash2, X } from 'lucide-react'
+import { useState } from 'react'
+import { Archive, BellOff, Bell, FolderPlus, Pin, Trash2, X } from 'lucide-react'
+import { FolderPicker } from './folder-picker'
 import { toast } from 'sonner'
 import { chatSelect, useChatSelect } from './chat-select'
 
@@ -17,13 +19,15 @@ const CSS = `
 .fx-selchk{position:absolute;bottom:-2px;inset-inline-end:-2px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--prim-bg,var(--primary,#7c6df2));color:var(--prim-fg,#fff);border:2px solid var(--background);font-style:normal;font-size:12px;animation:fxpop .18s ease-out}
 `
 
-export function ChatSelectBar({ prefs, togglePref, convs, deleteChatForMe }: {
+export function ChatSelectBar({ uid, prefs, togglePref, convs, deleteChatForMe }: {
+  uid: string
   prefs: Prefs
   togglePref: (key: PrefKey, id: string, force?: boolean) => void
   convs: { id: string }[]
   deleteChatForMe: (c: never) => Promise<void>
 }) {
   const { ids } = useChatSelect()
+  const [picker, setPicker] = useState(false)
   const all = (k: PrefKey) => ids.length > 0 && ids.every(id => prefs[k].includes(id))
   const setAll = (k: PrefKey) => { const want = !all(k); ids.forEach(id => togglePref(k, id, want)); chatSelect.clear() }
   const pin = () => {
@@ -43,7 +47,9 @@ export function ChatSelectBar({ prefs, togglePref, convs, deleteChatForMe }: {
     <b>{ids.length}</b>
     <button type="button" aria-label="تثبيت" onClick={pin}><Pin size={20} /></button>
     <button type="button" aria-label="كتم" onClick={() => setAll('muted')}>{all('muted') ? <Bell size={20} /> : <BellOff size={20} />}</button>
+    <button type="button" aria-label="إضافة لمجلد" onClick={() => setPicker(true)}><FolderPlus size={20} /></button>
     <button type="button" aria-label="أرشفة" onClick={() => setAll('archived')}><Archive size={20} /></button>
     <button type="button" className="danger" aria-label="حذف" onClick={() => void del()}><Trash2 size={20} /></button>
+    {picker && <FolderPicker uid={uid} convIds={ids} onClose={() => setPicker(false)} onDone={chatSelect.clear} />}
   </div>
 }
