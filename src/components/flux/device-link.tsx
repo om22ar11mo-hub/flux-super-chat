@@ -4,7 +4,7 @@ import { Camera, KeyRound, Laptop, Lock, QrCode, RefreshCw, Trash2 } from 'lucid
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { pairCreate, pairPoll, pairApprove, pairDeny, pairPreview, lockStatus, lockSet, lockDisable } from '@/lib/flux/pairing.functions'
-import { qrSvg } from '@/lib/flux/qr'
+import { QrBadge } from './qr-badge'
 import { Sheet } from './overlays'
 
 // device_pairings is not in the generated types
@@ -73,12 +73,7 @@ function usePairPoll(sess: Sess | null, onLinked: () => void) {
 }
 
 /** The QR picture. It is built once per code and never redrawn by the countdown. */
-const QrImage = memo(function QrImage({ text }: { text: string }) {
-  const qr = useMemo(() => qrSvg(text, 'M'), [text])
-  return <svg viewBox={`0 0 ${qr.size} ${qr.size}`} width={224} height={224} role="img" aria-label="QR لربط الجهاز" style={{ borderRadius: 12, background: '#fff' }} shapeRendering="crispEdges">
-    <rect width={qr.size} height={qr.size} fill="#fff" /><path d={qr.d} fill="#000" />
-  </svg>
-})
+const QrImage = ({ text }: { text: string }) => <QrBadge text={text} size={224} label="QR ربط الجهاز" />
 
 function QrTab({ onLinked }: { onLinked: () => void }) {
   const [sess, setSess] = useState<Sess | null>(null)
