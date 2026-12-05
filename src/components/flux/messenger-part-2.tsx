@@ -5,6 +5,7 @@ import { applyTextScale, getAppearance } from '@/lib/flux/appearance'
 import { signedUrl, peekSigned } from '@/lib/flux/media'
 import { isMentionOf } from './msg-extras'
 import { startAccountSync } from '@/lib/flux/accounts'
+import { useFolders } from '@/lib/flux/folders'
 import { startDeviceHeartbeat, getDeviceKey } from '@/lib/flux/device'
 import { startExtras } from './settings-extras'
 import { pendingMsgs, decorate, recentFor, hasPendingUpload, getThreadSnap, putThreadSnap } from '@/lib/flux/pending'
@@ -394,15 +395,17 @@ useEffect(() => { if (prevSel.current && prevSel.current !== selectedId && vault
 // a channel, or a room whose owner limited writing to admins: only the owner and the admins can write
 const isChannelReadOnly = !!selected?.communityId && (!!selected.channel || selected.writeMode === 'admins') && selected.ownerId !== user?.id && !adminConvs.has(selected.id)
 
-const filtered = useMemo(() => {
+const { folders } = useFolders(user?.id)
+  const filtered = useMemo(() => {
   let list = convs.filter(c => !prefs.hidden.includes(c.id) && !vault.hidden.includes(c.id))
   list = filter === 'archived' ? list.filter(c => prefs.archived.includes(c.id)) : list.filter(c => !prefs.archived.includes(c.id))
   if (filter === 'unread') list = list.filter(c => c.unread > 0)
   else if (filter === 'favorites') list = list.filter(c => c.favorite)
   else if (filter === 'groups') list = list.filter(c => c.kind === 'group')
+  else if (filter.startsWith('folder:')) { const fo = folders.find(x => x.id === filter.slice(7)); list = fo ? list.filter(c => fo.conv_ids.includes(c.id)) : list }
   if (search.trim()) { const q = search.toLowerCase(); list = list.filter(c => convName(c).toLowerCase().includes(q)) }
   return [...list].sort((a, b) => (prefs.pinned.includes(b.id) ? 1 : 0) - (prefs.pinned.includes(a.id) ? 1 : 0))
-}, [convs, filter, search, prefs, vault.hidden])
+}, [convs, filter, search, prefs, vault.hidden, folders])
 
   return { loadData, loadThread, messagesAreaRef, isNearBottomRef, handleScroll, prevCount, scrollDown, friends, incoming, convName, convAvatar, selected, prevSel, isChannelReadOnly, filtered }
 }
