@@ -5,7 +5,7 @@ import { useFeatureExpiryWarning } from './feature-expiry'
 import { ScheduleSheet, useScheduledCount, useSendDue } from './scheduled'
 import { DeletedMark, useDeletedFeature } from './deleted-messages'
 import { ChevronLeft, ChevronUp, ChevronDown, Search, Pin as PinIcon, Phone, Video, MoreVertical, X, CheckCheck, Clock, ArrowDown, Radio, Smile, Plus, Send, Mic, Sparkles } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { Fragment, useEffect, useMemo, useState, useSyncExternalStore, useLayoutEffect, useRef } from 'react'
 import { usePinnedMessages } from '@/lib/flux/pins'
 import { ChatWallpaper } from './chat-wallpaper'
 import { supabase } from '@/integrations/supabase/client'
@@ -66,9 +66,18 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
   useSendDue(user?.id, m.loadData)
   useFeatureExpiryWarning(user?.id)
   const hits = useMemo(() => { const q = findQ.trim().toLowerCase(); return q.length < 1 ? [] : messages.filter(x => !x.deleted_at && x.kind === 'text' && x.body.toLowerCase().includes(q)).map(x => x.id) }, [findQ, messages])
-  const jumpTo = (id: string | undefined) => {
+  const [win, setWin] = useState(50)
+  const [backTop, setBackTop] = useState<number | null>(null)
+  const winStart = Math.max(0, messages.length - win)
+  const keepH = useRef(0)
+  const older = () => { const a = messagesAreaRef.current; keepH.current = a ? a.scrollHeight - a.scrollTop : 0; setWin(w => w + 50) }
+  useLayoutEffect(() => { const a = messagesAreaRef.current; if (a && keepH.current) { a.scrollTop = a.scrollHeight - keepH.current; keepH.current = 0 } }, [win])
+  useEffect(() => { setWin(50); setBackTop(null) }, [selected?.id])
+  const jumpTo = (id: string | undefined, retry = true) => {
     if (!id) return
-    const el = document.getElementById(`msg-${id}`); if (!el) return
+    const el = document.getElementById(`msg-${id}`)
+    if (!el) { if (retry && winStart > 0) { setWin(messages.length); window.setTimeout(() => jumpTo(id, false), 60) } return }
+    const area = messagesAreaRef.current; if (area && backTop == null) setBackTop(area.scrollTop)
     el.scrollIntoView({ behavior: 'smooth', block: 'center' })
     el.style.transition = 'box-shadow .25s'; el.style.boxShadow = '0 0 0 3px var(--primary, #6d5dfc)'
     window.setTimeout(() => { el.style.boxShadow = '' }, 1400)
@@ -118,7 +127,8 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
         <div className="messages-area" style={{ isolation: 'isolate' }} ref={messagesAreaRef} onScroll={handleScroll} onClick={() => { setShowEmoji(false); setShowAttach(false) }}>
           <ChatWallpaper />
           {messages.length >= 200 && !olderDone && <button type="button" disabled={olderBusy} onClick={() => void loadOlder()} style={{ alignSelf: 'center', margin: '8px 0', padding: '8px 16px', borderRadius: 14, border: 0, background: 'var(--glass, rgba(127,127,127,.2))', color: 'inherit', cursor: 'pointer', flexShrink: 0 }}>{olderBusy ? 'جاري التحميل…' : 'تحميل رسائل أقدم'}</button>}
-          {messages.map((m, mi) => {
+          {winStart > 0 && <button type="button" className="fx-older" onClick={older}>عرض رسائل أقدم ({winStart})</button>}
+          {messages.slice(winStart).map((m, si) => { const mi = si + winStart;
             const isMe = m.sender_id === user.id
             const rList = reactions[m.id] ?? []
             const newDay = mi === 0 || dayKey(messages[mi - 1]!.created_at) !== dayKey(m.created_at)
@@ -130,7 +140,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
               onTouchStart={e => { const t = e.touches[0]; swipe.current = t ? { x: t.clientX, y: t.clientY } : null }}
               onTouchEnd={e => { const t = e.changedTouches[0]; const o = swipe.current; swipe.current = null; if (!t || !o || m.deleted_at || m.id.startsWith('temp-')) return; const dx = t.clientX - o.x; const dy = Math.abs(t.clientY - o.y); if (Math.abs(dx) > 70 && dy < 35) { setReplyTo(m); try { navigator.vibrate?.(15) } catch { /* unsupported */ } } }}>
               {selected.kind !== 'direct' && !isMe && <button type="button" onClick={() => setProfileFor(m.sender_id)} style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 0, padding: 0, marginBottom: 4, fontWeight: 700, fontSize: 12, color: 'inherit', opacity: .9, cursor: 'pointer' }}><Avatar name={label(people[m.sender_id])} src={avatars[m.sender_id]} small /><VName name={label(people[m.sender_id])} verified={people[m.sender_id]?.verified} size={14} /></button>}
-              {m.reply_to && (() => { const o = messages.find(x => x.id === m.reply_to); return <div style={{ borderInlineStart: '3px solid currentColor', padding: '2px 8px', marginBottom: 4, opacity: .75, fontSize: 12, borderRadius: 4 }}><b>{o ? (o.sender_id === user.id ? 'أنت' : label(people[o.sender_id])) : ''}</b><p style={{ margin: 0 }}>{o ? (o.deleted_at ? 'رسالة محذوفة' : (friendlyBody(o.body) || 'مرفق')) : 'رسالة غير متاحة'}</p></div> })()}
+              {m.reply_to && (() => { const o = messages.find(x => x.id === m.reply_to); return <div role="button" onClick={e => { e.stopPropagation(); jumpTo(m.reply_to ?? undefined) }} style={{ borderInlineStart: '3px solid currentColor', padding: '2px 8px', marginBottom: 4, opacity: .75, fontSize: 12, borderRadius: 4, cursor: 'pointer' }}><b>{o ? (o.sender_id === user.id ? 'أنت' : label(people[o.sender_id])) : ''}</b><p style={{ margin: 0 }}>{o ? (o.deleted_at ? 'رسالة محذوفة' : (friendlyBody(o.body) || 'مرفق')) : 'رسالة غير متاحة'}</p></div> })()}
               {m.kind === 'image' && m.attachment_path && (isStickerBody(m.body) ? <div style={{ width: 150, position: 'relative' }}>{animShapeOf(m.body, m.attachment_path) ? <FxAnimStickerFromPath bucket="attachments" path={m.attachment_path} local={m._local} radius={animRadius(animShapeOf(m.body, m.attachment_path)!)} onTap={() => { if (!m.id.startsWith('temp-')) setStickerFor(m) }} /> : <MediaImage path={m.attachment_path} local={m._local} onOpen={() => { if (!m.id.startsWith('temp-')) setStickerFor(m) }} />}{stickerAudio(m.body) && <StickerSoundButton path={stickerAudio(m.body)} />}</div> : <MediaImage path={m.attachment_path} local={m._local} onOpen={setLightbox} />)}
               {m.kind === 'video' && m.attachment_path && <MediaVideo path={m.attachment_path} local={m._local} uploadKey={m._k ?? m.id} />}
               {(m.kind === 'image' || m.kind === 'video') && !isStickerBody(m.body) && captionOf(m.body) && <p style={{ margin: '6px 2px 0', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{captionOf(m.body)}</p>}
@@ -166,6 +176,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
           </div>}
           <div ref={bottom} />
           {mentionIds.length > 0 && <button type="button" className="fx-down show" style={{ bottom: 64 }} aria-label="الإشارات" onClick={jumpMention}><b>{mentionIds.length}</b>@</button>}
+          {backTop != null && <button type="button" className="fx-down show" style={{ bottom: mentionIds.length > 0 ? 112 : 64 }} aria-label="رجوع لمكاني" onClick={() => { const a = messagesAreaRef.current; if (a) a.scrollTo({ top: backTop, behavior: 'smooth' }); setBackTop(null) }}><ChevronUp size={18} style={{ transform: 'rotate(180deg)' }} /></button>}
           <button type="button" className={`fx-down ${showDown ? 'show' : ''}`} aria-label="لآخر الرسائل" onClick={scrollDown}>{newBelow > 0 && <b>{newBelow}</b>}<ArrowDown size={18} /></button>
         </div>
 
