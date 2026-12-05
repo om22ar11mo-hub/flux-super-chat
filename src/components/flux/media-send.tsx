@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { X, Download, Crop, Smile, Type, Pencil, RotateCw, Send, Loader2, Check } from 'lucide-react'
+import { X, Download, Crop, Smile, Type, Pencil, RotateCw, Send, Loader2, Check, SlidersHorizontal } from 'lucide-react'
+import { PhotoEditor } from './photo-editor'
 import { toast } from 'sonner'
 import { StoryEditor, BurnBar, burnImage, burnVideo, layerEmpty, EMPTY_LAYER, toastErr, type Layer } from './story-editor'
 import { VideoTrimmer } from './trimmer'
@@ -116,6 +117,7 @@ export function MediaSendSheet({ file, to, onClose, onSend }: { file: File; to: 
   const [layer, setLayer] = useState<Layer>(EMPTY_LAYER)
   const [tool, setTool] = useState<'draw' | 'text' | 'emoji' | null>(null)
   const [crop, setCrop] = useState(false)
+  const [edit, setEdit] = useState(false)
   const [hd, setHd] = useState(false)
   const [caption, setCaption] = useState('')
   const [burn, setBurn] = useState<number | null>(null)
@@ -148,6 +150,7 @@ export function MediaSendSheet({ file, to, onClose, onSend }: { file: File; to: 
       {top('حفظ في الجهاز', Download, save)}
       {!isVideo && <button type="button" aria-label="جودة عالية" aria-pressed={hd} onClick={() => { setHd(v => !v); toast(hd ? 'الجودة العادية' : 'جودة عالية HD') }} style={{ width: 44, height: 44, flexShrink: 0, borderRadius: '50%', border: 0, background: hd ? '#fff' : 'rgba(255,255,255,.14)', color: hd ? '#000' : '#fff', fontWeight: 800, fontSize: 13 }}>HD</button>}
       {!isVideo && top('قص وتدوير', Crop, () => setCrop(true))}
+      {!isVideo && top('تعديل الصورة', SlidersHorizontal, () => setEdit(true))}
       {top('ملصقات', Smile, () => setTool('emoji'))}
       {top('كتابة', Type, () => setTool('text'))}
       {top('رسم', Pencil, () => setTool('draw'))}
@@ -164,6 +167,7 @@ export function MediaSendSheet({ file, to, onClose, onSend }: { file: File; to: 
       <button type="button" aria-label="إرسال" disabled={busy || burn !== null} onClick={() => void send()} style={{ width: 56, height: 56, borderRadius: '50%', border: 0, background: '#22c55e', color: '#fff', display: 'grid', placeItems: 'center', boxShadow: '0 6px 18px rgba(34,197,94,.45)' }}>{busy ? <Loader2 className="spin" size={22} /> : <Send size={22} style={{ transform: 'scaleX(-1)' }} />}</button>
     </div>
     {tool && <StoryEditor file={orig} initial={layer} tool={tool} onCancel={() => setTool(null)} onDone={l => void applyLayer(l)} />}
+    {edit && <PhotoEditor file={work} onCancel={() => setEdit(false)} onDone={f => { setEdit(false); fresh(f) }} />}
     {crop && <CropSheet file={base} initial={cropSt} onCancel={() => setCrop(false)} onDone={(f, st) => { setCrop(false); setCropSt(st); fresh(f) }} onReset={() => { setCrop(false); setCropSt(null); fresh(base); toast('رجعت الصورة الأصلية') }} />}
     <BurnBar pct={burn} />
   </div>
