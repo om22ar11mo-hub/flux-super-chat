@@ -1,3 +1,4 @@
+import { chatSelect } from './chat-select'
 import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { AiPanel } from './ai-panel'
@@ -74,7 +75,7 @@ function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
     {rowMenu && <ChatRowMenu conv={rowMenu} name={convName(rowMenu)} selfId={user.id} people={people} pinned={prefs.pinned.includes(rowMenu.id)} muted={prefs.muted.includes(rowMenu.id)} archived={prefs.archived.includes(rowMenu.id)}
       onClose={() => setRowMenu(null)} onOpen={() => { const id = rowMenu.id; setRowMenu(null); void openConv(id) }}
       onPin={() => { if (!prefs.pinned.includes(rowMenu.id) && prefs.pinned.length >= 4) { toast.error('ما ينفعش تثبّت أكتر من 4 محادثات. شيل تثبيت واحدة الأول'); setRowMenu(null); return } togglePref('pinned', rowMenu.id); setRowMenu(null) }} onMute={() => { togglePref('muted', rowMenu.id); setRowMenu(null) }} onArchive={() => { togglePref('archived', rowMenu.id); setRowMenu(null) }}
-      onFavorite={() => void toggleFavorite(rowMenu)} onHide={() => { const id = rowMenu.id; setRowMenu(null); if (vault.hasPassword) { void vault.hide(id); toast.success('اتخبّت. لفتحها اكتب الباسورد في خانة البحث', { duration: 8000 }); if (selectedId === id) setSelectedId(null) } else { setPendingHide(id); setVaultOpen(true) } }} onDelete={() => void deleteChatForMe(rowMenu)} />}
+      onFavorite={() => void toggleFavorite(rowMenu)} onHide={() => { const id = rowMenu.id; setRowMenu(null); if (vault.hasPassword) { void vault.hide(id); toast.success('اتخبّت. لفتحها اكتب الباسورد في خانة البحث', { duration: 8000 }); if (selectedId === id) setSelectedId(null) } else { setPendingHide(id); setVaultOpen(true) } }} onDelete={() => void deleteChatForMe(rowMenu)} onSelect={() => { chatSelect.start(rowMenu.id); setRowMenu(null) }} />}
 
     {modal === 'addfriend' && <AddFriendModal incoming={incoming} people={people} avatars={avatars} onAccept={id => { const f = incoming.find(x => x.id === id); if (f) void respondFriendship(f, true) }} onReject={id => { const f = incoming.find(x => x.id === id); if (f) void respondFriendship(f, false) }} onChanged={() => void loadData()} onClose={() => setModal('')} />}
     {modal === 'newchat' && <NewChatModal friends={friends} avatars={avatars} onPick={id => void startDirectWith(id)} onGroup={() => openModal('group')} onBulk={() => setModal('bulk')} onClose={() => setModal('')} />}
