@@ -6,7 +6,7 @@ import { parentRequest, parentConfirm, parentEnd } from '@/lib/flux/pairing.func
 import { Sheet } from './overlays'
 import { QrScanner } from './device-link'
 import { ParentalViewer } from './parental-viewer'
-import { qrSvg } from '@/lib/flux/qr'
+import { QrBadge } from './qr-badge'
 import { myParentalViewLog, type ViewLogItem } from '@/lib/flux/parental-view.functions'
 
 // parental_links is not in the generated types
@@ -19,19 +19,7 @@ type Person = { id: string; username: string; display_name: string | null }
 const nameOf = (p?: Person) => (p ? `${p.display_name || p.username} (@${p.username})` : 'مستخدم')
 
 const PREFIX = 'flux-parental:'
-const QrBox = memo(function QrBox({ text }: { text: string }) {
-  const qr = useMemo(() => qrSvg(text, 'H'), [text])
-  // the FLUX "F" sits in the middle (level H error correction keeps the code readable)
-  return <div style={{ position: 'relative', width: 220, height: 220, borderRadius: 14, background: '#fff', padding: 6 }}>
-    <svg viewBox={`0 0 ${qr.size} ${qr.size}`} width="100%" height="100%" role="img" aria-label="QR الرقابة الأبوية" shapeRendering="crispEdges">
-      <rect width={qr.size} height={qr.size} fill="#fff" /><path d={qr.d} fill="#000" />
-    </svg>
-    <div aria-hidden style={{ position: 'absolute', top: '50%', left: '50%', width: 46, height: 46, transform: 'translate(-50%,-50%)', borderRadius: 13, background: '#fff', display: 'grid', placeItems: 'center', boxShadow: '0 0 0 3px #fff' }}>
-      <svg viewBox="0 0 48 48" width="38" height="38"><defs><linearGradient id="fxqr-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffb45c" /><stop offset=".55" stopColor="#ff5f8f" /><stop offset="1" stopColor="#b44cff" /></linearGradient></defs>
-        <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#fxqr-g)" /><path d="M17.5 13.5h13.2v4.1h-8.5v4.2h7.1v4h-7.1v8.2h-4.7z" fill="#fff" /></svg>
-    </div>
-  </div>
-})
+const QrBox = ({ text }: { text: string }) => <QrBadge text={text} size={220} label="QR الرقابة الأبوية" />
 
 /** For the child: who looked at my chats, and when. */
 function ViewLog() {
