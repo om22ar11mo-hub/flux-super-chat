@@ -820,3 +820,8 @@ html[data-theme='light'] .ai-glowing-orb {
   }
 }
 html, body { overscroll-behavior: none; }
+
+/* ---- no visible scrollbars anywhere (they jumped around while scrolling) ---- */
+html,body,* { scrollbar-width: none; -ms-overflow-style: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.fx-older { display: block; margin: 8px auto 12px; padding: 8px 16px; border-radius: 99px; border: 1px solid var(--glass-brd); background: var(--glass); color: inherit; font-size: 13px; cursor: pointer; }
