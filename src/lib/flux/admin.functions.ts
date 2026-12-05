@@ -380,3 +380,42 @@ export const adminVerify = createServerFn({ method: 'POST' })
     return { users: (u.data ?? []) as Row[], groups: [] as Row[] }
   })
 type Row = { id: string; username?: string; display_name?: string | null; public_id?: string | null; title?: string | null; kind?: string; verified?: boolean }
+
+const STOP = new Set('في من على الى إلى عن هو هي ده دي دا اللي ان إن انا انت انتي احنا هو ما لا مش لو كده كدا بس يا او أو مع كان كانت ايه إيه ازاي ليه فين هل تم قد كل لقد the and for are you that this with have not but was what your from they will just like get got can its our out all one has had who how why when where لكن ثم حتى عشان علشان برضه كمان اوي جدا'.split(/\s+/))
+const tokens = (t: string) => t.toLowerCase().replace(/https?:\/\/\S+/g, ' ').replace(/[\u064B-\u0652\u0640]/g, '').replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(w => w.length >= 3 && w.length <= 20 && !STOP.has(w) && !/^\d+$/.test(w))
+
+/** Admin only. Counts only: who talks most (direct chats, message counts, no text) and what is trending in groups and channels (public-ish spaces only, never in 1:1 chats). */
+export const adminInsights = createServerFn({ method: 'GET' }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
+  const access = await adminAccess(context as unknown as Ctx)
+  if (!access) throw new Error('Not found')
+  const { supabaseAdmin } = await import('@/integrations/supabase/client.server')
+  const db = loose(supabaseAdmin)
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString()
+  const convs = await db.from('conversations').select('id,kind,title').limit(5000)
+  const kindOf = new Map<string, { kind: string; title: string | null }>(((convs.data ?? []) as { id: string; kind: string; title: string | null }[]).map(c => [c.id, { kind: c.kind, title: c.title }]))
+  const msgs = await db.from('messages').select('conversation_id,sender_id,body,kind').gte('created_at', since).is('deleted_at', null).order('created_at', { ascending: false }).limit(8000)
+  const rows = (msgs.data ?? []) as { conversation_id: string; sender_id: string; body: string; kind: string }[]
+  const perConv = new Map<string, number>()
+  const wordUsers = new Map<string, Set<string>>()
+  const wordCount = new Map<string, number>()
+  for (const m of rows) {
+    const c = kindOf.get(m.conversation_id); if (!c) continue
+    if (c.kind === 'direct') { perConv.set(m.conversation_id, (perConv.get(m.conversation_id) ?? 0) + 1); continue }
+    if (m.kind !== 'text' || !m.body) continue
+    for (const w of new Set(tokens(m.body))) { // a word counts once per message
+      let u = wordUsers.get(w); if (!u) { u = new Set(); wordUsers.set(w, u) }
+      u.add(m.sender_id); wordCount.set(w, (wordCount.get(w) ?? 0) + 1)
+    }
+  }
+  const topConvs = [...perConv.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
+  const ids = topConvs.map(([id]) => id)
+  const mem = ids.length ? await db.from('conversation_members').select('conversation_id,user_id').in('conversation_id', ids) : { data: [] }
+  const memRows = (mem.data ?? []) as { conversation_id: string; user_id: string }[]
+  const uids = [...new Set(memRows.map(r => r.user_id))]
+  const prof = uids.length ? await db.from('profiles').select('id,display_name,username').in('id', uids) : { data: [] }
+  const nameOf = new Map(((prof.data ?? []) as { id: string; display_name: string | null; username: string | null }[]).map(p => [p.id, p.display_name || p.username || 'مستخدم']))
+  const pairs = topConvs.map(([id, n]) => ({ a: nameOf.get(memRows.find(r => r.conversation_id === id)?.user_id ?? '') ?? '—', b: nameOf.get(memRows.filter(r => r.conversation_id === id)[1]?.user_id ?? '') ?? '—', count: n }))
+  // spam guard: a word must come from at least 3 different people, and one person's repeats never count more than once per message
+  const words = [...wordUsers.entries()].filter(([, u]) => u.size >= 3).map(([w, u]) => ({ word: w, people: u.size, count: wordCount.get(w) ?? 0 })).sort((x, y) => y.people - x.people || y.count - x.count).slice(0, 15)
+  return { pairs, words, sample: rows.length, days: 7 }
+})
