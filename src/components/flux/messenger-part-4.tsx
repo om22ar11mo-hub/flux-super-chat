@@ -7,6 +7,9 @@ import { useFirstLoadDone } from '@/lib/flux/loaded'
 import { IncomingBanner } from './incoming-banner'
 import { NewPeopleStrip } from './new-people'
 import { StoryCircles } from './story-circles'
+import { chatSelect, useChatSelect } from './chat-select'
+import { useFolders } from '@/lib/flux/folders'
+import { ChatSelectBar } from './chat-select-bar'
 import { useViewPrefs } from '@/lib/flux/viewprefs'
 import { AdminInboxRow } from './admin-inbox'
 import { ParentalRequestBanner } from './parental-banner'
@@ -24,6 +27,8 @@ import { tabs, label, Empty } from './messenger-part-1'
 /** Part 4 of 6: the side rail and the chat list column. */
 export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
   const { tr, setTab, setSelectedId, tab, setShowAi, dark, toggle, menuAction, me, avatars, user, selected, openModal, incoming, convs, search, setSearch, filter, setFilter, prefs, setPendingHide, setVaultOpen, vault, filtered, selectedId, openConv, lp, setRowMenu, convName, convAvatar, timeLabel, myStatuses, setViewer, setComposer, statusFileRef, sortedStatusUsers, statusGroups, viewedIds, people, otherStatusUsers, communities, joinCommunity, calls, startCall, setProfileFor } = m
+  const sel = useChatSelect()
+  const { folders } = useFolders(user?.id)
   const officialId = useOfficialId()
   const vp = useViewPrefs()
   // the official FLUX chat can be hidden, but it comes back by itself when it has something unread
@@ -62,7 +67,8 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
     </div>
 
     <aside className={`conversation-sidebar ${selected ? 'has-selection' : ''}`}>
-      <header className="sidebar-header">
+      {sel.active && <ChatSelectBar uid={user.id} prefs={prefs} togglePref={m.togglePref} convs={convs} deleteChatForMe={m.deleteChatForMe} />}
+      <header className="sidebar-header" style={sel.active ? { display: 'none' } : undefined}>
         <div className="sidebar-brand">
           <BrandLogo />
           <div className="header-actions">
@@ -80,7 +86,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
         </div>
         {tab === 'chats' && <>
           <div className="search-field"><Search size={17} /><input id="chat-search" placeholder={tr('search_chats')} aria-label={tr('search_chats')} value={search} onChange={e => setSearch(e.target.value)} /></div>
-          <div className="filter-bar">{[{ id: 'all', label: tr('filter_all') }, { id: 'unread', label: tr('filter_unread') }, { id: 'favorites', label: tr('filter_favorites') }, { id: 'groups', label: tr('filter_groups') }, { id: 'archived', label: tr('filter_archived') }].map(f => <Button variant="ghost" key={f.id} className={filter === f.id ? 'selected' : ''} onClick={() => setFilter(f.id)}>{f.label}</Button>)}</div>
+          <div className="filter-bar">{[{ id: 'all', label: tr('filter_all') }, { id: 'unread', label: tr('filter_unread') }, { id: 'favorites', label: tr('filter_favorites') }, { id: 'groups', label: tr('filter_groups') }, { id: 'archived', label: tr('filter_archived') }, ...folders.map(fo => ({ id: `folder:${fo.id}`, label: fo.name }))].map(f => <Button variant="ghost" key={f.id} className={filter === f.id ? 'selected' : ''} onClick={() => setFilter(f.id)}>{f.label}</Button>)}</div>
         </>}
       </header>
 
@@ -100,8 +106,8 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
             <span><b>المحادثات المخفية</b><small>{vault.hasPassword ? `${vault.hidden.length} محادثة · محمية بباسورد` : 'اعمل باسورد لإخفاء محادثاتك'}</small></span>
           </button>}
           {!firstDone && !shown.length && <ChatListSkeleton />}
-          <InboxList uid={user.id} show={filter === 'all' && !search.trim()} rows={shown.map((c, i) => ({ key: c.id, at: c.self ? '9999' : (c.lastAt || ''), node: <Button variant="ghost" key={c.id} className={`contact-row no-select ${selectedId === c.id ? 'selected' : ''}`} onClick={() => openConv(c.id)} {...lp(() => setRowMenu(c))}>
-            {c.self ? <span className="flux-avatar avatar-0 saved-avatar"><Bookmark /></span> : <span className="fx-avlp" {...avLp(c)}><Avatar name={convName(c)} color={i} src={convAvatar(c)} /></span>}
+          <InboxList uid={user.id} show={filter === 'all' && !search.trim()} rows={shown.map((c, i) => ({ key: c.id, at: c.self ? '9999' : (c.lastAt || ''), node: <Button variant="ghost" key={c.id} className={`contact-row no-select ${selectedId === c.id ? 'selected' : ''} ${sel.ids.includes(c.id) ? 'selected-multi' : ''}`} onClick={() => { if (sel.active) chatSelect.toggle(c.id); else void openConv(c.id) }} {...lp(() => { if (sel.active) chatSelect.toggle(c.id); else setRowMenu(c) })}>
+            {c.self ? <span className="flux-avatar avatar-0 saved-avatar"><Bookmark /></span> : <span className="fx-avlp" {...avLp(c)}><Avatar name={convName(c)} color={i} src={convAvatar(c)} />{sel.ids.includes(c.id) && <i className="fx-selchk">✓</i>}</span>}
             <div className="contact-copy">
               <span className="contact-name"><VName name={convName(c)} verified={c.verified} />{c.kind === 'group' && (c.channel ? <Radio size={13} /> : <UsersRound size={13} />)}</span>
               <span className="contact-excerpt">{c.lastMine && <CheckCheck size={15} className={`fx-tick ${c.lastSeen ? 'seen' : ''}`} />}{c.lastBody}</span>
