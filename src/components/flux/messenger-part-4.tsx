@@ -10,7 +10,6 @@ import { StoryCircles } from './story-circles'
 import { useViewPrefs } from '@/lib/flux/viewprefs'
 import { AdminInboxRow } from './admin-inbox'
 import { ParentalRequestBanner } from './parental-banner'
-import { DeletedMark, useDeletedCounts } from './deleted-messages'
 import { useVaultEntryVisible } from '@/lib/flux/vault-entry'
 import { friendlyBody } from './messenger-part-1'
 import type { Conv } from './messenger-part-1'
@@ -35,7 +34,6 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
     return { ...h, onPointerDown: (e: RPointerEvent) => { e.stopPropagation(); h.onPointerDown(e) } }
   }
   const firstDone = useFirstLoadDone()
-  const delCounts = useDeletedCounts()
   const [vaultEntryOn] = useVaultEntryVisible()
   if (!user) return null
   return <>
@@ -110,7 +108,6 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
             </div>
             <div className="contact-meta">
               <time>{c.lastAt ? timeLabel(c.lastAt) : ''}</time>
-              {(delCounts[c.id] ?? 0) > 0 && <DeletedMark n={delCounts[c.id] ?? 0} />}
               {(c.mentions ?? 0) > 0 && <b style={{ background: '#ff9f1c', marginInlineEnd: 4 }}>@</b>}
               {c.unread > 0 ? <b className={prefs.muted.includes(c.id) ? 'muted' : ''}>{c.unread}</b> : prefs.pinned.includes(c.id) ? <Pin size={13} /> : c.favorite ? <Star size={13} /> : null}
             </div>
