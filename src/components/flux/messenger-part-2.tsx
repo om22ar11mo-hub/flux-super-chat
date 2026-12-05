@@ -5,7 +5,8 @@ import { applyTextScale, getAppearance } from '@/lib/flux/appearance'
 import { signedUrl, peekSigned } from '@/lib/flux/media'
 import { isMentionOf } from './msg-extras'
 import { startAccountSync } from '@/lib/flux/accounts'
-import { registerDevice, getDeviceKey } from '@/lib/flux/device'
+import { startDeviceHeartbeat, getDeviceKey } from '@/lib/flux/device'
+import { startExtras } from './settings-extras'
 import { pendingMsgs, decorate, recentFor, hasPendingUpload, getThreadSnap, putThreadSnap } from '@/lib/flux/pending'
 import { markLoaded } from '@/lib/flux/loaded'
 import { Person, sbx, Conv, label, friendlyBody, Friendship, Status, Community, msgCols, isColErr, MSG_COLS_BASE, Msg, Reaction, markReadSrv } from './messenger-part-1'
@@ -190,7 +191,8 @@ export function useMessengerPart2(prev: Part1) {
 
   useEffect(() => startAccountSync(), [])
   useEffect(() => { applyTextScale(getAppearance().fontScale) }, [])
-  useEffect(() => { if (user?.id) void registerDevice() }, [user?.id])
+  useEffect(() => { if (!user?.id) return; return startDeviceHeartbeat() }, [user?.id])
+  useEffect(() => startExtras(), [])
   // warn the other devices of this account when a new device signs in
   useEffect(() => {
     if (!user?.id) return
