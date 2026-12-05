@@ -26,6 +26,7 @@ import { biometricSupported, enrollBiometric, removeBiometric } from '@/lib/flux
 import { DeviceLinkPanel } from '@/components/flux/device-link'
 import { ParentalPanel } from '@/components/flux/parental'
 import { DeletedMessagesPanel, useDeletedFeature } from '@/components/flux/deleted-messages'
+import { PowerPanel, MessageLookPanel, AutoDownloadPanel } from '@/components/flux/settings-extras'
 import { StoragePanel } from '@/components/flux/storage-panel'
 import { VerifyRequestPanel } from '@/components/flux/verify-request'
 
@@ -88,7 +89,7 @@ function SettingsPage() {
   }
 const open = (id: string) => { void navigate({ to: '/settings', search: { section: id } }) }
   const back = () => { if (section) void navigate({ to: '/settings', search: {} }); else void navigate({ to: '/' }) }
-  const titles: Record<string, string> = { profile: tr('acct_profile'), account: tr('acct_account'), look: tr('acct_look'), chats: tr('acct_chats'), accounts: 'الحسابات', devices: 'ربط جهاز', parental: 'الرقابة الأبوية', storage: 'تنظيف المساحة', support: 'الدعم', verify: 'التوثيق والمميزات', security: tr('acct_security'), privacy: 'الخصوصية والأمان', communities: 'مجتمعاتي المعلّقة والمحذوفة', deleted: 'الرسائل المحذوفة' }
+  const titles: Record<string, string> = { profile: tr('acct_profile'), account: tr('acct_account'), look: tr('acct_look'), chats: tr('acct_chats'), accounts: 'الحسابات', devices: 'ربط جهاز', parental: 'الرقابة الأبوية', storage: 'تنظيف المساحة', support: 'الدعم', verify: 'التوثيق والمميزات', security: tr('acct_security'), privacy: 'الخصوصية والأمان', communities: 'مجتمعاتي المعلّقة والمحذوفة', deleted: 'الرسائل المحذوفة', msglook: 'شكل الرسائل والقائمة', power: 'توفير الطاقة', autodl: 'التنزيل التلقائي' }
 
   const hero = <section className="acct-hero">
     <button type="button" className="acct-avatar" onClick={() => fileRef.current?.click()} aria-label={tr('change_photo')}><Avatar name={p.display_name || p.username || 'F'} src={p.avatar} /><i><Camera size={15} /></i></button>
@@ -113,6 +114,9 @@ const open = (id: string) => { void navigate({ to: '/settings', search: { sectio
         <Row icon={ShieldCheck} title="الرقابة الأبوية" hint="ربط حساب ولي الأمر" onClick={() => open('parental')} />
         <Row icon={ShieldCheck} title="الخصوصية والأمان" hint="قفل التطبيق وتسجيل الخروج من الأجهزة" onClick={() => open('privacy')} />
         <Row icon={Crown} title="الرسائل المحذوفة" hint={deletedOn ? 'رسايلي + Premium · متفعلة عندك' : 'رسايلي المحذوفة · Premium قريباً'} onClick={() => open('deleted')} />
+        <Row icon={Palette} title="شكل الرسائل والقائمة" hint="زوايا الرسالة وعرض المحادثات" onClick={() => open('msglook')} />
+        <Row icon={HardDrive} title="توفير الطاقة" hint="تلقائي حسب البطارية" onClick={() => open('power')} />
+        <Row icon={HardDrive} title="التنزيل التلقائي" hint="حدود الصور والفيديو" onClick={() => open('autodl')} />
         <Row icon={HardDrive} title="تنظيف المساحة" hint="امسح الملفات المؤقتة من جهازك" onClick={() => open('storage')} />
         <Row icon={Users} title="الرومات المعلّقة والمحذوفة" hint="حالتها وطلب المراجعة" onClick={() => open('communities')} />
         <Row icon={BadgeCheck} title="التوثيق والمميزات" hint="Premium مجاني لفترة محدودة · اطلب العلامة الزرقاء" onClick={() => open('verify')} />
@@ -152,6 +156,9 @@ const open = (id: string) => { void navigate({ to: '/settings', search: { sectio
       {uid && <ParentalPanel uid={uid} />}
     </Section>}
 
+    {section === 'msglook' && <Section id="msglook" icon={Palette} title="شكل الرسائل والقائمة"><MessageLookPanel /></Section>}
+    {section === 'power' && <Section id="power" icon={HardDrive} title="توفير الطاقة"><PowerPanel /></Section>}
+    {section === 'autodl' && <Section id="autodl" icon={HardDrive} title="التنزيل التلقائي"><AutoDownloadPanel /></Section>}
     {section === 'storage' && <Section id="storage" icon={HardDrive} title="تنظيف المساحة"><StoragePanel /></Section>}
     {section === 'deleted' && <Section id="deleted" icon={Crown} title="الرسائل المحذوفة"><DeletedMessagesPanel /></Section>}
 
