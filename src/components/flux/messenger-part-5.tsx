@@ -3,7 +3,7 @@ import { MsgHistorySheet } from './msg-history'
 import { CallLine } from './call-line'
 import { useFeatureExpiryWarning } from './feature-expiry'
 import { ScheduleSheet, useScheduledCount, useSendDue } from './scheduled'
-import { useDeletedFeature } from './deleted-messages'
+import { DeletedMark, useDeletedFeature } from './deleted-messages'
 import { ChevronLeft, ChevronUp, ChevronDown, Search, Pin as PinIcon, Phone, Video, MoreVertical, X, CheckCheck, Clock, ArrowDown, Radio, Smile, Plus, Send, Mic, Sparkles } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { usePinnedMessages } from '@/lib/flux/pins'
@@ -140,7 +140,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
                         <div className="message-meta">
                 <time>{timeLabel(m.created_at)}</time>
                 {m.updated_at && !m.deleted_at && (premium ? <button type="button" className="edited-badge" style={{ fontSize: '10px', background: 'none', border: 0, padding: 0, color: '#f59e0b', fontWeight: 700, cursor: 'pointer' }} onClick={e => { e.stopPropagation(); setHistFor(m.id) }}>(مُعدلة · شوف الأصل)</button> : <span className="edited-badge" style={{ fontSize: '10px', opacity: 0.7 }}>(مُعدلة)</span>)}
-                {m.deleted_at && premium && <button type="button" style={{ fontSize: '10px', background: 'none', border: 0, padding: 0, color: '#e5484d', fontWeight: 700, cursor: 'pointer' }} onClick={e => { e.stopPropagation(); setHistFor(m.id) }}>(محذوفة · شوف الأصل)</button>}
+                {m.deleted_at && premium && <button type="button" style={{ fontSize: '10px', background: 'none', border: 0, padding: 0, color: '#e5484d', fontWeight: 700, cursor: 'pointer' }} onClick={e => { e.stopPropagation(); setHistFor(m.id) }}><DeletedMark n={1} />(محذوفة · شوف الأصل)</button>}
                 {isMe && (
                   m.id.startsWith('temp-') ? (
                     <span title="جاري الرفع..." style={{ display: 'inline-block', animation: 'spin 1s linear infinite' }}>⏳</span>
