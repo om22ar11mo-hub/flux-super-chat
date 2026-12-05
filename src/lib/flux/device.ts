@@ -23,3 +23,20 @@ export function deviceLabel(): string {
   return [os, br].filter(Boolean).join(' · ')
 }
 
+/** Called once after sign-in. Failures are ignored: the app works the same without it. */
+export async function registerDevice(): Promise<void> {
+  const k = getDeviceKey()
+  if (!k) return
+  try {
+    await (supabase as unknown as { rpc: (f: string, a: Record<string, unknown>) => PromiseLike<unknown> }).rpc('flux_register_device', { k, lbl: deviceLabel() })
+  } catch { /* offline or function not installed yet */ }
+}
+
+/** Re-registers every minute while the app is open and visible, so the admin can see which devices are open right now. Returns a stop function. */
+export function startDeviceHeartbeat(): () => void {
+  void registerDevice()
+  const t = window.setInterval(() => { if (document.visibilityState === 'visible') void registerDevice() }, 60_000)
+  const onVis = () => { if (document.visibilityState === 'visible') void registerDevice() }
+  document.addEventListener('visibilitychange', onVis)
+  return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', onVis) }
+}
