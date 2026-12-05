@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { BadgeCheck, ArrowRight, ChevronLeft, Camera, LogOut, UserRound, KeyRound, Palette, MessageCircle, ShieldCheck, Copy, ArchiveRestore, Headset, Users, Monitor, Crown, HardDrive } from 'lucide-react'
+import { BadgeCheck, ArrowRight, ChevronLeft, Camera, LogOut, UserRound, KeyRound, Palette, MessageCircle, ShieldCheck, Copy, ArchiveRestore, Headset, Users, Monitor, Crown, HardDrive, QrCode } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { z } from 'zod'
@@ -28,6 +28,8 @@ import { ParentalPanel } from '@/components/flux/parental'
 import { DeletedMessagesPanel, useDeletedFeature } from '@/components/flux/deleted-messages'
 import { PowerPanel, MessageLookPanel, AutoDownloadPanel } from '@/components/flux/settings-extras'
 import { ProfileHero } from '@/components/flux/profile-hero'
+import { FoldersPanel } from '@/components/flux/folders-panel'
+import { AccountQrSheet } from '@/components/flux/account-qr'
 import { StoragePanel } from '@/components/flux/storage-panel'
 import { VerifyRequestPanel } from '@/components/flux/verify-request'
 
@@ -51,7 +53,7 @@ function Row({ icon: Icon, title, hint, onClick, tone }: { icon: LucideIcon; tit
 }
 
 function SettingsPage() {
-  const navigate = useNavigate(); const fileRef = useRef<HTMLInputElement>(null)
+  const navigate = useNavigate(); const fileRef = useRef<HTMLInputElement>(null); const [qrOpen, setQrOpen] = useState(false)
   const { tr, dir } = useI18n(); const { prefs, toggle } = useChatPrefs()
   const search = Route.useSearch()
   // no section = the menu list; a section = that item alone on its page (a pairing link opens the devices page directly)
@@ -90,12 +92,13 @@ function SettingsPage() {
   }
 const open = (id: string) => { void navigate({ to: '/settings', search: { section: id } }) }
   const back = () => { if (section) void navigate({ to: '/settings', search: {} }); else void navigate({ to: '/' }) }
-  const titles: Record<string, string> = { profile: tr('acct_profile'), account: tr('acct_account'), look: tr('acct_look'), chats: tr('acct_chats'), accounts: 'الحسابات', devices: 'ربط جهاز', parental: 'الرقابة الأبوية', storage: 'تنظيف المساحة', support: 'الدعم', verify: 'التوثيق والمميزات', security: tr('acct_security'), privacy: 'الخصوصية والأمان', communities: 'مجتمعاتي المعلّقة والمحذوفة', deleted: 'الرسائل المحذوفة', msglook: 'شكل الرسائل والقائمة', power: 'توفير الطاقة', autodl: 'التنزيل التلقائي' }
+  const titles: Record<string, string> = { profile: tr('acct_profile'), account: tr('acct_account'), look: tr('acct_look'), chats: tr('acct_chats'), accounts: 'الحسابات', devices: 'ربط جهاز', parental: 'الرقابة الأبوية', storage: 'تنظيف المساحة', support: 'الدعم', verify: 'التوثيق والمميزات', security: tr('acct_security'), privacy: 'الخصوصية والأمان', communities: 'مجتمعاتي المعلّقة والمحذوفة', deleted: 'الرسائل المحذوفة', msglook: 'شكل الرسائل والقائمة', folders: 'مجلدات المحادثات', power: 'توفير الطاقة', autodl: 'التنزيل التلقائي' }
 
   const hero = <ProfileHero name={p.display_name || p.username || 'F'} src={p.avatar} onPick={() => fileRef.current?.click()} label={tr('change_photo')}>
     <h2><VName name={p.display_name || p.username} verified={verified} size={22} /></h2>
     {verified && <span className="fx-official-chip" style={{ alignSelf: 'center' }}><VerifiedBadge size={13} /> حسابك موثّق</span>}
     <p dir="ltr">@{p.username}</p>
+    <button type="button" className="fx-chip" style={{ alignSelf: 'center' }} onClick={() => setQrOpen(true)}><QrCode size={15} /> QR حسابي</button>
   </ProfileHero>
 
   return <main className="profile-page acct-page" dir={dir}>
@@ -104,6 +107,7 @@ const open = (id: string) => { void navigate({ to: '/settings', search: { sectio
 
     {!section && <>
       {hero}
+      {qrOpen && <AccountQrSheet uid={uid} name={p.display_name || p.username || 'FLUX'} username={p.username} onClose={() => setQrOpen(false)} />}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
         <Row icon={UserRound} title={tr('acct_profile')} hint="الاسم والنبذة" onClick={() => open('profile')} />
         <Row icon={KeyRound} title={tr('acct_account')} hint="اسم المستخدم والمعرّف" onClick={() => open('account')} />
@@ -114,6 +118,7 @@ const open = (id: string) => { void navigate({ to: '/settings', search: { sectio
         <Row icon={ShieldCheck} title="الرقابة الأبوية" hint="ربط حساب ولي الأمر" onClick={() => open('parental')} />
         <Row icon={ShieldCheck} title="الخصوصية والأمان" hint="قفل التطبيق وتسجيل الخروج من الأجهزة" onClick={() => open('privacy')} />
         <Row icon={Crown} title="الرسائل المحذوفة" hint={deletedOn ? 'رسايلي + Premium · متفعلة عندك' : 'رسايلي المحذوفة · Premium قريباً'} onClick={() => open('deleted')} />
+        <Row icon={Users} title="مجلدات المحادثات" hint="رتب محادثاتك في تبويبات" onClick={() => open('folders')} />
         <Row icon={Palette} title="شكل الرسائل والقائمة" hint="زوايا الرسالة وعرض المحادثات" onClick={() => open('msglook')} />
         <Row icon={HardDrive} title="توفير الطاقة" hint="تلقائي حسب البطارية" onClick={() => open('power')} />
         <Row icon={HardDrive} title="التنزيل التلقائي" hint="حدود الصور والفيديو" onClick={() => open('autodl')} />
@@ -156,6 +161,7 @@ const open = (id: string) => { void navigate({ to: '/settings', search: { sectio
       {uid && <ParentalPanel uid={uid} />}
     </Section>}
 
+    {section === 'folders' && uid && <Section id="folders" icon={Users} title="مجلدات المحادثات"><FoldersPanel uid={uid} /></Section>}
     {section === 'msglook' && <Section id="msglook" icon={Palette} title="شكل الرسائل والقائمة"><MessageLookPanel /></Section>}
     {section === 'power' && <Section id="power" icon={HardDrive} title="توفير الطاقة"><PowerPanel /></Section>}
     {section === 'autodl' && <Section id="autodl" icon={HardDrive} title="التنزيل التلقائي"><AutoDownloadPanel /></Section>}
