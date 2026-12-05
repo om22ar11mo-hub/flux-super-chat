@@ -27,6 +27,7 @@ import { DeviceLinkPanel } from '@/components/flux/device-link'
 import { ParentalPanel } from '@/components/flux/parental'
 import { DeletedMessagesPanel, useDeletedFeature } from '@/components/flux/deleted-messages'
 import { PowerPanel, MessageLookPanel, AutoDownloadPanel } from '@/components/flux/settings-extras'
+import { ProfileHero } from '@/components/flux/profile-hero'
 import { StoragePanel } from '@/components/flux/storage-panel'
 import { VerifyRequestPanel } from '@/components/flux/verify-request'
 
@@ -91,12 +92,11 @@ const open = (id: string) => { void navigate({ to: '/settings', search: { sectio
   const back = () => { if (section) void navigate({ to: '/settings', search: {} }); else void navigate({ to: '/' }) }
   const titles: Record<string, string> = { profile: tr('acct_profile'), account: tr('acct_account'), look: tr('acct_look'), chats: tr('acct_chats'), accounts: 'الحسابات', devices: 'ربط جهاز', parental: 'الرقابة الأبوية', storage: 'تنظيف المساحة', support: 'الدعم', verify: 'التوثيق والمميزات', security: tr('acct_security'), privacy: 'الخصوصية والأمان', communities: 'مجتمعاتي المعلّقة والمحذوفة', deleted: 'الرسائل المحذوفة', msglook: 'شكل الرسائل والقائمة', power: 'توفير الطاقة', autodl: 'التنزيل التلقائي' }
 
-  const hero = <section className="acct-hero">
-    <button type="button" className="acct-avatar" onClick={() => fileRef.current?.click()} aria-label={tr('change_photo')}><Avatar name={p.display_name || p.username || 'F'} src={p.avatar} /><i><Camera size={15} /></i></button>
+  const hero = <ProfileHero name={p.display_name || p.username || 'F'} src={p.avatar} onPick={() => fileRef.current?.click()} label={tr('change_photo')}>
     <h2><VName name={p.display_name || p.username} verified={verified} size={22} /></h2>
     {verified && <span className="fx-official-chip" style={{ alignSelf: 'center' }}><VerifiedBadge size={13} /> حسابك موثّق</span>}
     <p dir="ltr">@{p.username}</p>
-  </section>
+  </ProfileHero>
 
   return <main className="profile-page acct-page" dir={dir}>
     {!armed && <div aria-hidden style={{ position: 'fixed', inset: 0, zIndex: 99999 }} />}
