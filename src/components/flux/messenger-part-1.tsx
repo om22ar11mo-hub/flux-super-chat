@@ -4,6 +4,7 @@ import { FxVideoFromPath } from './video-player'
 import type { LucideIcon } from 'lucide-react'
 import { MessageCircle, Square, UsersRound, Phone, Image, Video, FileText, Music, Camera, MapPin, Plus } from 'lucide-react'
 import { useSignedUrl } from '@/lib/flux/media'
+import { autoDownloadAllowed } from './settings-extras'
 import { Button } from '@/components/ui/button'
 import { useState, useRef, useEffect } from 'react'
 import type { User } from '@supabase/supabase-js'
@@ -84,14 +85,26 @@ export const attachments: { id: string; label: string; icon: LucideIcon; accept:
 
 export const label = (p?: Person) => p ? (p.display_name || p.username) : 'مستخدم'
 
+const fxLoaded = new Set<string>() // paths the user already chose to download in this session
+
+function TapToLoad({ icon, label, onTap }: { icon: string; label: string; onTap: () => void }) {
+  return <button type="button" className="media-placeholder" onClick={onTap} style={{ display: 'grid', placeItems: 'center', gap: 6, width: '100%', minHeight: 140, border: 0, color: 'inherit', cursor: 'pointer' }}><span style={{ fontSize: 30 }}>{icon}</span><small>{label}</small></button>
+}
+
 export function MediaImage({ path, local, onOpen }: { path: string; local?: string | undefined; onOpen: (u: string) => void }) {
-  const url = useSignedUrl('attachments', path, local ?? null)
+  const [manual, setManual] = useState(() => fxLoaded.has(path))
+  const allowed = !!local || manual || autoDownloadAllowed('image')
+  const url = useSignedUrl('attachments', allowed ? path : '', local ?? null)
+  if (!allowed) return <TapToLoad icon="📷" label="اضغط لتحميل الصورة" onTap={() => { fxLoaded.add(path); setManual(true) }} />
   if (!url) return <div className="media-placeholder">📷</div>
   return <img src={url} alt="صورة" className="bubble-media-img" decoding="async" draggable={false} onClick={() => onOpen(url)} />
 }
 
 
 export function MediaVideo({ path, local, uploadKey }: { path: string; local?: string | undefined; uploadKey?: string | undefined }) {
+  const [manual, setManual] = useState(() => fxLoaded.has(path))
+  const allowed = !!local || !!uploadKey || manual || autoDownloadAllowed('video')
+  if (!allowed) return <TapToLoad icon="🎬" label="اضغط لتحميل الفيديو" onTap={() => { fxLoaded.add(path); setManual(true) }} />
   return <FxVideoFromPath bucket="attachments" path={path} local={local} uploadKey={uploadKey} />
 }
 
