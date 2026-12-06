@@ -38,7 +38,6 @@ export function StoryCircles({ meName, meAvatar, myCount, order, groups, viewed,
     const isOff = id === officialId
     return bubble(close ? CLOSE : allSeen ? SEEN : UNSEEN, isOff ? <OfficialAvatar size={60} /> : <Avatar name={nm(people[id])} src={avatars[id]} />, isOff ? 'FLUX' : nm(people[id]), () => onOpen(id, allSeen ? 0 : first), id, undefined, onHold && !isOff ? () => onHold(id) : undefined)
   }
-  if (!order.length && !(archived?.length) && !myCount && !hideMe) return null
   if (hideMe && !order.length) return null
   return <div dir="rtl" style={{ display: 'flex', gap: 12, overflowX: 'auto', padding: '8px 14px 12px', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none' }}>
     {!hideMe && bubble(myCount ? UNSEEN : 'transparent', <Avatar name={meName} src={meAvatar} />, 'حالتي', myCount ? onMine : onAdd, 'me',
