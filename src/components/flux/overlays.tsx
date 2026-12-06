@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode, PointerEvent as RPointerEvent, MouseEvent as RMouseEvent } from 'react'
-import { Sparkles, X, Reply, Copy, Pencil, Trash2, Pin, BellOff, Bell, Archive, EyeOff, Star, UserPlus, Check, Users, UserMinus, Eye, LogOut, Flag, Info, Languages, Megaphone, ChevronLeft } from 'lucide-react'
+import { Sparkles, X, Reply, Copy, Pencil, Trash2, Pin, BellOff, Bell, Archive, EyeOff, Star, UserPlus, Check, Users, UserMinus, Eye, LogOut, Flag, Info, Languages, Megaphone, ChevronLeft, FolderInput } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
@@ -191,21 +191,27 @@ function PeekList({ conv, selfId, people }: { conv: OConv; selfId: string; peopl
   </div>
 }
 
-export function ChatRowMenu({ conv, name, selfId, people, pinned, muted, archived, onClose, onOpen, onPin, onMute, onArchive, onFavorite, onHide, onDelete, onSelect }: {
+export function ChatRowMenu({ conv, name, selfId, people, pinned, muted, archived, onClose, onOpen, onPin, onMute, onArchive, onFavorite, onHide, onDelete, onSelect, onFolder }: {
   conv: OConv; name: string; selfId: string; people: Record<string, OPerson>
   pinned: boolean; muted: boolean; archived: boolean
-  onClose: () => void; onOpen: () => void; onPin: () => void; onMute: () => void; onArchive: () => void; onFavorite: () => void; onHide: () => void; onDelete: () => void; onSelect?: () => void
+  onClose: () => void; onOpen: () => void; onPin: () => void; onMute: () => void; onArchive: () => void; onFavorite: () => void; onHide: () => void; onDelete: () => void; onSelect?: () => void; onFolder?: () => void
 }) {
   const { tr } = useI18n()
-  void selfId; void people
   return <Backdrop onClose={onClose}>
-    <style>{`.fx-row-menu.fxc{position:fixed;inset-inline-end:12px;top:50%;margin-top:-150px;width:196px;max-width:196px;gap:0}.fxc .fx-actions{border-radius:18px}.fxc .fx-action{padding:11px 14px;font-size:14px}`}</style>
+    <style>{`.fx-row-menu.fxc{position:fixed;top:calc(env(safe-area-inset-top,0px) + 56px);left:0;right:0;margin-inline:auto;width:min(92vw,320px);max-width:320px;gap:8px}.fxc .fx-peekcard{border-radius:20px;max-height:210px}.fxc .fx-peekcard>header{padding:8px 12px}.fxc .fx-peekbody{max-height:140px;overflow:auto}.fxc .fx-actions{border-radius:18px}.fxc .fx-action{padding:10px 14px;font-size:14px}`}</style>
     <div className="fx-row-menu fxc" onClick={e => e.stopPropagation()}>
+      <div className="fx-peekcard">
+        <header>
+          <span className="grow"><b><VName name={name} verified={conv.verified} size={16} /></b><small>معاينة · الرسائل مش بتتعلّم كمقروءة</small></span>
+          <button type="button" className="fx-open" onClick={onOpen}>فتح</button>
+        </header>
+        <div className="fx-peekbody"><PeekList conv={conv} selfId={selfId} people={people} /></div>
+      </div>
       <div className="fx-actions">
-        <button type="button" className="fx-action" onClick={onOpen}>{name.length > 14 ? name.slice(0, 14) + '…' : name}<ChevronLeft size={17} /></button>
         {onSelect && <button type="button" className="fx-action" onClick={onSelect}>تحديد<Check size={17} /></button>}
         <button type="button" className="fx-action" onClick={onPin}>{pinned ? tr('unpin') : tr('pin')}<Pin size={17} /></button>
         <button type="button" className="fx-action" onClick={onMute}>{muted ? tr('unmute') : tr('mute')}{muted ? <Bell size={17} /> : <BellOff size={17} />}</button>
+        {onFolder && <button type="button" className="fx-action" onClick={onFolder}>نقل لمجلد<FolderInput size={17} /></button>}
         <button type="button" className="fx-action" onClick={onFavorite}>{conv.favorite ? tr('unfavorite') : tr('favorite')}<Star size={17} /></button>
         <button type="button" className="fx-action" onClick={onArchive}>{archived ? tr('unarchive') : tr('archive')}<Archive size={17} /></button>
         <button type="button" className="fx-action" onClick={onHide}>{tr('hide')}<EyeOff size={17} /></button>
