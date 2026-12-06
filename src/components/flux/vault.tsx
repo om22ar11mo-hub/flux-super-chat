@@ -42,13 +42,29 @@ export function useVault(uid: string | null) {
   const hasQuestion = !!(row?.q && row.aSalt && row.aHash)
   const question = row?.q ?? ''
 
-  const persist = useCallback(async (next: VaultRow) => {
+  // الحفظ المحلي بيحصل دايماً. لو المزامنة مع السيرفر فشلت (نت ضعيف مثلاً) بنعيدها في الخلفية من غير ما نزعج المستخدم.
+  const latest = useRef<VaultRow | null>(null)
+  const retry = useRef<number | undefined>(undefined)
+  const sync = useCallback(async (next: VaultRow, attempt = 0) => {
     if (!uid) return false
-    setRow(next)
+    window.clearTimeout(retry.current)
     const ok = await saveVault(uid, next)
-    if (!ok) toast.error('اتحفظ على الجهاز ده بس — اتأكد إنك شغّلت ملف SQL بتاع الشات المخفي')
+    if (!ok && attempt < 4 && latest.current === next) {
+      retry.current = window.setTimeout(() => { if (latest.current === next) void sync(next, attempt + 1) }, 4000 * (attempt + 1))
+    }
     return ok
   }, [uid])
+  useEffect(() => {
+    const online = () => { if (latest.current) void sync(latest.current, 2) }
+    window.addEventListener('online', online)
+    return () => { window.removeEventListener('online', online); window.clearTimeout(retry.current) }
+  }, [sync])
+  const persist = useCallback(async (next: VaultRow) => {
+    if (!uid) return false
+    latest.current = next
+    setRow(next)
+    return sync(next)
+  }, [uid, sync])
 
   const setup = useCallback(async (password: string, hideId?: string, qa?: QA) => {
     const salt = newSalt()
