@@ -1,5 +1,6 @@
 import { chatSelect } from './chat-select'
 import { FolderPicker } from './folder-picker'
+import { folderJump } from './folder-jump'
 import { StoryCircles } from './story-circles'
 import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
@@ -66,7 +67,7 @@ function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
     <MessengerChat m={m} />
 {showAi && <AiPanel name={label(me ?? undefined)} context={selected ? `محادثة: ${convName(selected)}\n` + messages.slice(-20).filter(m => m.kind === 'text').map(m => `${m.sender_id === user.id ? 'أنا' : label(people[m.sender_id])}: ${m.body}`).join('\n') : 'محادثات FLUX'} onClose={() => setShowAi(false)} />}
 
-    {!selected && <Dock items={tabs.map(t => ({ id: t.id, label: tr('tab_' + t.id), icon: t.icon }))} active={tab} badge={{ chats: convs.reduce((n, c) => n + (prefs.muted.includes(c.id) || vault.hidden.includes(c.id) ? 0 : c.unread), 0) }} onChange={id => { setTab(id); setSelectedId(null) }} onAi={() => setShowAi(true)} meId={user.id} meName={label(me ?? undefined)} meSrc={avatars[user.id]} />}
+    {!selected && <Dock items={tabs.map(t => ({ id: t.id, label: tr('tab_' + t.id), icon: t.icon }))} active={tab} badge={{ chats: convs.reduce((n, c) => n + (prefs.muted.includes(c.id) || vault.hidden.includes(c.id) ? 0 : c.unread), 0) }} onHold={id => { if (id === 'chats') folderJump.open() }} onChange={id => { setTab(id); setSelectedId(null) }} onAi={() => setShowAi(true)} meId={user.id} meName={label(me ?? undefined)} meSrc={avatars[user.id]} />}
 
     {trText !== null && <TranslateSheet text={trText} onClose={() => setTrText(null)} />}
 
