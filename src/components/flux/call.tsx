@@ -17,6 +17,12 @@ type Signal =
   | { t: 'sdp'; callId: string; sdp: RTCSessionDescriptionInit }
   | { t: 'ice'; callId: string; ice: RTCIceCandidateInit }
 
+// المكالمات (رن وبدء) مسموحة بس بين أصدقاء قبلوا بعض
+async function areFriends(me: string, other: string): Promise<boolean> {
+  const r = await supabase.from('friendships').select('id').eq('status', 'accepted')
+    .or(`and(requester_id.eq.${me},addressee_id.eq.${other}),and(requester_id.eq.${other},addressee_id.eq.${me})`).limit(1)
+  return !r.error && (r.data?.length ?? 0) > 0
+}
 const env = import.meta.env as unknown as Record<string, string | undefined>
 const BASE_ICE: RTCIceServer[] = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }]
 const turnUrl = env['VITE_TURN_URL']
@@ -150,6 +156,7 @@ const send = useCallback((msg: Signal) => {
   // load TURN servers once the user is known (cached for 15 minutes)
   useEffect(() => { if (userId) void refreshIce() }, [userId])
 
+
   // Incoming ring inbox
   useEffect(() => {
     if (!userId) return
@@ -157,10 +164,13 @@ const send = useCallback((msg: Signal) => {
     ch.on('broadcast', { event: 'ring' }, ({ payload }) => {
       const p = payload as { callId: string; from: string; fromName: string; kind: CallKind }
       if (phase !== 'idle') return
-      void refreshIce()
-      callId.current = p.callId; peerId.current = p.from; isCaller.current = false
-      setKind(p.kind); setPeerName(p.fromName); setPhase('incoming')
-      if (document.hidden) void navigator.serviceWorker?.ready.then(r => r.active?.postMessage({ type: 'incoming-call', title: p.kind === 'video' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة', body: p.fromName })).catch(() => undefined)
+      void areFriends(userId, p.from).then(ok => {
+        if (!ok) return // مش صديق مقبول: الرنة بتتجاهل
+        void refreshIce()
+        callId.current = p.callId; peerId.current = p.from; isCaller.current = false
+        setKind(p.kind); setPeerName(p.fromName); setPhase('incoming')
+        if (document.hidden) void navigator.serviceWorker?.ready.then(r => r.active?.postMessage({ type: 'incoming-call', title: p.kind === 'video' ? 'مكالمة فيديو واردة' : 'مكالمة صوتية واردة', body: p.fromName })).catch(() => undefined)
+      })
     }).subscribe()
     inbox.current = ch
     return () => { void supabase.removeChannel(ch); inbox.current = null }
@@ -179,7 +189,7 @@ const send = useCallback((msg: Signal) => {
     })
   }, [userId, kind])
 
-  const start = useCallback((to: string, name: string, k: CallKind, avatar?: string) => {
+  const startCall = useCallback((to: string, name: string, k: CallKind, avatar?: string) => {
     if (!userId || phase !== 'idle') return
     const id = crypto.randomUUID()
     callId.current = id; peerId.current = to; isCaller.current = true; logged.current = false; startedAt.current = Date.now(); answeredAt.current = 0
@@ -222,6 +232,14 @@ void notifyCall({ data: { to, kind: k } }).catch(() => undefined)
       }, 4000)
     })
   }, [userId, phase, myName, joinRoom, makePeer, attachLocal, send, beginTimer, cleanup, addIce, flushIce, logCall])
+
+  const start = useCallback((to: string, name: string, k: CallKind, avatar?: string) => {
+    if (!userId || phase !== 'idle') return
+    void areFriends(userId, to).then(ok => {
+      if (!ok) { toast.error('لازم يقبل طلب الصداقة الأول عشان تقدر تكلّمه'); return }
+      startCall(to, name, k, avatar)
+    })
+  }, [userId, phase, startCall])
 
   const accept = useCallback(() => {
     const id = callId.current
@@ -300,6 +318,7 @@ void notifyCall({ data: { to, kind: k } }).catch(() => undefined)
     window.addEventListener('keydown', unlock, { once: true })
     return () => { window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock) }
   }, [])
+
 
   useEffect(() => {
     window.clearInterval(ringTimer.current); ringTimer.current = undefined
