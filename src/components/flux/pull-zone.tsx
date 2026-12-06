@@ -35,13 +35,22 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
       raf = requestAnimationFrame(step)
     }
     // بعد ما الحركة تهدى ومفيش إصبع على الشاشة: لو المنطقة ظاهرة جزئياً كمّلها أو اقفلها
+    // ثلاث وقفات زي تليجرام: مخفي بالكامل (h)، القصص بس (أرشيف مخفي)، القصص والأرشيف (0).
+    // المنطقة: [صف الأرشيف (لو موجود)] ثم [القصص]، فالسحب لتحت بيظهر القصص الأول وبعدين الأرشيف.
     const settle = () => {
       if (touching || animating) return
       const h = z.offsetHeight
       if (h < 4) return
       const y = c.scrollTop
       if (y < 1 || y > h - 1) return
-      animateTo(y < h * 0.5 ? 0 : h)
+      const kids = Array.from(z.children) as HTMLElement[]
+      const arch = kids.length > 1 ? kids[0]!.offsetHeight : 0 // ارتفاع الأرشيف = وقفة "القصص بس"
+      const stops = arch > 4 && arch < h - 4 ? [0, arch, h] : [0, h]
+      let best = stops[0]!
+      for (const sp of stops) if (Math.abs(sp - y) < Math.abs(best - y)) best = sp
+      // مقاومة الأرشيف: لازم تسحب أكتر من نص ارتفاعه عشان يتثبّت ظاهر
+      if (arch > 4 && best === 0 && y > arch * 0.5) best = arch
+      animateTo(best)
     }
     const onScroll = () => { if (animating) return; window.clearTimeout(idle); idle = window.setTimeout(settle, 110) }
     const down = () => { touching = true; stop(); window.clearTimeout(idle) }
