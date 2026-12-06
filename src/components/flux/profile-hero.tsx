@@ -11,7 +11,6 @@ import { Avatar } from './primitives'
 const CSS = `
 .fxp-hero{display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:6px}
 .fxp-wrap{--p:0;--ty:0px;--sx:1;--sy:1;--op:1;position:relative;display:grid;place-items:center;transform:translate3d(0,var(--ty),0) scale(var(--sx),var(--sy));transform-origin:50% 0;opacity:var(--op);will-change:transform}
-[data-fxp-shift]>.fxp-hero~*{transform:translate3d(0,var(--fxp-dy,0px),0);transition:var(--fxp-tr,none)}
 .fxp-box{position:relative;overflow:hidden;border:0;padding:0;background:transparent;display:block;width:96px;height:96px;border-radius:48px;box-shadow:var(--shadow),inset 0 0 0 1px rgba(255,255,255,.22);animation:fxpDrop .75s cubic-bezier(.2,.9,.25,1.15) both;-webkit-tap-highlight-color:transparent;outline:0;background:#000;isolation:isolate}
 .fxp-box:focus,.fxp-box:focus-visible{outline:0}
 .fxp-box .flux-avatar{display:block;width:100%!important;height:100%!important;border-radius:inherit!important;font-size:calc(var(--s,96) * .4px)!important;border:0!important;box-shadow:none!important;outline:0!important}
@@ -35,8 +34,7 @@ export function ProfileHero({ name, src, onPick, label, children }: { name: stri
   useEffect(() => {
     const wrap = wrapRef.current, box = boxRef.current
     const hero = wrap?.closest('.fxp-hero') as HTMLElement | null
-    const parent = hero?.parentElement
-    if (!wrap || !box || !parent) return
+    if (!wrap || !box || !hero) return
     const html = document.documentElement
     const prevOverscroll = html.style.overscrollBehaviorY
     html.style.overscrollBehaviorY = 'contain'
@@ -49,58 +47,53 @@ export function ProfileHero({ name, src, onPick, label, children }: { name: stri
     const timers: number[] = []
     const later = (f: () => void, ms: number) => { timers.push(window.setTimeout(f, ms)) }
 
-    // المحتوى اللي تحت الصورة بيتحرك بـ transform (من غير إعادة ترتيب الصفحة) أثناء السحب
-    const shift = (dy: number, anim: boolean) => {
-      if (dy === 0 && !anim) { parent.removeAttribute('data-fxp-shift'); parent.style.removeProperty('--fxp-dy'); parent.style.removeProperty('--fxp-tr'); return }
-      parent.setAttribute('data-fxp-shift', '1')
-      parent.style.setProperty('--fxp-tr', anim ? `transform .5s ${BEZ}` : 'none')
-      parent.style.setProperty('--fxp-dy', `${dy}px`)
-    }
     const setSize = (px: number, radius: number) => { box.style.width = box.style.height = `${px}px`; box.style.borderRadius = `${radius}px`; box.style.setProperty('--s', String(px)) }
     const setOpenAttr = (v: boolean) => wrap.setAttribute('data-open', v ? '1' : '0')
+    // الزق: الاسم وعلامة التوثيق والقايمة كلها بتنزل مع الصورة عن طريق margin-bottom على الصورة نفسها (الصفحة صغيرة، فالتكلفة بسيطة)
+    const anim = (ms: number) => `transform ${ms}ms ${BEZ}, margin-bottom ${ms}ms ${BEZ}`
+    const setPush = (px: number) => { wrap.style.marginBottom = px ? `${px}px` : '' }
 
-    // ---- سحب لتحت: كله transform، من غير layout ----
+    // ---- سحب لتحت: الصورة بتكبر (scale) والمحتوى بينزل معاها ----
     let curT = 0, curS = 1
     const dragTo = (t: number) => {
       const s = 1 + t * (W() / 96 - 1); curT = t; curS = s
-      wrap.style.transition = 'none'; wrap.style.transform = `scale(${s})`
+      wrap.style.transition = 'none'; wrap.style.transform = `scale(${s})`; setPush(96 * (s - 1))
       box.style.transition = 'none'; box.style.borderRadius = `${48 * (1 - t) + (30 / s) * t}px`
-      shift(96 * (s - 1), false)
     }
     const cancelDrag = () => {
-      wrap.style.transition = `transform .35s ${BEZ}`; wrap.style.transform = 'scale(1)'
+      mode = 'busy'
+      wrap.style.transition = anim(350); wrap.style.transform = 'scale(1)'; setPush(0)
       box.style.transition = 'border-radius .35s ease'; box.style.borderRadius = '48px'
-      shift(0, true)
-      later(() => { wrap.style.transition = ''; wrap.style.transform = ''; shift(0, false); box.style.transition = 'none'; mode = 'closed' }, 380)
+      later(() => { wrap.style.transition = ''; wrap.style.transform = ''; wrap.style.marginBottom = ''; box.style.transition = 'none'; mode = 'closed' }, 380)
     }
-    // ---- سيبتها بعد السحب الكافي: تثبت كمربع من غير ما تقفز ----
+    // ---- سيبتها بعد السحب الكافي: تكمل لمربع كبير وتثبت ----
     const commitOpen = () => {
       mode = 'busy'
-      const w = W(), s = curS, t = curT
-      const rVis = (48 * (1 - t) + (30 / s) * t) * s, kk = (96 * s) / w
-      box.style.transition = 'none'; setSize(w, rVis / kk)
-      wrap.style.transition = 'none'; wrap.style.transform = `scale(${kk})`
-      shift(96 * (s - 1) - (w - 96), false)
-      void wrap.offsetWidth
-      wrap.style.transition = `transform .5s ${BEZ}`; wrap.style.transform = 'scale(1)'
-      box.style.transition = 'border-radius .5s ease'; box.style.borderRadius = '30px'
-      shift(0, true)
+      const w = W(), k = w / 96
+      wrap.style.transition = anim(500); wrap.style.transform = `scale(${k})`; setPush(w - 96)
+      box.style.transition = 'border-radius .5s ease'; box.style.borderRadius = `${30 / k}px`
       setOpenAttr(true)
-      later(() => { wrap.style.transition = ''; wrap.style.transform = ''; shift(0, false); box.style.transition = 'none'; mode = 'open' }, 540)
+      later(() => {
+        // نفس الشكل بالظبط لكن بحجم حقيقي، من غير أي قفزة
+        box.style.transition = 'none'; wrap.style.transition = 'none'
+        setSize(w, 30); wrap.style.transform = ''; wrap.style.marginBottom = ''
+        mode = 'open'
+      }, 540)
     }
     // ---- القفل: ترجع دايرة الأول، وبعدها بس تتشفط ----
     const closeAnimated = () => {
       if (mode !== 'open') return
       mode = 'busy'; closingUntil = performance.now() + 620
-      const w = W()
-      box.style.transition = 'border-radius .5s ease'; box.style.borderRadius = `${w / 2}px`
-      wrap.style.transition = `transform .5s ${BEZ}`; wrap.style.transform = `scale(${96 / w})`
-      shift(-(w - 96), true)
+      const w = W(), k = w / 96
+      box.style.transition = 'none'; wrap.style.transition = 'none'
+      setSize(96, 30 / k); wrap.style.transform = `scale(${k})`; setPush(w - 96)
+      void wrap.offsetWidth
+      wrap.style.transition = anim(500); wrap.style.transform = 'scale(1)'; setPush(0)
+      box.style.transition = 'border-radius .5s ease'; box.style.borderRadius = '48px'
       later(() => {
-        box.style.transition = 'none'; setSize(96, 48)
-        wrap.style.transition = 'none'; wrap.style.transform = ''
-        shift(0, false); setOpenAttr(false); mode = 'closed'; onScroll()
-      }, 560)
+        box.style.transition = 'none'; wrap.style.transition = 'none'; wrap.style.transform = ''; wrap.style.marginBottom = ''
+        setOpenAttr(false); mode = 'closed'; onScroll()
+      }, 540)
     }
     ctl.current = { close: closeAnimated, isOpen: () => mode === 'open' }
 
@@ -156,7 +149,7 @@ export function ProfileHero({ name, src, onPick, label, children }: { name: stri
       window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', measure); cancelAnimationFrame(raf); timers.forEach(clearTimeout)
       document.removeEventListener('touchstart', ts); document.removeEventListener('touchmove', tm)
       document.removeEventListener('touchend', te); document.removeEventListener('touchcancel', te)
-      parent.removeAttribute('data-fxp-shift'); html.style.overscrollBehaviorY = prevOverscroll
+      html.style.overscrollBehaviorY = prevOverscroll
     }
   }, [])
 
