@@ -11,7 +11,7 @@ import { NewPeopleStrip } from './new-people'
 import { StoryCircles } from './story-circles'
 import { chatSelect, useChatSelect } from './chat-select'
 import { useFolders } from '@/lib/flux/folders'
-import { FolderJump } from './folder-jump'
+import { FolderJump, folderJump, useFolderJumpOpen } from './folder-jump'
 import { Sheet } from './overlays'
 import { PullZone } from './pull-zone'
 import { ChatSelectBar } from './chat-select-bar'
@@ -33,7 +33,7 @@ import { tabs, label, Empty } from './messenger-part-1'
 export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
   const { tr, setTab, setSelectedId, tab, setShowAi, dark, toggle, menuAction, me, avatars, user, selected, openModal, incoming, convs, search, setSearch, filter, setFilter, prefs, setPendingHide, setVaultOpen, vault, filtered, selectedId, openConv, lp, setRowMenu, convName, convAvatar, timeLabel, myStatuses, setViewer, setComposer, statusFileRef, sortedStatusUsers, statusGroups, viewedIds, people, otherStatusUsers, communities, joinCommunity, calls, startCall, setProfileFor } = m
   const sel = useChatSelect()
-  const [jump, setJump] = useState(false)
+  const jump = useFolderJumpOpen()
   const [storyMenu, setStoryMenu] = useState<string | null>(null)
   const hideStory = (id: string) => { const key = 'story:' + id; setStoryMenu(null); if (m.vault.hasPassword) { void m.vault.hide(key); toast.success('اتخفت القصص. هتلاقيها في المنطقة المخفية', { duration: 6000 }) } else { m.setPendingHide(key); m.setVaultOpen(true) } }
   const contentRef = useRef<HTMLDivElement>(null)
@@ -65,7 +65,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
 <div className="desktop-rail">
       <BrandLogo compact />
       <div className="rail-tabs">
-        {tabs.map(t => <span key={t.id} style={{ display: 'contents' }} {...(t.id === 'chats' ? lp(() => setJump(true)) : {})}><IconButton label={tr('tab_' + t.id)} onClick={() => { setTab(t.id); setSelectedId(null) }} className={tab === t.id ? 'active' : ''}><t.icon /></IconButton></span>)}
+        {tabs.map(t => <span key={t.id} style={{ display: 'contents' }} {...(t.id === 'chats' ? lp(() => folderJump.open()) : {})}><IconButton label={tr('tab_' + t.id)} onClick={() => { setTab(t.id); setSelectedId(null) }} className={tab === t.id ? 'active' : ''}><t.icon /></IconButton></span>)}
       </div>
       <div className="rail-bottom">
         <IconButton label="مساعد FLUX AI" onClick={() => setShowAi(true)} className="ai-rail-btn"><Sparkles /></IconButton>
@@ -81,7 +81,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
         <button type="button" className="fx-row" style={{ padding: '12px 14px', borderRadius: 14, border: 0, background: 'var(--glass)', color: 'inherit', textAlign: 'start' }} onClick={() => { m.togglePref('archived', 'story:' + storyMenu); setStoryMenu(null) }}>{prefs.archived.includes('story:' + storyMenu) ? 'إلغاء الأرشفة' : 'أرشفة القصص'}</button>
       </div>
     </Sheet>}
-    {jump && <FolderJump folders={folders} filter={filter} onPick={id => { setJump(false); setTab('chats'); setFilter(id); setSelectedId(null) }} onClose={() => setJump(false)} />}
+    {jump && <FolderJump folders={folders} filter={filter} onPick={id => { folderJump.close(); setTab('chats'); setFilter(id); setSelectedId(null) }} onClose={() => folderJump.close()} />}
     <aside className={`conversation-sidebar ${selected ? 'has-selection' : ''}`}>
       {sel.active && <ChatSelectBar uid={user.id} prefs={prefs} togglePref={m.togglePref} convs={convs} deleteChatForMe={m.deleteChatForMe} />}
       <header className="sidebar-header" style={sel.active ? { display: 'none' } : undefined}>
@@ -114,7 +114,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
               <div className="contact-copy"><span className="contact-name">المحادثات المؤرشفة</span><span className="contact-excerpt">{convs.filter(c => prefs.archived.includes(c.id)).length} محادثة</span></div>
               <ChevronLeft size={17} />
             </Button>}
-            {vp.storyStyle === 'circles' && <StoryCircles meName={label(me ?? undefined)} meAvatar={avatars[user.id]} myCount={myStatuses.length} order={sortedStatusUsers.filter(id => !m.vault.hidden.includes('story:' + id) && !prefs.archived.includes('story:' + id))} archived={sortedStatusUsers.filter(id => !m.vault.hidden.includes('story:' + id) && prefs.archived.includes('story:' + id))} onHold={id => setStoryMenu(id)} groups={statusGroups} viewed={viewedIds} people={people} avatars={avatars} officialId={officialId} onMine={() => setViewer({ list: myStatuses, index: 0 })} onAdd={() => setComposer({ file: null })} onOpen={(id, index) => setViewer({ list: statusGroups[id]!, index })} />}
+            {<StoryCircles meName={label(me ?? undefined)} meAvatar={avatars[user.id]} myCount={myStatuses.length} order={sortedStatusUsers.filter(id => !m.vault.hidden.includes('story:' + id) && !prefs.archived.includes('story:' + id))} archived={sortedStatusUsers.filter(id => !m.vault.hidden.includes('story:' + id) && prefs.archived.includes('story:' + id))} onHold={id => setStoryMenu(id)} groups={statusGroups} viewed={viewedIds} people={people} avatars={avatars} officialId={officialId} onMine={() => setViewer({ list: myStatuses, index: 0 })} onAdd={() => setComposer({ file: null })} onOpen={(id, index) => setViewer({ list: statusGroups[id]!, index })} />}
           </PullZone>}
           {filter === 'all' && !search.trim() && !vp.hideSuggest && <NewPeopleStrip uid={user.id} friendships={m.friendships} people={m.people} avatars={avatars} convs={convs} incoming={incoming.length} onAdd={() => openModal('addfriend')} onChat={id => void m.startDirectWith(id)} onProfile={id => m.setProfileFor(id)} />}
           {incoming.length > 0 && <Button variant="ghost" className="contact-row request-row" onClick={() => openModal('addfriend')}>
