@@ -1,5 +1,13 @@
+import { useSyncExternalStore } from 'react'
 import { Archive, Folder, MessageCircle } from 'lucide-react'
 import type { Folder as FolderT } from '@/lib/flux/folders'
+
+let isOpen = false
+const ls = new Set<() => void>()
+const emit = () => ls.forEach(f => f())
+/** فتح وقفل قايمة المجلدات من أي مكان (الشريط الجانبي أو الدوك اللي تحت في الموبايل) */
+export const folderJump = { open() { isOpen = true; emit() }, close() { isOpen = false; emit() } }
+export function useFolderJumpOpen() { return useSyncExternalStore(cb => { ls.add(cb); return () => { ls.delete(cb) } }, () => isOpen, () => false) }
 
 /** ضغطة مطوّلة على تبويب المحادثات: قايمة صغيرة فيها كل المجلدات والمكان اللي إنت فيه، وتروح لأي واحد بلمسة. */
 export function FolderJump({ folders, filter, onPick, onClose }: { folders: FolderT[]; filter: string; onPick: (id: string) => void; onClose: () => void }) {
