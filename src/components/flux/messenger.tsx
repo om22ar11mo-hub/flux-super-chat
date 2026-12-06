@@ -1,4 +1,6 @@
 import { chatSelect } from './chat-select'
+import { FolderPicker } from './folder-picker'
+import { StoryCircles } from './story-circles'
 import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { AiPanel } from './ai-panel'
@@ -54,6 +56,7 @@ function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
   const { showAi, me, selected, convName, messages, user, people, setShowAi, tr, tab, convs, prefs, vault, setTab, setSelectedId, stickerFor, setStickerFor, setStickerEdit, stickerEdit, actionFor, reactions, adminConvs, setInfoFor, setActionFor, setReportFor, react, setReplyTo, copyMsg, startEdit, deleteForMe, deleteForAll, rowMenu, setRowMenu, openConv, togglePref, toggleFavorite, selectedId, setPendingHide, setVaultOpen, deleteChatForMe, modal, incoming, avatars, respondFriendship, loadData, setModal, friends, startDirectWith, openModal, busy, setFormValue, setFormExtra, setPicked, setBusy, convPaths, addMembers, removeMember, viewer, replyToStory, setViewer, setViewedIds, composer, setComposer, vaultOpen, pendingHide, convAvatar, infoFor, reactionsFor, setReactionsFor, reportFor, profileFor, setProfileFor, setLightbox, startCall, lightbox, statusFileRef, callState, signOut, isGoogleUserWithoutUsername, setSkipName, newUsername, setNewUsername, saveUsername, usernameErr, usernameBusy, dir } = m
   const pinnedIds = usePinnedMessages(user?.id, selected?.id)
   const [trText, setTrText] = useState<string | null>(null)
+  const [folderFor, setFolderFor] = useState<string | null>(null)
   if (!user) return <main className="messenger-page loading-page" dir="rtl"><Logo large /></main>
 
   return (
@@ -75,7 +78,8 @@ function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
     {rowMenu && <ChatRowMenu conv={rowMenu} name={convName(rowMenu)} selfId={user.id} people={people} pinned={prefs.pinned.includes(rowMenu.id)} muted={prefs.muted.includes(rowMenu.id)} archived={prefs.archived.includes(rowMenu.id)}
       onClose={() => setRowMenu(null)} onOpen={() => { const id = rowMenu.id; setRowMenu(null); void openConv(id) }}
       onPin={() => { if (!prefs.pinned.includes(rowMenu.id) && prefs.pinned.length >= 4) { toast.error('ما ينفعش تثبّت أكتر من 4 محادثات. شيل تثبيت واحدة الأول'); setRowMenu(null); return } togglePref('pinned', rowMenu.id); setRowMenu(null) }} onMute={() => { togglePref('muted', rowMenu.id); setRowMenu(null) }} onArchive={() => { togglePref('archived', rowMenu.id); setRowMenu(null) }}
-      onFavorite={() => void toggleFavorite(rowMenu)} onHide={() => { const id = rowMenu.id; setRowMenu(null); if (vault.hasPassword) { void vault.hide(id); toast.success('اتخبّت. لفتحها اكتب الباسورد في خانة البحث', { duration: 8000 }); if (selectedId === id) setSelectedId(null) } else { setPendingHide(id); setVaultOpen(true) } }} onDelete={() => void deleteChatForMe(rowMenu)} onSelect={() => { chatSelect.start(rowMenu.id); setRowMenu(null) }} />}
+      onFavorite={() => void toggleFavorite(rowMenu)} onHide={() => { const id = rowMenu.id; setRowMenu(null); if (vault.hasPassword) { void vault.hide(id); toast.success('اتخبّت. لفتحها اكتب الباسورد في خانة البحث', { duration: 8000 }); if (selectedId === id) setSelectedId(null) } else { setPendingHide(id); setVaultOpen(true) } }} onDelete={() => void deleteChatForMe(rowMenu)} onSelect={() => { chatSelect.start(rowMenu.id); setRowMenu(null) }} onFolder={() => { setFolderFor(rowMenu.id); setRowMenu(null) }} />}
+    {folderFor && user && <FolderPicker uid={user.id} convIds={[folderFor]} onClose={() => setFolderFor(null)} />}
 
     {modal === 'addfriend' && <AddFriendModal incoming={incoming} people={people} avatars={avatars} onAccept={id => { const f = incoming.find(x => x.id === id); if (f) void respondFriendship(f, true) }} onReject={id => { const f = incoming.find(x => x.id === id); if (f) void respondFriendship(f, false) }} onChanged={() => void loadData()} onClose={() => setModal('')} />}
     {modal === 'newchat' && <NewChatModal friends={friends} avatars={avatars} onPick={id => void startDirectWith(id)} onGroup={() => openModal('group')} onBulk={() => setModal('bulk')} onClose={() => setModal('')} />}
@@ -102,7 +106,7 @@ function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
     {viewer && <StatusViewer list={viewer.list} index={viewer.index} people={people} avatars={avatars} me={user.id} friends={friends} onChanged={() => void loadData()} onReply={replyToStory} onReport={st => setReportFor({ type: 'story', id: st.id, label: st.body })} onClose={() => setViewer(null)} onViewed={id => setViewedIds(v => new Set(v).add(id))} onUseSong={mu => { setViewer(null); setComposer({ file: null, music: mu }) }} />}
     {composer && <StatusComposer me={user.id} friends={friends} avatars={avatars} initialFile={composer.file} initialMusic={composer.music ?? null} onClose={() => setComposer(null)} onPosted={() => void loadData()} />}
     {vaultOpen && <VaultModal vault={vault} pendingHide={pendingHide} chats={convs.map(c => ({ id: c.id, name: convName(c), lastBody: c.lastBody, avatar: convAvatar(c) }))}
-      onWiped={() => void loadData()} onClose={() => { setVaultOpen(false); setPendingHide(null) }} onOpen={id => { setVaultOpen(false); setTab('chats'); setSelectedId(id) }} />}
+      extra={(() => { const hs = vault.hidden.filter(x => x.startsWith('story:')).map(x => x.slice(6)); return hs.length ? <div style={{ paddingBottom: 8 }}><p className="fx-vault-text">قصص مخفية (اضغط مطوّل على قصة لإظهارها)</p><StoryCircles hideMe meName="" myCount={0} order={hs} groups={m.statusGroups} viewed={m.viewedIds} people={people} avatars={avatars} officialId={null} onMine={() => undefined} onAdd={() => undefined} onOpen={(id, index) => { setVaultOpen(false); setViewer({ list: m.statusGroups[id]!, index }) }} onHold={id => { void vault.unhide('story:' + id); toast.success('رجعت القصص للقايمة') }} /></div> : null })()} onWiped={() => void loadData()} onClose={() => { setVaultOpen(false); setPendingHide(null) }} onOpen={id => { setVaultOpen(false); setTab('chats'); setSelectedId(id) }} />}
     {infoFor && selected && <MessageInfoSheet msg={infoFor} convId={selected.id} memberIds={selected.members} communityId={selected.communityId} selfId={user.id} people={people} avatars={avatars} onClose={() => setInfoFor(null)} />}
     {reactionsFor && <ReactionsSheet items={reactions[reactionsFor] ?? []} people={people} avatars={avatars} onClose={() => setReactionsFor(null)} />}
     {reportFor && <ReportSheet type={reportFor.type} id={reportFor.id} label={reportFor.label} onClose={() => setReportFor(null)} />}
