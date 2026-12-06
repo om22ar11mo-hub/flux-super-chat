@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { Avatar } from './primitives'
 import { OfficialAvatar } from './verified'
-import { Sheet } from './overlays'
+import { Sheet, useLongPress } from './overlays'
 
 interface P { id: string; username: string; display_name: string | null; verified?: boolean | null | undefined }
 const nm = (p?: P) => (p ? p.display_name || p.username : 'مستخدم')
@@ -15,31 +15,36 @@ const SEEN = 'rgba(150,150,165,.5)'
 const CLOSE = 'linear-gradient(135deg, color-mix(in oklch, var(--avatar-pink) 72%, var(--background)), var(--avatar-pink))'
 
 /** Round story bubbles at the top of the chats (the "circles" look). */
-export function StoryCircles({ meName, meAvatar, myCount, order, groups, viewed, people, avatars, officialId, onMine, onAdd, onOpen }: {
+export function StoryCircles({ meName, meAvatar, myCount, order, groups, viewed, people, avatars, officialId, onMine, onAdd, onOpen, archived, onHold, hideMe }: {
+  archived?: string[] | undefined; onHold?: ((id: string) => void) | undefined; hideMe?: boolean | undefined
   meName: string; meAvatar?: string | undefined; myCount: number
   order: string[]; groups: Record<string, Item[]>; viewed: Set<string>
   people: Record<string, P>; avatars: Record<string, string>; officialId: string | null
   onMine: () => void; onAdd: () => void; onOpen: (id: string, index: number) => void
 }) {
-  const bubble = (ring: string, inner: React.ReactNode, label: string, onClick: () => void, key: string, badge?: React.ReactNode) =>
-    <button type="button" key={key} onClick={onClick} aria-label={label} style={{ flex: '0 0 auto', width: 72, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, background: 'none', border: 0, padding: 0, cursor: 'pointer', color: 'inherit' }}>
+  const lp = useLongPress()
+  const bubble = (ring: string, inner: React.ReactNode, label: string, onClick: () => void, key: string, badge?: React.ReactNode, hold?: () => void) =>
+    <button type="button" key={key} onClick={onClick} {...(hold ? lp(hold) : {})} aria-label={label} style={{ flex: '0 0 auto', width: 72, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, background: 'none', border: 0, padding: 0, cursor: 'pointer', color: 'inherit' }}>
       <span style={{ position: 'relative', width: 66, height: 66, borderRadius: '50%', padding: 3, background: ring, display: 'grid', placeItems: 'center' }}>
         <span style={{ width: '100%', height: '100%', borderRadius: '50%', overflow: 'hidden', border: '2px solid var(--background)', display: 'grid', placeItems: 'center' }}>{inner}</span>
         {badge}
       </span>
       <small style={{ maxWidth: 72, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 11, opacity: .85 }}>{label}</small>
     </button>
-  if (!order.length && !myCount) return null
+  const one = (id: string) => {
+    const lst = groups[id] ?? []; if (!lst.length) return null
+    const first = lst.findIndex(x => !viewed.has(x.id)); const allSeen = first < 0
+    const close = lst.some(x => x.audience_mode === 'only')
+    const isOff = id === officialId
+    return bubble(close ? CLOSE : allSeen ? SEEN : UNSEEN, isOff ? <OfficialAvatar size={60} /> : <Avatar name={nm(people[id])} src={avatars[id]} />, isOff ? 'FLUX' : nm(people[id]), () => onOpen(id, allSeen ? 0 : first), id, undefined, onHold && !isOff ? () => onHold(id) : undefined)
+  }
+  if (!order.length && !(archived?.length) && !myCount && !hideMe) return null
+  if (hideMe && !order.length) return null
   return <div dir="rtl" style={{ display: 'flex', gap: 12, overflowX: 'auto', padding: '8px 14px 12px', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none' }}>
-    {bubble(myCount ? UNSEEN : 'transparent', <Avatar name={meName} src={meAvatar} />, 'حالتي', myCount ? onMine : onAdd, 'me',
+    {!hideMe && bubble(myCount ? UNSEEN : 'transparent', <Avatar name={meName} src={meAvatar} />, 'حالتي', myCount ? onMine : onAdd, 'me',
       <i onClick={e => { e.stopPropagation(); onAdd() }} style={{ position: 'absolute', insetInlineEnd: -2, bottom: -2, width: 22, height: 22, borderRadius: '50%', background: 'var(--primary, #7c5cff)', color: '#fff', display: 'grid', placeItems: 'center', border: '2px solid var(--background)' }}><Plus size={13} /></i>)}
-    {order.map(id => {
-      const lst = groups[id] ?? []; if (!lst.length) return null
-      const first = lst.findIndex(x => !viewed.has(x.id)); const allSeen = first < 0
-      const close = lst.some(x => x.audience_mode === 'only')
-      const isOff = id === officialId
-      return bubble(close ? CLOSE : allSeen ? SEEN : UNSEEN, isOff ? <OfficialAvatar size={60} /> : <Avatar name={nm(people[id])} src={avatars[id]} />, isOff ? 'FLUX' : nm(people[id]), () => onOpen(id, allSeen ? 0 : first), id)
-    })}
+    {order.map(id => one(id))}
+    {(archived?.length ?? 0) > 0 && <><span aria-hidden style={{ flex: '0 0 auto', alignSelf: 'center', width: 1, height: 44, background: 'var(--glass-brd)' }} />{archived!.map(id => <span key={id} style={{ flex: '0 0 auto', opacity: 0.55 }}>{one(id)}</span>)}</>}
   </div>
 }
 
