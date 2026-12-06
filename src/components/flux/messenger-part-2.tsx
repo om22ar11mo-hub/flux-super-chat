@@ -15,6 +15,8 @@ import type { Part1 } from './messenger-part-1'
 import { readReceiptsOn, syncPrivacy } from '@/lib/flux/privacy'
 import { rpcLoose } from '@/lib/flux/rpc'
 
+const declinedSeen = new Set<string>()
+
 /** Messenger logic, part 2 of 3. */
 export function useMessengerPart2(prev: Part1) {
   const { user, adminConvs, savedRef, setViewedIds, setPeople, setMe, setConvPaths, setAdminConvs, setAvatars, setCommunities, selectedRef, setConvs, setFriendships, setStatuses, setCalls, taRef, input, search, vault, setSearch, setVaultOpen, selectedId, setSelectedId, loadErr, setMessages, setReactions, setReads, selfId, openLastRead, convs, setMentionIds, setReplyTo, setShowDown, setNewBelow, messages, me, bottom, friendships, people, avatars, prefs, filter } = prev
@@ -148,7 +150,16 @@ export function useMessengerPart2(prev: Part1) {
     }
     setConvs(list)
     markLoaded()
-    setFriendships((fr.data ?? []) as Friendship[])
+    // الطرف اللي بعت الطلب بيعرف إنه اتّرفض (مرة واحدة) وبعدها الصف بيتمسح عشان يقدر يبعت تاني لو عايز
+    const frRows = (fr.data ?? []) as Friendship[]
+    for (const f of frRows) {
+      if (f.status !== 'declined' || f.requester_id !== uid || declinedSeen.has(f.id)) continue
+      declinedSeen.add(f.id)
+      const who = map[f.addressee_id] as { display_name?: string | null; username?: string | null } | undefined
+      toast(`${who?.display_name || who?.username || 'المستخدم'} رفض طلب الصداقة`)
+      void supabase.from('friendships').delete().eq('id', f.id).then(() => undefined)
+    }
+    setFriendships(frRows.filter(f => f.status !== 'declined'))
     setStatuses((st.data ?? []) as Status[])
     setCalls((cl.data ?? []) as { id: string; caller_id: string; recipient_id: string; status: string; created_at: string; kind?: string | null; started_at?: string | null; answered_at?: string | null; ended_at?: string | null; duration_seconds?: number | null }[])
 
@@ -204,6 +215,7 @@ export function useMessengerPart2(prev: Part1) {
     }).subscribe()
     return () => { void supabase.removeChannel(ch) }
   }, [user?.id])
+
 
 
   // the message box grows with the text (like WhatsApp), up to a limit
@@ -367,7 +379,7 @@ useEffect(() => {
       if (fresh.length) setMentionIds(ids => [...ids, ...fresh])
     }
   }
-  prevCount.current = messages.length
+prevCount.current = messages.length
 }, [messages])
  // eslint-disable-line react-hooks/exhaustive-deps
 useEffect(() => { prevCount.current = 0; isNearBottomRef.current = true; setShowDown(false); setNewBelow(0) }, [selectedId])
