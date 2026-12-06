@@ -32,13 +32,13 @@ export function AiMark() {
 /**
  * Bottom dock (mobile): the tabs and the profile picture as separate glass circles.
  */
-export function Dock({ items, active, badge, onChange, onAi, meId, meName, meSrc }: {
-  items: Item[]; active: string; badge?: Record<string, number>; onChange: (id: string) => void; onAi?: () => void
+export function Dock({ items, active, badge, onChange, onAi, onHold, meId, meName, meSrc }: {
+  items: Item[]; active: string; badge?: Record<string, number>; onChange: (id: string) => void; onAi?: () => void; onHold?: (id: string) => void
   meId: string; meName: string; meSrc?: string | undefined
 }) {
   const navigate = useNavigate()
   const nav = useRef<HTMLElement>(null)
-  const st = useRef({ id: '', cur: '', mode: '' as '' | 'scrub' | 'acc', x: 0, y: 0, moved: false, timer: 0 })
+  const st = useRef({ id: '', cur: '', mode: '' as '' | 'scrub' | 'acc' | 'held', x: 0, y: 0, moved: false, timer: 0 })
   const [hover, setHover] = useState('')
   const [accOpen, setAccOpen] = useState(false)
   const [accHover, setAccHover] = useState('')
@@ -77,6 +77,7 @@ export function Dock({ items, active, badge, onChange, onAi, meId, meName, meSrc
     window.clearTimeout(s.timer)
     if (s.mode === 'scrub') { if (!cancel && hover === 'ai') pick('ai'); setHover(''); nav.current?.classList.remove('scrubbing') }
     else if (s.mode === 'acc') { if (!cancel && accHover) void chooseAccount(accHover); setAccOpen(false); setAccHover('') }
+    else if (s.mode === 'held') { /* ضغطة مطولة اتنفذت (قايمة المجلدات)، مفيش تبديل تبويب */ }
     else if (!cancel && s.id && !s.moved) pick(s.id)
     s.id = ''; s.mode = ''
   }
@@ -90,7 +91,7 @@ export function Dock({ items, active, badge, onChange, onAi, meId, meName, meSrc
       s.id = id; s.mode = ''; s.moved = false; s.x = e.clientX; s.y = e.clientY
       nav.current?.setPointerCapture(e.pointerId)
       s.timer = window.setTimeout(() => {
-        if (id === 'me') { s.mode = 'acc'; openAccounts() } else { s.mode = 'scrub'; s.cur = id; setHover(id === 'ai' ? 'ai' : ''); nav.current?.classList.add('scrubbing') }
+        if (id === 'me') { s.mode = 'acc'; openAccounts() } else if (id === 'chats' && onHold) { s.mode = 'held'; onHold(id) } else { s.mode = 'scrub'; s.cur = id; setHover(id === 'ai' ? 'ai' : ''); nav.current?.classList.add('scrubbing') }
         buzz()
       }, id === 'me' ? 350 : HOLD)
     }}
