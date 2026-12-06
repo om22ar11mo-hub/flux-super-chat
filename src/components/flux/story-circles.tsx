@@ -47,6 +47,26 @@ export function StoryCircles({ meName, meAvatar, myCount, order, groups, viewed,
   </div>
 }
 
+/** دواير صغيرة متداخلة جنب العنوان (زي تليجرام): بتظهر لما القصص تتضم، والضغط عليها بيفتح القصة. الشكل بيتحكم فيه PullZone */
+export function StoryChips({ order, groups, viewed, people, avatars, officialId, onOpen }: {
+  order: string[]; groups: Record<string, Item[]>; viewed: Set<string>
+  people: Record<string, P>; avatars: Record<string, string>; officialId: string | null
+  onOpen: (id: string, index: number) => void
+}) {
+  const unseenAt = (id: string) => (groups[id] ?? []).findIndex(x => !viewed.has(x.id))
+  const ids = order.filter(id => (groups[id] ?? []).length).sort((a, b) => Number(unseenAt(a) < 0) - Number(unseenAt(b) < 0)).slice(0, 3)
+  if (!ids.length) return null
+  const first = ids[0]!
+  return <button type="button" className="fxz-chips" aria-label="القصص" onClick={() => { const i = unseenAt(first); onOpen(first, i < 0 ? 0 : i) }}>
+    {ids.map((id, i) => {
+      const close = (groups[id] ?? []).some(x => x.audience_mode === 'only')
+      return <span key={id} className="fxz-chip" style={{ zIndex: 3 - i, background: close ? CLOSE : unseenAt(id) < 0 ? SEEN : UNSEEN }}>
+        <span>{id === officialId ? <OfficialAvatar size={22} /> : <Avatar name={nm(people[id])} src={avatars[id]} />}</span>
+      </span>
+    })}
+  </button>
+}
+
 /* Close friends: my private list. A story sent to them is only seen by them (green ring). */
 export function CloseFriendsSheet({ me, friends, avatars, onApply, onClose }: {
   me: string; friends: P[]; avatars: Record<string, string>; onApply: (ids: string[]) => void; onClose: () => void
