@@ -8,7 +8,7 @@ import { InboxList, ChatListSkeleton } from './inbox'
 import { useFirstLoadDone } from '@/lib/flux/loaded'
 import { IncomingBanner } from './incoming-banner'
 import { NewPeopleStrip } from './new-people'
-import { StoryCircles } from './story-circles'
+import { StoryCircles, StoryChips } from './story-circles'
 import { chatSelect, useChatSelect } from './chat-select'
 import { useFolders } from '@/lib/flux/folders'
 import { FolderJump, folderJump, useFolderJumpOpen } from './folder-jump'
@@ -105,6 +105,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
         </div>
         <div className="section-heading">
           <h1>{tr('tab_' + tab)}</h1>
+          {tab === 'chats' && filter === 'all' && !search.trim() && <StoryChips order={sortedStatusUsers.filter(id => !m.vault.hidden.includes('story:' + id) && !prefs.archived.includes('story:' + id))} groups={statusGroups} viewed={viewedIds} people={people} avatars={avatars} officialId={officialId} onOpen={(id, index) => setViewer({ list: statusGroups[id]!, index })} />}
           {tab === 'chats' && <span>{convs.length}</span>}
           {tab !== 'chats' && <IconButton label={tab === 'calls' ? 'مكالمة جديدة' : tab === 'status' ? 'إضافة حالة' : 'إنشاء روم'} onClick={() => openModal(tab === 'calls' ? 'newchat' : tab === 'status' ? 'status' : 'community')}><Plus /></IconButton>}
         </div>
@@ -118,11 +119,11 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
         {tab === 'chats' && <>
           {filter === 'all' && !search.trim() && <PullZone scrollRef={contentRef}>
             {convs.filter(c => prefs.archived.includes(c.id)).length > 0 && <Button variant="ghost" className="contact-row request-row" onClick={() => setFilter('archived')}>
-              <span className="setting-icon avatar-0"><Archive /></span>
+              <span className="setting-icon avatar-0 fxz-arch-ic"><Archive /></span>
               <div className="contact-copy"><span className="contact-name">المحادثات المؤرشفة</span><span className="contact-excerpt">{convs.filter(c => prefs.archived.includes(c.id)).length} محادثة</span></div>
               <ChevronLeft size={17} />
             </Button>}
-            {<StoryCircles meName={label(me ?? undefined)} meAvatar={avatars[user.id]} myCount={myStatuses.length} order={sortedStatusUsers.filter(id => !m.vault.hidden.includes('story:' + id) && !prefs.archived.includes('story:' + id))} archived={sortedStatusUsers.filter(id => !m.vault.hidden.includes('story:' + id) && prefs.archived.includes('story:' + id))} onHold={id => setStoryMenu(id)} groups={statusGroups} viewed={viewedIds} people={people} avatars={avatars} officialId={officialId} onMine={() => setViewer({ list: myStatuses, index: 0 })} onAdd={() => setComposer({ file: null })} onOpen={(id, index) => setViewer({ list: statusGroups[id]!, index })} />}
+            {<div className="fxz-stories"><StoryCircles meName={label(me ?? undefined)} meAvatar={avatars[user.id]} myCount={myStatuses.length} order={sortedStatusUsers.filter(id => !m.vault.hidden.includes('story:' + id) && !prefs.archived.includes('story:' + id))} archived={sortedStatusUsers.filter(id => !m.vault.hidden.includes('story:' + id) && prefs.archived.includes('story:' + id))} onHold={id => setStoryMenu(id)} groups={statusGroups} viewed={viewedIds} people={people} avatars={avatars} officialId={officialId} onMine={() => setViewer({ list: myStatuses, index: 0 })} onAdd={() => setComposer({ file: null })} onOpen={(id, index) => setViewer({ list: statusGroups[id]!, index })} /></div>}
           </PullZone>}
           {filter === 'all' && !search.trim() && !vp.hideSuggest && <NewPeopleStrip uid={user.id} friendships={m.friendships} people={m.people} avatars={avatars} convs={convs} incoming={incoming.length} onAdd={() => openModal('addfriend')} onChat={id => void m.startDirectWith(id)} onProfile={id => m.setProfileFor(id)} />}
           {incoming.length > 0 && <Button variant="ghost" className="contact-row request-row" onClick={() => openModal('addfriend')}>
@@ -151,7 +152,6 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
           </Button> }))} />
           {!shown.length && <Empty icon={MessageCircle} title="لا توجد دردشات" text="أضف أصدقاءك وابدأ الدردشة الآن." action="إضافة صديق" onAction={() => openModal('addfriend')} />}
           <div className="list-end"><ShieldCheck size={13} /> رسائلك خاصة بأعضاء المحادثة فقط</div>
-        </>}
 
 
         {tab === 'status' && <>
@@ -213,3 +213,6 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
     </aside>
   </>
 }
+
+        </>}
+
