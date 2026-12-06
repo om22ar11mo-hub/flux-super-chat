@@ -10,18 +10,19 @@ import { Avatar } from './primitives'
 
 const CSS = `
 .fxp-hero{display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:6px}
-.fxp-wrap{--p:0;--ty:0px;--sx:1;--sy:1;--ds:1;--op:1;position:relative;display:grid;place-items:center;transform:translate3d(0,var(--ty),0) scale(calc(var(--sx) * var(--ds)),calc(var(--sy) * var(--ds)));transform-origin:50% 0;opacity:var(--op);will-change:transform}
-.fxp-box{position:relative;overflow:hidden;border:0;padding:0;background:transparent;display:block;width:96px;height:96px;border-radius:48px;box-shadow:var(--shadow),inset 0 0 0 1px rgba(255,255,255,.22);animation:fxpDrop .75s cubic-bezier(.2,.9,.25,1.15) both;-webkit-tap-highlight-color:transparent;outline:0;background:#000;isolation:isolate}
+.fxp-wrap{--p:0;--ty:0px;--sx:1;--sy:1;--op:1;--nn:0;position:relative;width:96px;transform:translate3d(0,var(--ty),0) scale(var(--sx),var(--sy));transform-origin:50% 0;opacity:var(--op);will-change:transform,opacity;backface-visibility:hidden}
+.fxp-drop{position:relative;width:96px;height:96px;animation:fxpDrop .75s cubic-bezier(.2,.9,.25,1.15) both}
+.fxp-box{position:absolute;top:0;left:50%;overflow:hidden;border:0;padding:0;background:transparent;display:block;width:96px;height:96px;margin-left:-48px;border-radius:48px;transform-origin:50% 0;will-change:transform;box-shadow:var(--shadow),inset 0 0 0 1px rgba(255,255,255,.22);-webkit-tap-highlight-color:transparent;outline:0;background:#000;isolation:isolate}
 .fxp-box:focus,.fxp-box:focus-visible{outline:0}
 .fxp-box .flux-avatar{display:block;width:100%!important;height:100%!important;border-radius:inherit!important;font-size:calc(var(--s,96) * .4px)!important;border:0!important;box-shadow:none!important;outline:0!important}
 .fxp-box .flux-avatar:has(img){background:#000!important}
 .fxp-box .flux-avatar img{width:100%;height:100%;object-fit:cover}
-.fxp-box::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(120% 90% at 28% 10%,rgba(255,255,255,calc(.16 + var(--p) * .34)),transparent 58%),linear-gradient(to top,rgba(255,255,255,calc(var(--p) * .2)),transparent 40%)}
-.fxp-neck{position:absolute;left:50%;bottom:90%;width:70%;height:calc(var(--n,0) * 1px);transform:translateX(-50%);clip-path:polygon(38% 0,62% 0,100% 100%,0 100%);background:var(--fxp-bg,none) center/cover,linear-gradient(to top,color-mix(in srgb,var(--foreground) 30%,transparent),transparent);filter:blur(2.5px);opacity:calc(var(--p) * 1.5);pointer-events:none}
+.fxp-box::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(120% 90% at 28% 10%,rgba(255,255,255,.5),transparent 58%),linear-gradient(to top,rgba(255,255,255,.2),transparent 40%);opacity:calc(.32 + var(--p) * .68)}
+.fxp-neck{position:absolute;left:50%;bottom:90%;width:70%;height:90px;transform:translateX(-50%) scaleY(var(--nn,0));transform-origin:50% 100%;clip-path:polygon(38% 0,62% 0,100% 100%,0 100%);background:var(--fxp-bg,none) center/cover,linear-gradient(to top,color-mix(in srgb,var(--foreground) 30%,transparent),transparent);opacity:calc(var(--p) * 1.5);pointer-events:none}
 .fxp-cam{position:absolute;bottom:2px;inset-inline-end:2px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--prim-bg);color:var(--prim-fg);border:2px solid var(--background);transition:opacity .2s,transform .2s}
 .fxp-wrap[data-open="1"] .fxp-cam,.fxp-wrap[data-drag="1"] .fxp-cam{opacity:0;pointer-events:none;transform:scale(.6)}
-@keyframes fxpDrop{0%{transform:translateY(-34px) scale(.5,.85);opacity:0;border-radius:50% 50% 50% 50%/40% 40% 60% 60%}55%{transform:translateY(5px) scale(1.07,.94);opacity:1}100%{transform:none;opacity:1}}
-@media (prefers-reduced-motion:reduce){.fxp-box{animation:none}}
+@keyframes fxpDrop{0%{transform:translateY(-34px) scale(.5,.85);opacity:0}55%{transform:translateY(5px) scale(1.07,.94);opacity:1}100%{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.fxp-drop{animation:none}}
 `
 const clampN = (v: number) => Math.min(1, Math.max(0, v))
 const SIZE = 96
@@ -29,25 +30,38 @@ const SIZE = 96
 export function ProfileHero({ name, src, onPick, label, children }: { name: string; src?: string | null | undefined; onPick: () => void; label: string; children?: ReactNode }) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const boxRef = useRef<HTMLButtonElement>(null)
+  const dropRef = useRef<HTMLDivElement>(null)
   const ctl = useRef<{ close: () => void; isOpen: () => boolean } | null>(null)
 
   useEffect(() => {
-    const wrap = wrapRef.current, box = boxRef.current
+    const wrap = wrapRef.current, box = boxRef.current, drop = dropRef.current
     const hero = wrap?.closest('.fxp-hero') as HTMLElement | null
-    if (!wrap || !box || !hero) return
+    if (!wrap || !box || !drop || !hero) return
+    let mode: 'closed' | 'open' | 'busy' = 'closed'
     const html = document.documentElement
     const prevOverscroll = html.style.overscrollBehaviorY
     html.style.overscrollBehaviorY = 'contain'
     const W = () => Math.min(window.innerWidth - 28, 420)
     let T0 = 0
     const measure = () => { T0 = hero.getBoundingClientRect().top + window.scrollY + 6 }
-    measure(); window.addEventListener('resize', measure)
-    let mode: 'closed' | 'open' | 'busy' = 'closed'
+    measure()
+    const onResize = () => { measure(); if (mode === 'busy') return; sizeBox(); if (mode === 'open') restOpen(); else restClosed() }
+    window.addEventListener('resize', onResize)
     let closingUntil = 0
     const timers: number[] = []
     const later = (f: () => void, ms: number) => { timers.push(window.setTimeout(f, ms)) }
 
-    const setSize = (px: number, radius: number) => { box.style.width = box.style.height = `${px}px`; box.style.borderRadius = `${radius}px`; box.style.setProperty('--s', String(px)) }
+    // الصورة بترسم دايماً بالحجم الكبير (W) وبتتصغّر بالـ transform: كده بتفضل نضيفة وحادة بدل ما تتكبّر من 96px
+    let bw = 0
+    const sizeBox = () => {
+      bw = W()
+      box.style.width = box.style.height = `${bw}px`; box.style.marginLeft = `${-bw / 2}px`; box.style.setProperty('--s', String(bw))
+    }
+    sizeBox()
+    const bsAt = (t: number) => SIZE / bw + t * (1 - SIZE / bw)
+    const restClosed = () => { box.style.transform = `scale(${bsAt(0)})`; box.style.borderRadius = `${bw / 2}px`; drop.style.height = '' }
+    const restOpen = () => { box.style.transform = 'scale(1)'; box.style.borderRadius = '30px'; drop.style.height = `${bw}px` }
+    restClosed()
     const setOpenAttr = (v: boolean) => wrap.setAttribute('data-open', v ? '1' : '0')
 
     // كل اللي تحت الصورة (الاسم والقايمة) بينزل بـ transform بس، من غير أي margin ولا إعادة حساب للصفحة
@@ -65,11 +79,11 @@ export function ProfileHero({ name, src, onPick, label, children }: { name: stri
 
     // ---- فيزياء: t = 0 دايرة صغيرة، t = 1 مربع كبير ----
     const render = (t: number) => {
-      const k = W() / SIZE, s = 1 + t * (k - 1)
-      wrap.style.setProperty('--ds', s.toFixed(4))
-      setPush(SIZE * (s - 1))
+      const bs = bsAt(t)
+      box.style.transform = `scale(${bs.toFixed(4)})`
+      setPush(bw * bs - SIZE)
       const tt = clampN(t)
-      box.style.borderRadius = `${48 * (1 - tt) + (30 / s) * tt}px`
+      box.style.borderRadius = `${((48 * (1 - tt) + 30 * tt) / bs).toFixed(1)}px`
     }
     let sraf = 0
     const stopSpring = () => { if (sraf) cancelAnimationFrame(sraf); sraf = 0 }
@@ -87,29 +101,26 @@ export function ProfileHero({ name, src, onPick, label, children }: { name: stri
       }
       sraf = requestAnimationFrame(step)
     }
-    const reset = () => { wrap.style.removeProperty('--ds'); setPush(0); pushed = [] }
+    const reset = () => { setPush(0); pushed = [] }
 
     let curT = 0
     const cancelDrag = (vel: number) => {
       mode = 'busy'
-      spring(curT, 0, vel, () => { reset(); box.style.borderRadius = '48px'; mode = 'closed' })
+      spring(curT, 0, vel, () => { reset(); restClosed(); mode = 'closed' })
     }
     const commitOpen = (vel: number) => {
       mode = 'busy'; setOpenAttr(true)
       spring(curT, 1, vel, () => {
         // نفس الشكل بالظبط لكن بحجم حقيقي (مرة واحدة بس في الآخر)، من غير أي قفزة
-        const w = W()
-        reset(); setSize(w, 30); mode = 'open'
+        reset(); restOpen(); mode = 'open'
       })
     }
     const closeAnimated = () => {
       if (mode !== 'open') return
       mode = 'busy'; closingUntil = performance.now() + 700
-      const w = W(), k = w / SIZE
       collect()
-      setSize(SIZE, 30 / k); render(1)
-      void wrap.offsetWidth
-      spring(1, 0, 0, () => { reset(); box.style.borderRadius = '48px'; setOpenAttr(false); mode = 'closed'; onScroll() })
+      drop.style.height = ''; render(1)
+      spring(1, 0, 0, () => { reset(); restClosed(); setOpenAttr(false); mode = 'closed'; onScroll() })
     }
     ctl.current = { close: closeAnimated, isOpen: () => mode === 'open' }
 
@@ -126,14 +137,13 @@ export function ProfileHero({ name, src, onPick, label, children }: { name: stri
       const e = p * p * (3 - 2 * p)
       const bell = Math.sin(p * Math.PI)
       const sc = 1 - 0.74 * e
-      const fade = clampN((p - 0.82) / 0.18), blur = 9 * Math.pow(clampN((p - 0.3) / 0.7), 1.4)
+      const fade = clampN((p - 0.82) / 0.18)
       wrap.style.setProperty('--p', p.toFixed(3))
       wrap.style.setProperty('--ty', `${(mode === 'closed' ? y - e * (T0 + 16) : 0).toFixed(1)}px`)
       wrap.style.setProperty('--sx', (sc * (1 - 0.32 * bell)).toFixed(3))
       wrap.style.setProperty('--sy', (sc * (1 + 0.55 * bell)).toFixed(3))
       wrap.style.setProperty('--op', (1 - fade * fade * (3 - 2 * fade)).toFixed(3))
-      wrap.style.setProperty('--n', (90 * bell).toFixed(1))
-      wrap.style.filter = blur > 0.2 ? `blur(${blur.toFixed(2)}px)` : 'none'
+      wrap.style.setProperty('--nn', bell.toFixed(3))
     }
     function onScroll() { if (!raf) raf = requestAnimationFrame(frame) }
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -162,7 +172,6 @@ export function ProfileHero({ name, src, onPick, label, children }: { name: stri
         drag = rubber(Math.max(0, dy - 8))
         wrap.setAttribute('data-drag', '1')
         curT = drag / RANGE
-        wrap.style.setProperty('--ds', '1')
         render(curT)
       }
     }
@@ -176,7 +185,7 @@ export function ProfileHero({ name, src, onPick, label, children }: { name: stri
     document.addEventListener('touchmove', tm, { passive: false })
     document.addEventListener('touchend', te); document.addEventListener('touchcancel', te)
     return () => {
-      window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', measure); cancelAnimationFrame(raf); stopSpring(); timers.forEach(clearTimeout)
+      window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', onResize); cancelAnimationFrame(raf); stopSpring(); timers.forEach(clearTimeout)
       document.removeEventListener('touchstart', ts); document.removeEventListener('touchmove', tm)
       document.removeEventListener('touchend', te); document.removeEventListener('touchcancel', te)
       setPush(0)
@@ -189,10 +198,12 @@ export function ProfileHero({ name, src, onPick, label, children }: { name: stri
       <style>{CSS}</style>
       <div className="fxp-wrap" ref={wrapRef} data-open="0" data-drag="0" style={{ ['--fxp-bg' as string]: src ? `url("${src}")` : 'none' }}>
         <div className="fxp-neck" aria-hidden />
-        <button type="button" className="fxp-box" ref={boxRef} aria-label={label}
-          onClick={() => { if (ctl.current?.isOpen()) ctl.current.close(); else onPick() }}>
-          <Avatar name={name} src={src} />
-        </button>
+        <div className="fxp-drop" ref={dropRef}>
+          <button type="button" className="fxp-box" ref={boxRef} aria-label={label}
+            onClick={() => { if (ctl.current?.isOpen()) ctl.current.close(); else onPick() }}>
+            <Avatar name={name} src={src} />
+          </button>
+        </div>
         <button type="button" className="fxp-cam" onClick={onPick} aria-label={label}><Camera size={15} /></button>
       </div>
       {children}
