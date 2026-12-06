@@ -92,6 +92,28 @@ export type Database = {
         }
         Relationships: []
       }
+      admin_permissions: {
+        Row: {
+          sections: string[]
+          updated_at: string
+          updated_by: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          sections?: string[]
+          updated_at?: string
+          updated_by?: string | null
+          user_id: string
+        }
+        Update: {
+          sections?: string[]
+          updated_at?: string
+          updated_by?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       admin_probe_log: {
         Row: {
           at: string
@@ -373,6 +395,34 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      chat_folders: {
+        Row: {
+          conv_ids: string[]
+          created_at: string
+          id: string
+          name: string
+          position: number
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          conv_ids?: string[]
+          created_at?: string
+          id?: string
+          name: string
+          position?: number
+          user_id: string
+        }
+        Update: {
+          conv_ids?: string[]
+          created_at?: string
+          id?: string
+          name?: string
+          position?: number
+          user_id?: string
+        }
+        Relationships: []
       }
       chat_vault: {
         Row: {
