@@ -75,7 +75,6 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
       </div>
     </div>
 
-
     {storyMenu && <Sheet title={(people[storyMenu]?.display_name || people[storyMenu]?.username || 'القصص')} onClose={() => setStoryMenu(null)}>
       <div style={{ display: 'grid', gap: 8, paddingBottom: 10 }}>
         <button type="button" className="fx-row" style={{ padding: '12px 14px', borderRadius: 14, border: 0, background: 'var(--glass)', color: 'inherit', textAlign: 'start' }} onClick={() => hideStory(storyMenu)}>إخفاء (بتتفتح بالرقم السري)</button>
@@ -152,7 +151,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
           </Button> }))} />
           {!shown.length && <Empty icon={MessageCircle} title="لا توجد دردشات" text="أضف أصدقاءك وابدأ الدردشة الآن." action="إضافة صديق" onAction={() => openModal('addfriend')} />}
           <div className="list-end"><ShieldCheck size={13} /> رسائلك خاصة بأعضاء المحادثة فقط</div>
-
+        </>}
 
         {tab === 'status' && <>
           <div className="contact-row my-status">
@@ -213,6 +212,3 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
     </aside>
   </>
 }
-
-        </>}
-
