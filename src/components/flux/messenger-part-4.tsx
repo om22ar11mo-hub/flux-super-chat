@@ -75,6 +75,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
       </div>
     </div>
 
+
     {storyMenu && <Sheet title={(people[storyMenu]?.display_name || people[storyMenu]?.username || 'القصص')} onClose={() => setStoryMenu(null)}>
       <div style={{ display: 'grid', gap: 8, paddingBottom: 10 }}>
         <button type="button" className="fx-row" style={{ padding: '12px 14px', borderRadius: 14, border: 0, background: 'var(--glass)', color: 'inherit', textAlign: 'start' }} onClick={() => hideStory(storyMenu)}>إخفاء (بتتفتح بالرقم السري)</button>
@@ -88,11 +89,18 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
         <div className="sidebar-brand">
           <BrandLogo />
           <div className="header-actions">
-            <IconButton label="مساعد FLUX AI" onClick={() => setShowAi(true)} className="ai-sparkle-btn"><Sparkles /></IconButton>
-            <IconButton label="بحث" onClick={() => { setTab('chats'); setTimeout(() => document.getElementById('chat-search')?.focus(), 0) }}><Search /></IconButton>
-            <IconButton label={tr('add_friend')} onClick={() => openModal('addfriend')}><UserPlus />{incoming.length > 0 && <b className="badge-dot">{incoming.length}</b>}</IconButton>
-            <IconButton label="محادثة جديدة" onClick={() => openModal('newchat')}><Plus /></IconButton>
-            <span className="mobile-only"><AppMenu dark={dark} toggle={toggle} onSelect={menuAction} signedIn /></span>
+            <span className="fx-desk-only" style={{ display: 'inline-flex', gap: 'inherit' }}>
+              <IconButton label="مساعد FLUX AI" onClick={() => setShowAi(true)} className="ai-sparkle-btn"><Sparkles /></IconButton>
+              <IconButton label="بحث" onClick={() => { setTab('chats'); setTimeout(() => document.getElementById('chat-search')?.focus(), 0) }}><Search /></IconButton>
+              <IconButton label={tr('add_friend')} onClick={() => openModal('addfriend')}><UserPlus />{incoming.length > 0 && <b className="badge-dot">{incoming.length}</b>}</IconButton>
+              <IconButton label="محادثة جديدة" onClick={() => openModal('newchat')}><Plus /></IconButton>
+            </span>
+            <span className="mobile-only"><AppMenu dark={dark} toggle={toggle} onSelect={menuAction} signedIn dot={incoming.length} extra={[
+              { key: 'ai', label: 'مساعد FLUX AI', icon: Sparkles, accent: true, onSelect: () => setShowAi(true) },
+              { key: 'search', label: 'بحث', icon: Search, onSelect: () => { setTab('chats'); setTimeout(() => document.getElementById('chat-search')?.focus(), 0) } },
+              { key: 'friend', label: tr('add_friend'), icon: UserPlus, badge: incoming.length, onSelect: () => openModal('addfriend') },
+              { key: 'newchat', label: 'محادثة جديدة', icon: Plus, onSelect: () => openModal('newchat') },
+            ]} /></span>
           </div>
         </div>
         <div className="section-heading">
@@ -144,6 +152,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
           {!shown.length && <Empty icon={MessageCircle} title="لا توجد دردشات" text="أضف أصدقاءك وابدأ الدردشة الآن." action="إضافة صديق" onAction={() => openModal('addfriend')} />}
           <div className="list-end"><ShieldCheck size={13} /> رسائلك خاصة بأعضاء المحادثة فقط</div>
         </>}
+
 
         {tab === 'status' && <>
           <div className="contact-row my-status">
