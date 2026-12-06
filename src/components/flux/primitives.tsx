@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button'
-import { MoreVertical, Moon, Sun, Monitor, UserRound, Settings, Star, CircleHelp, QrCode, LogOut, ShieldCheck } from 'lucide-react'
+import { MoreVertical, Moon, Sun, Monitor, UserRound, Settings, Star, CircleHelp, QrCode, LogOut, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { type ReactNode, useId } from 'react'
 import { Link } from '@tanstack/react-router'
@@ -41,6 +41,51 @@ export function useTheme() {
   return { dark, toggle }
 }
 
-export function AppMenu({ dark, toggle, onSelect, auth = false, signedIn = false }: { dark: boolean; toggle: () => void; onSelect: (value: string) => void; auth?: boolean; signedIn?: boolean }) {
-  return <DropdownMenu dir="rtl"><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="icon-button" aria-label="المزيد" title="المزيد" style={auth ? { width: 40, height: 40, borderRadius: 999, border: '1px solid rgba(127,127,127,.35)', background: 'rgba(127,127,127,.16)', backdropFilter: 'blur(10px)', color: 'inherit' } : undefined}><MoreVertical /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="flux-menu">{(auth ? [['help', 'مساعدة', CircleHelp], ['qr', 'ربط جهاز', QrCode], ['parental', 'الرقابة الأبوية', ShieldCheck]] : [['devices', 'ربط جهاز / الأجهزة المرتبطة', Monitor], ['parental', 'الرقابة الأبوية', ShieldCheck], ['account', 'حسابي', UserRound], ['settings', 'الإعدادات', Settings], ['favorites', 'الرسائل المفضلة', Star]]).map(([key,label,Icon]) => { const Glyph = Icon as typeof Monitor; return <DropdownMenuItem key={String(key)} onSelect={() => onSelect(String(key))}><Glyph />{String(label)}</DropdownMenuItem> })}<DropdownMenuSeparator /><DropdownMenuItem onSelect={toggle}>{dark ? <Sun /> : <Moon />}{dark ? 'الوضع النهاري' : 'الوضع الليلي'}</DropdownMenuItem>{!auth && signedIn && <DropdownMenuItem onSelect={() => onSelect('signout')}><LogOut />تسجيل الخروج</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu>
+export type MenuExtra = { key: string; label: string; icon: LucideIcon; badge?: number; accent?: boolean; onSelect: () => void }
+
+const MENU_CSS = `
+[role=menu].flux-menu{min-width:244px;padding:8px;border-radius:24px;border:1px solid var(--glass-brd);background:color-mix(in srgb,var(--nav-bg,var(--card)) 84%,transparent);-webkit-backdrop-filter:blur(28px) saturate(1.6);backdrop-filter:blur(28px) saturate(1.6);box-shadow:var(--shadow),inset 0 1px 0 rgba(255,255,255,.2);color:var(--foreground);transform-origin:top left;animation:fxmenuIn .24s cubic-bezier(.2,.9,.25,1.12) both}
+[role=menu].flux-menu [role=menuitem]{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:16px;font-size:14.5px;font-weight:650;color:var(--foreground);cursor:pointer;outline:0}
+[role=menu].flux-menu [role=menuitem][data-highlighted]{background:var(--glass)}
+[role=menu].flux-menu [role=menuitem]:active{transform:scale(.98)}
+.fxm-ic{flex:none;width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:var(--glass);border:1px solid var(--glass-brd);box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
+.fxm-ic svg{width:18px;height:18px}
+.fxm-accent .fxm-ic{background:var(--prim-bg);color:var(--prim-fg);border-color:transparent;box-shadow:var(--prim-shadow)}
+.fxm-badge{margin-inline-start:auto;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--destructive);color:#fff;font-size:11.5px;font-weight:800;display:grid;place-items:center}
+[role=menu].flux-menu [role=separator]{height:1px;margin:6px 8px;background:var(--glass-brd)}
+.fxm-dot{position:absolute;top:2px;inset-inline-end:2px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--destructive);color:#fff;font-size:10.5px;font-weight:800;display:grid;place-items:center;border:2px solid var(--background)}
+@keyframes fxmenuIn{0%{opacity:0;transform:translateY(-6px) scale(.92)}100%{opacity:1;transform:none}}
+@media (max-width:720px){.fx-desk-only{display:none!important}}
+@media (prefers-reduced-motion:reduce){[role=menu].flux-menu{animation:none}}
+`
+
+export function AppMenu({ dark, toggle, onSelect, auth = false, signedIn = false, extra = [], dot = 0 }: { dark: boolean; toggle: () => void; onSelect: (value: string) => void; auth?: boolean; signedIn?: boolean; extra?: MenuExtra[]; dot?: number }) {
+  // قايمة الملف الشخصي فيها الحساب والإعدادات والأجهزة والرقابة، فمش محتاجينهم هنا: القايمة بقت للأهم بس
+  const base: [string, string, LucideIcon][] = auth
+    ? [['help', 'مساعدة', CircleHelp], ['qr', 'ربط جهاز', QrCode], ['parental', 'الرقابة الأبوية', ShieldCheck]]
+    : [['favorites', 'الرسائل المفضلة', Star]]
+  const Item = ({ icon: Glyph, label, badge, accent, onPick }: { icon: LucideIcon; label: string; badge?: number | undefined; accent?: boolean | undefined; onPick: () => void }) => (
+    <DropdownMenuItem className={accent ? 'fxm-accent' : ''} onSelect={onPick}>
+      <span className="fxm-ic"><Glyph /></span>{label}
+      {badge ? <b className="fxm-badge">{badge}</b> : null}
+    </DropdownMenuItem>
+  )
+  return (
+    <DropdownMenu dir="rtl">
+      <style>{MENU_CSS}</style>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="icon-button" aria-label="المزيد" title="المزيد" style={auth ? { width: 40, height: 40, borderRadius: 999, border: '1px solid rgba(127,127,127,.35)', background: 'rgba(127,127,127,.16)', backdropFilter: 'blur(10px)', color: 'inherit' } : { position: 'relative' }}>
+          <MoreVertical />{dot > 0 && <b className="fxm-dot">{dot}</b>}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="flux-menu">
+        {extra.map(x => <Item key={x.key} icon={x.icon} label={x.label} badge={x.badge} accent={x.accent} onPick={x.onSelect} />)}
+        {extra.length > 0 && <DropdownMenuSeparator />}
+        {base.map(([key, label, Icon]) => <Item key={key} icon={Icon} label={label} onPick={() => onSelect(key)} />)}
+        <DropdownMenuSeparator />
+        <Item icon={dark ? Sun : Moon} label={dark ? 'الوضع النهاري' : 'الوضع الليلي'} onPick={toggle} />
+        {!auth && signedIn && <Item icon={LogOut} label="تسجيل الخروج" onPick={() => onSelect('signout')} />}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
 }
