@@ -38,7 +38,7 @@ export function Dock({ items, active, badge, onChange, onAi, onHold, meId, meNam
 }) {
   const navigate = useNavigate()
   const nav = useRef<HTMLElement>(null)
-  const st = useRef({ id: '', cur: '', mode: '' as '' | 'scrub' | 'acc' | 'held', x: 0, y: 0, moved: false, timer: 0 })
+  const st = useRef({ id: '', cur: '', mode: '' as '' | 'scrub' | 'acc' | 'held', x: 0, y: 0, moved: false, timer: 0, fj: null as HTMLElement | null })
   const [hover, setHover] = useState('')
   const [accOpen, setAccOpen] = useState(false)
   const [accHover, setAccHover] = useState('')
@@ -47,6 +47,7 @@ export function Dock({ items, active, badge, onChange, onAi, onHold, meId, meNam
 
   const buzz = () => { try { navigator.vibrate?.(10) } catch { /* not supported */ } }
   const dkAt = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-dk]')?.dataset['dk'] ?? ''
+  const fjAt = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-fj]') ?? null
   const accAt = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.closest<HTMLElement>('[data-acc]')?.dataset['acc'] ?? ''
 
   function openAccounts() {
@@ -77,7 +78,11 @@ export function Dock({ items, active, badge, onChange, onAi, onHold, meId, meNam
     window.clearTimeout(s.timer)
     if (s.mode === 'scrub') { if (!cancel && hover === 'ai') pick('ai'); setHover(''); nav.current?.classList.remove('scrubbing') }
     else if (s.mode === 'acc') { if (!cancel && accHover) void chooseAccount(accHover); setAccOpen(false); setAccHover('') }
-    else if (s.mode === 'held') { /* ضغطة مطولة اتنفذت (قايمة المجلدات)، مفيش تبديل تبويب */ }
+    else if (s.mode === 'held') {
+      // قايمة المجلدات: لو رفعت إصبعك فوق مجلد يتفتح، ولو رفعته برّه تفضل القايمة مفتوحة وتضغط عادي
+      const el = s.fj; s.fj = null
+      if (el) { el.removeAttribute('data-hv'); if (!cancel) el.click() }
+    }
     else if (!cancel && s.id && !s.moved) pick(s.id)
     s.id = ''; s.mode = ''
   }
@@ -106,6 +111,9 @@ export function Dock({ items, active, badge, onChange, onAi, onHold, meId, meNam
           if (id === 'ai') setHover('ai')
           else { setHover(''); onChange(id) }
         }
+      } else if (s.mode === 'held') {
+        const el = fjAt(e.clientX, e.clientY)
+        if (el !== s.fj) { s.fj?.removeAttribute('data-hv'); s.fj = el; if (el) { el.setAttribute('data-hv', '1'); buzz() } }
       } else if (s.mode === 'acc') {
         const a = accAt(e.clientX, e.clientY)
         if (a !== accHover) { setAccHover(a); if (a) buzz() }
