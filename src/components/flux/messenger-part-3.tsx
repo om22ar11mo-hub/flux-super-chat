@@ -109,6 +109,7 @@ async function sendText() {
   setMessages(prev => [...prev, optimisticMsg])
   setReplyTo(null)
 
+
   // 2. الرفع في السيرفر في الخلفية مع تمرير convId لسياسة الأمان RLS
   try {
     const up = await uploadMedia(file, user.id, convId, 'attachments', pct => reportUpload(tempId, pct))
@@ -203,7 +204,7 @@ async function replyToStory(st: { id: string; user_id: string; body: string; med
 
   async function startDirectWith(personId: string) { const r = await supabase.rpc('start_flux_conversation', { peer: personId }); if (r.error) { toast.error(r.error.message); return } await loadData(); openConv(r.data) }
 
-async function respondFriendship(f: Friendship, accept: boolean) { const r = accept ? await supabase.from('friendships').update({ status: 'accepted' }).eq('id', f.id) : await supabase.from('friendships').delete().eq('id', f.id); if (r.error) toast.error(r.error.message); else { toast.success(accept ? 'تم قبول الطلب' : 'تم رفض الطلب'); void loadData() } }
+async function respondFriendship(f: Friendship, accept: boolean) { const r = accept ? await supabase.from('friendships').update({ status: 'accepted' }).eq('id', f.id) : await supabase.from('friendships').update({ status: 'declined' }).eq('id', f.id); if (r.error) toast.error(r.error.message); else { toast.success(accept ? 'تم قبول الطلب' : 'تم رفض الطلب'); void loadData() } }
 
 async function removeFriendship(f: Friendship) { await supabase.from('friendships').delete().eq('id', f.id); void loadData() }
 
