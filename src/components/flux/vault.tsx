@@ -118,8 +118,8 @@ export type Vault = ReturnType<typeof useVault>
 type VChat = { id: string; name: string; lastBody: string; avatar?: string | undefined }
 type Mode = 'main' | 'change' | 'forgot' | 'newpw' | 'wipe' | 'question'
 
-export function VaultModal({ vault, chats, pendingHide, onOpen, onClose, onWiped }: {
-  vault: Vault; chats: VChat[]; pendingHide?: string | null; onOpen: (id: string) => void; onClose: () => void; onWiped?: () => void
+export function VaultModal({ vault, chats, pendingHide, onOpen, onClose, onWiped, extra }: {
+  extra?: React.ReactNode; vault: Vault; chats: VChat[]; pendingHide?: string | null; onOpen: (id: string) => void; onClose: () => void; onWiped?: () => void
 }) {
   const [pw, setPw] = useState(''); const [pw2, setPw2] = useState(''); const [show, setShow] = useState(false)
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
@@ -262,6 +262,7 @@ export function VaultModal({ vault, chats, pendingHide, onOpen, onClose, onWiped
       </>}
 
       {!needSetup && vault.unlocked && mode === 'main' && <>
+        {extra}
         {hiddenChats.length === 0 && <p className="fx-vault-text">مفيش محادثات مخفية. اضغط مطوّلاً على أي محادثة واختار «إخفاء».</p>}
         {hiddenChats.map(c => <div key={c.id} className="fx-row">
           <button type="button" className="fx-row clickable grow-btn" onClick={() => { onOpen(c.id) }}>
