@@ -67,7 +67,8 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
       if (y < 1 || y > H - 1) return
       animateTo(y < H * 0.5 ? 0 : H)
     }
-    const atTop = () => c.scrollTop >= z.offsetHeight - 2
+    // "في أول القايمة" = واقف بالظبط عند وقفة الأرشيف المخفي. لو نزلت في القايمة، السحب لتحت لازم يسكرول عادي
+    const atTop = () => Math.abs(c.scrollTop - z.offsetHeight) <= 3
 
     // ---- لمس ----
     let g: { x0: number; y0: number; mode: 'idle' | 'pull' | 'no' } | null = null
