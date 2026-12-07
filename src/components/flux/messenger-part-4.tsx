@@ -1,7 +1,7 @@
 import { toast } from 'sonner'
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { IconButton, Avatar, AppMenu } from './primitives'
-import { Sparkles, Sun, Moon, Settings, Search, UserPlus, Plus, ChevronLeft, Lock, Bookmark, Radio, UsersRound, Pin, Star, CheckCheck, MessageCircle, ShieldCheck, Type, Camera, Phone, Video, Archive } from 'lucide-react'
+import { Sparkles, Sun, Moon, Settings, Search, UserPlus, Plus, ChevronLeft, Lock, Bookmark, Radio, UsersRound, Pin, Star, CheckCheck, MessageCircle, ShieldCheck, Type, Camera, Phone, Video, Archive, ArrowDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PushManager } from './push'
 import { InboxList, ChatListSkeleton } from './inbox'
@@ -35,6 +35,10 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
   const sel = useChatSelect()
   const jump = useFolderJumpOpen()
   const [storyMenu, setStoryMenu] = useState<string | null>(null)
+  // البحث مخفي لحد ما تسحب لتحت أو تدوس على زر البحث: searchOn بيفتحه ويركّز عليه
+  const [searchOn, setSearchOn] = useState(false)
+  useEffect(() => { if (searchOn) { const id = window.setTimeout(() => document.getElementById('chat-search')?.focus(), 60); return () => window.clearTimeout(id) } return undefined }, [searchOn])
+  const openSearch = () => { setTab('chats'); setSearchOn(true) }
   const hideStory = (id: string) => { const key = 'story:' + id; setStoryMenu(null); if (m.vault.hasPassword) { void m.vault.hide(key); toast.success('اتخفت القصص. هتلاقيها في المنطقة المخفية', { duration: 6000 }) } else { m.setPendingHide(key); m.setVaultOpen(true) } }
   const contentRef = useRef<HTMLDivElement>(null)
   const { folders } = useFolders(user?.id)
@@ -90,13 +94,14 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
           <div className="header-actions">
             <span className="fx-desk-only" style={{ display: 'inline-flex', gap: 'inherit' }}>
               <IconButton label="مساعد FLUX AI" onClick={() => setShowAi(true)} className="ai-sparkle-btn"><Sparkles /></IconButton>
-              <IconButton label="بحث" onClick={() => { setTab('chats'); setTimeout(() => document.getElementById('chat-search')?.focus(), 0) }}><Search /></IconButton>
+              <IconButton label="بحث" onClick={openSearch}><Search /></IconButton>
               <IconButton label={tr('add_friend')} onClick={() => openModal('addfriend')}><UserPlus />{incoming.length > 0 && <b className="badge-dot">{incoming.length}</b>}</IconButton>
               <IconButton label="محادثة جديدة" onClick={() => openModal('newchat')}><Plus /></IconButton>
             </span>
+            <span className="mobile-only"><IconButton label="بحث" onClick={openSearch}><Search /></IconButton></span>
             <span className="mobile-only"><AppMenu dark={dark} toggle={toggle} onSelect={menuAction} signedIn dot={incoming.length} extra={[
               { key: 'ai', label: 'مساعد FLUX AI', icon: Sparkles, accent: true, onSelect: () => setShowAi(true) },
-              { key: 'search', label: 'بحث', icon: Search, onSelect: () => { setTab('chats'); setTimeout(() => document.getElementById('chat-search')?.focus(), 0) } },
+              { key: 'search', label: 'بحث', icon: Search, onSelect: openSearch },
               { key: 'friend', label: tr('add_friend'), icon: UserPlus, badge: incoming.length, onSelect: () => openModal('addfriend') },
               { key: 'newchat', label: 'محادثة جديدة', icon: Plus, onSelect: () => openModal('newchat') },
             ]} /></span>
@@ -109,7 +114,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
           {tab !== 'chats' && <IconButton label={tab === 'calls' ? 'مكالمة جديدة' : tab === 'status' ? 'إضافة حالة' : 'إنشاء روم'} onClick={() => openModal(tab === 'calls' ? 'newchat' : tab === 'status' ? 'status' : 'community')}><Plus /></IconButton>}
         </div>
         {tab === 'chats' && <>
-          <div className="search-field"><Search size={17} /><input id="chat-search" placeholder={tr('search_chats')} aria-label={tr('search_chats')} value={search} onChange={e => setSearch(e.target.value)} /></div>
+          <div className="fxz-search" data-force={searchOn || search.trim() ? '1' : '0'}><div className="search-field"><Search size={17} /><input id="chat-search" placeholder={tr('search_chats')} aria-label={tr('search_chats')} value={search} onChange={e => setSearch(e.target.value)} onBlur={() => { if (!search.trim()) setSearchOn(false) }} /></div></div>
           <div className="filter-bar">{[{ id: 'all', label: tr('filter_all') }, { id: 'unread', label: tr('filter_unread') }, { id: 'favorites', label: tr('filter_favorites') }, { id: 'groups', label: tr('filter_groups') }, { id: 'archived', label: tr('filter_archived') }, ...folders.map(fo => ({ id: `folder:${fo.id}`, label: fo.name }))].map(f => <Button variant="ghost" key={f.id} className={filter === f.id ? 'selected' : ''} onClick={() => setFilter(f.id)}>{f.label}</Button>)}</div>
         </>}
       </header>
@@ -117,11 +122,11 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
       <div className="sidebar-content fxz-scroll" ref={contentRef}>
         {tab === 'chats' && <>
           {filter === 'all' && !search.trim() && <PullZone scrollRef={contentRef}>
-            {convs.filter(c => prefs.archived.includes(c.id)).length > 0 && <Button variant="ghost" className="contact-row request-row" onClick={() => setFilter('archived')}>
+            {convs.filter(c => prefs.archived.includes(c.id)).length > 0 && <div className="fxz-arch-wrap"><Button variant="ghost" className="contact-row request-row" onClick={() => setFilter('archived')}>
               <span className="setting-icon avatar-0 fxz-arch-ic"><Archive /></span>
               <div className="contact-copy"><span className="contact-name">المحادثات المؤرشفة</span><span className="contact-excerpt">{convs.filter(c => prefs.archived.includes(c.id)).length} محادثة</span></div>
               <ChevronLeft size={17} />
-            </Button>}
+            </Button><div className="fxz-bar" aria-hidden><i><ArrowDown size={16} /></i><span className="t-pull">اسحب لعرض الأرشيف</span><span className="t-rel">أفلت لرؤية الأرشيف</span></div></div>}
           </PullZone>}
           {filter === 'all' && !search.trim() && !vp.hideSuggest && <NewPeopleStrip uid={user.id} friendships={m.friendships} people={m.people} avatars={avatars} convs={convs} incoming={incoming.length} onAdd={() => openModal('addfriend')} onChat={id => void m.startDirectWith(id)} onProfile={id => m.setProfileFor(id)} />}
           {incoming.length > 0 && <Button variant="ghost" className="contact-row request-row" onClick={() => openModal('addfriend')}>
