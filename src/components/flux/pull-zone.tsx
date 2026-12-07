@@ -1,22 +1,33 @@
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 
-/* منطقة الأرشيف المخفية فوق قايمة المحادثات + التحكم في قصص الهيدر.
-   - سحبة قصيرة لتحت وإنت في أول القايمة: القصص (اللي في الهيدر) بتتفرد. --pz-s من 0 لـ 1.
-   - كمّل السحب: صف الأرشيف بيظهر (سكرول حقيقي) ودايرته بتتملي. --pz-a من 0 لـ 1.
-   - سحبة لفوق أو سكرول القايمة لتحت: القصص بتتضم تاني.
-   الـ vars بتتكتب على الـ sidebar فالهيدر والقايمة بيقروها، والحركة كلها transform/opacity. */
+/* سحبة واحدة متصلة زي تليجرام، بالترتيب:
+   1) البحث بينزل (0 إلى D1). لو سبت إصبعك قبل القصص بيرجع يتخبّى.
+   2) القصص بتتفرد في الهيدر (D1 إلى D1+D2) وبتفضل مفتوحة.
+   3) كمّل السحب: شريط "اسحب لعرض الأرشيف" وبعدها "أفلت لرؤية الأرشيف" (سكرول حقيقي).
+   الهيدر والقايمة بينزلوا مع إصبعك فعلاً (ارتفاع الهيدر بيتغير)، والرجوع بنابض سريع.
+   المتغيرات بتتكتب على الـ sidebar: --pz-s1 (البحث) و --pz-s2 (القصص) و --pz-a (الأرشيف) 0 إلى 1. */
+export const SEARCH_H = 48 // ارتفاع صف البحث
+export const STORIES_H = 96 // ارتفاع صف القصص
+
 const CSS = `
 .fxz-scroll{overscroll-behavior-y:contain}
+.fxz-search{overflow:hidden;height:calc(var(--pz-s1,1) * var(--sf-h,48px));opacity:var(--pz-s1,1);contain:layout paint}
+.fxz-search[data-force="1"]{height:var(--sf-h,48px)!important;opacity:1!important;transition:height .2s ease}
+.fxz-search .search-field{transform:translate3d(0,calc((1 - var(--pz-s1,1)) * -14px),0)}
+.fxz-arch-wrap{position:relative}
 .fxz-arch-ic{position:relative;border-radius:50%!important;box-shadow:0 0 0 2.5px var(--glass-brd)}
-.fxz-arch-ic::after{content:'';position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(var(--primary) calc(var(--pz-a,1) * 360deg),transparent 0);-webkit-mask:radial-gradient(circle,transparent calc(50% - 1px),#000 calc(50% - 0px));mask:radial-gradient(circle,transparent calc(50% - 1px),#000 calc(50% - 0px));pointer-events:none}
+.fxz-bar{position:absolute;inset:0;z-index:2;display:flex;align-items:center;gap:12px;padding:0 18px;border-radius:18px;color:#fff;font-weight:700;font-size:14px;pointer-events:none;opacity:0;background:color-mix(in srgb,var(--primary) calc(var(--pz-a,0) * 100%),var(--secondary))}
+.conversation-sidebar[data-pull="1"] .fxz-bar{opacity:min(1,calc(var(--pz-a,0) * 2.2))}
+.fxz-bar i{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.25);transform:rotate(calc(var(--pz-a,0) * 180deg))}
+.fxz-bar .t-rel{display:none}
+.conversation-sidebar[data-ready="1"] .fxz-bar .t-rel{display:inline}
+.conversation-sidebar[data-ready="1"] .fxz-bar .t-pull{display:none}
 `
 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3)
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
-const STORY_PULL = 64 // مسافة السحب اللي بتفرد القصص (قصيرة)، والأرشيف بياخد طول صفه
-// نابض أسرع من نابض الملف الشخصي: بيرجع في حوالي ثلث ثانية وبارتداد خفيف جداً
-const K = 520, C = 2 * Math.sqrt(K) * 0.88
-const rubber = (d: number) => d <= STORY_PULL ? d : STORY_PULL + 14 * (1 - Math.exp(-(d - STORY_PULL) / 70))
+const RMAX = SEARCH_H + STORIES_H
+const K = 460, C = 2 * Math.sqrt(K) * 0.86 // نابض سريع بارتداد خفيف جداً
 
 export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLElement | null>; children?: ReactNode }) {
   const zRef = useRef<HTMLDivElement>(null)
@@ -26,33 +37,38 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
     const host = (c.closest('.conversation-sidebar') as HTMLElement | null) ?? c
     let H = z.offsetHeight
     c.scrollTop = H
-    let touching = false, idle = 0, raf = 0, animating = false, vraf = 0
-    let sOpen = false, sVal = 0
+    let touching = false, idle = 0, raf = 0, animating = false, vraf = 0, rraf = 0
+    let R = 0, open = false
 
-    const setS = (v: number) => { sVal = v; host.style.setProperty('--pz-s', v.toFixed(3)); host.setAttribute('data-sx', v > 0.5 ? '1' : '0') }
-    setS(0)
-    // القايمة كلها بتنزل مع إصبعك (transform بس، من غير layout) وبترجع بنابض
-    let tyVal = 0
-    const setTy = (v: number) => { tyVal = v; c.style.transform = Math.abs(v) < 0.05 ? '' : `translate3d(0,${v.toFixed(2)}px,0)`; c.style.willChange = v ? 'transform' : '' }
-    const springs = new Map<string, number>()
-    const spring = (name: string, from: number, to: number, v0: number, apply: (x: number) => void, done?: () => void) => {
-      const old = springs.get(name); if (old) cancelAnimationFrame(old)
-      let x = from, v = v0, last = performance.now()
+    host.style.setProperty('--sf-h', `${SEARCH_H}px`)
+    host.style.setProperty('--sr-h', `${STORIES_H}px`)
+    const setR = (r: number) => {
+      R = r
+      host.style.setProperty('--pz-s1', clamp(r / SEARCH_H).toFixed(3))
+      host.style.setProperty('--pz-s2', clamp((r - SEARCH_H) / STORIES_H).toFixed(3))
+      host.setAttribute('data-sx', r > SEARCH_H + STORIES_H * 0.5 ? '1' : '0')
+    }
+    setR(0)
+    const springR = (to: number, v0 = 0) => {
+      cancelAnimationFrame(rraf)
+      open = to > SEARCH_H + 1
+      let x = R, v = v0, last = performance.now()
       const step = (now: number) => {
         let dt = Math.min(0.05, (now - last) / 1000); last = now
         while (dt > 0) { const h = Math.min(dt, 1 / 240); v += (-K * (x - to) - C * v) * h; x += v * h; dt -= h }
-        if (Math.abs(x - to) < 0.002 * (Math.abs(to - from) || 1) && Math.abs(v) < 0.05) { springs.delete(name); apply(to); done?.(); return }
-        apply(x); springs.set(name, requestAnimationFrame(step))
+        if (Math.abs(x - to) < 0.4 && Math.abs(v) < 8) { setR(to); rraf = 0; return }
+        setR(x); rraf = requestAnimationFrame(step)
       }
-      springs.set(name, requestAnimationFrame(step))
+      rraf = requestAnimationFrame(step)
     }
-    const animS = (to: number) => { sOpen = to > 0.5; spring('s', sVal, to, 0, setS) }
-    const releaseTy = () => { if (Math.abs(tyVal) > 0.05) spring('ty', tyVal, 0, 0, setTy) }
+
     const publish = () => {
       vraf = 0
       H = z.offsetHeight
       const y = clamp(c.scrollTop, 0, H)
-      host.style.setProperty('--pz-a', (H > 4 ? clamp((H - y) / H) : 0).toFixed(3))
+      const a = H > 4 ? clamp((H - y) / H) : 0
+      host.style.setProperty('--pz-a', a.toFixed(3))
+      host.setAttribute('data-ready', a > 0.85 ? '1' : '0')
     }
     const queue = () => { if (!vraf) vraf = requestAnimationFrame(publish) }
 
@@ -61,7 +77,7 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
       stop()
       const from = c.scrollTop, dist = to - from
       if (Math.abs(dist) < 1) return
-      const dur = Math.min(280, 150 + Math.abs(dist) * 0.9)
+      const dur = Math.min(260, 140 + Math.abs(dist) * 0.9)
       const t0 = performance.now()
       animating = true
       const step = (now: number) => {
@@ -71,84 +87,99 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
       }
       raf = requestAnimationFrame(step)
     }
-    // الأرشيف: إما مخفي (H) أو ظاهر (0)، وبيحتاج سحبة أكتر من نص صفه عشان يتثبّت ظاهر
+    // الأرشيف بيتثبّت ظاهر بس لو السحبة وصلت لحالة "أفلت لرؤية الأرشيف"، غير كده بيرجع يتخبّى
     const settle = () => {
       if (touching || animating) return
       H = z.offsetHeight
       if (H < 4) return
       const y = c.scrollTop
       if (y < 1 || y > H - 1) return
-      animateTo(y < H * 0.5 ? 0 : H)
+      animateTo(y < H * 0.15 ? 0 : H)
     }
-    // "في أول القايمة" = واقف بالظبط عند وقفة الأرشيف المخفي. لو نزلت في القايمة، السحب لتحت لازم يسكرول عادي
-    const atTop = () => Math.abs(c.scrollTop - z.offsetHeight) <= 3
+    // "في أول القايمة" بتسامح بسيط عشان العدّاد ما يفوتش السحبة (ده كان سبب إن الحركة ساعات ما بتشتغلش)
+    const atTop = () => c.scrollTop >= z.offsetHeight - 3 && c.scrollTop <= z.offsetHeight + 8
 
-    // ---- لمس ----
+    // ---- لمس (على الـ sidebar كله: الهيدر والقايمة) ----
     let g: { x0: number; y0: number; mode: 'idle' | 'pull' | 'no' } | null = null
-    let lastD = 0
+    let lastD = 0, lastY = 0, lastT = 0, vy = 0
     const ts = (e: TouchEvent) => {
-      touching = true; stop(); window.clearTimeout(idle)
       const t = e.touches[0]
-      g = e.touches.length === 1 && t ? { x0: t.clientX, y0: t.clientY, mode: !sOpen && atTop() ? 'idle' : 'no' } : null
-      lastD = 0
+      touching = true; stop(); window.clearTimeout(idle)
+      g = e.touches.length === 1 && t ? { x0: t.clientX, y0: t.clientY, mode: !open && atTop() ? 'idle' : 'no' } : null
+      lastD = 0; vy = 0; lastY = t?.clientY ?? 0; lastT = performance.now()
+      if (g?.mode === 'idle') cancelAnimationFrame(rraf)
     }
     const tm = (e: TouchEvent) => {
       if (!g) return
       const t = e.touches[0]; if (!t) return
       const dy = t.clientY - g.y0, dx = t.clientX - g.x0
-      if (sOpen) { if (dy < -26 && c.scrollTop <= z.offsetHeight + 10) animS(0); return }
+      if (open) { if (dy < -26 && c.scrollTop <= z.offsetHeight + 10) springR(0); return }
       if (g.mode === 'no') return
       if (g.mode === 'idle') {
-        if (dy > 8 && Math.abs(dx) < dy) g.mode = 'pull'
-        else { if (dy < -8 || Math.abs(dx) > 10) g.mode = 'no'; return }
+        if (Math.abs(dx) > Math.abs(dy) * 1.2 && Math.abs(dx) > 5) { g.mode = 'no'; return }
+        if (dy < -4) { g.mode = 'no'; return }
+        if (dy < 1) return
+        g.mode = 'pull' // بنمسك السحبة من أول بكسل لتحت، عشان المتصفح ما يلحقش يبدأ سكرول/ريفريش
       }
       if (e.cancelable) e.preventDefault()
-      const d = Math.max(0, dy - 8)
+      const now = performance.now()
+      // السرعة: بنتجاهل أحداث وصلت ورا بعض أقل من 6ms (أندرويد بيجمّعها) عشان ما تطلعش سرعة وهمية
+      if (now - lastT >= 6) { vy = 0.7 * vy + 0.3 * ((t.clientY - lastY) / (now - lastT)); lastY = t.clientY; lastT = now } // px/ms
+      const d = Math.max(0, dy - 1)
       lastD = d
-      for (const n of ['s', 'ty']) { const id = springs.get(n); if (id) { cancelAnimationFrame(id); springs.delete(n) } }
-      setS(clamp(d / STORY_PULL))
-      const extra = Math.max(0, d - STORY_PULL)
-      if (z.offsetHeight > 0) { c.scrollTop = Math.max(0, z.offsetHeight - extra * 0.85); setTy(Math.min(d, STORY_PULL)) } // بعد ما القصص تتفرد، الأرشيف بيظهر بسكرول حقيقي
-      else setTy(rubber(d))
+      setR(Math.min(d, RMAX + 12))
+      const Hn = z.offsetHeight
+      if (Hn > 0) c.scrollTop = Math.max(0, Hn - Math.max(0, d - RMAX) * 0.9) // بعد القصص: الأرشيف
+      queue()
     }
     const up = () => {
       touching = false
-      if (g?.mode === 'pull') { animS(lastD > STORY_PULL * 0.5 ? 1 : 0); releaseTy() }
+      if (g?.mode === 'pull') {
+        const target = R > SEARCH_H + STORIES_H * 0.4 || vy > 1.1 ? RMAX : 0
+        springR(target, vy * 1000 * 0.4)
+      }
       g = null
-      window.clearTimeout(idle); idle = window.setTimeout(settle, 140)
+      window.clearTimeout(idle); idle = window.setTimeout(settle, 120)
     }
-    // ماوس/تراكباد: لفة لفوق وإنت في الأول بتفرد القصص
+    // ماوس/تراكباد: لفة لفوق وإنت في الأول بتفتح القصص والبحث
     const wheel = (e: WheelEvent) => {
       stop(); window.clearTimeout(idle)
-      if (e.deltaY < -20 && !sOpen && atTop()) { if (e.cancelable) e.preventDefault(); animS(1) }
+      if (e.deltaY < -20 && !open && atTop()) { if (e.cancelable) e.preventDefault(); springR(RMAX) }
       idle = window.setTimeout(settle, 160)
     }
     const onScroll = () => {
       queue()
-      if (sOpen && c.scrollTop > z.offsetHeight + 40) animS(0) // سكرول القايمة لتحت بيضم القصص
+      if (open && c.scrollTop > z.offsetHeight + 40) springR(0) // سكرول القايمة لتحت بيقفل كله
       if (animating) return
       window.clearTimeout(idle); idle = window.setTimeout(settle, 110)
     }
+    // علامة "بيتسحب" عشان شريط الأرشيف يظهر بس وقت السحب
+    const pullFlag = () => host.setAttribute('data-pull', touching && c.scrollTop < z.offsetHeight - 1 ? '1' : '0')
+    const flag = () => { pullFlag(); queue() }
     c.addEventListener('scroll', onScroll, { passive: true })
-    c.addEventListener('touchstart', ts, { passive: true })
-    c.addEventListener('touchmove', tm, { passive: false })
-    c.addEventListener('touchend', up, { passive: true })
-    c.addEventListener('touchcancel', up, { passive: true })
+    c.addEventListener('scroll', flag, { passive: true })
+    host.addEventListener('touchstart', ts, { passive: true })
+    host.addEventListener('touchmove', tm, { passive: false })
+    host.addEventListener('touchend', up, { passive: true })
+    host.addEventListener('touchcancel', up, { passive: true })
+    host.addEventListener('touchend', pullFlag, { passive: true })
     c.addEventListener('wheel', wheel, { passive: false })
     publish()
 
     const ro = new ResizeObserver(() => {
       const h = z.offsetHeight
-      if (Math.abs(c.scrollTop - H) < 2) c.scrollTop = h // لو إنت مستقر عند الأول، سيب الأرشيف مخفي
+      if (Math.abs(c.scrollTop - H) < 3) c.scrollTop = h // لو إنت مستقر في الأول، سيب الأرشيف مخفي
       H = h
       queue()
     })
     ro.observe(z)
     return () => {
-      ro.disconnect(); stop(); window.clearTimeout(idle); cancelAnimationFrame(vraf); springs.forEach(id => cancelAnimationFrame(id)); c.style.transform = ''; c.style.willChange = ''
-      c.removeEventListener('scroll', onScroll); c.removeEventListener('touchstart', ts); c.removeEventListener('touchmove', tm)
-      c.removeEventListener('touchend', up); c.removeEventListener('touchcancel', up); c.removeEventListener('wheel', wheel)
-      host.style.removeProperty('--pz-s'); host.style.removeProperty('--pz-a'); host.removeAttribute('data-sx')
+      ro.disconnect(); stop(); window.clearTimeout(idle); cancelAnimationFrame(vraf); cancelAnimationFrame(rraf)
+      c.removeEventListener('scroll', onScroll); c.removeEventListener('scroll', flag); c.removeEventListener('wheel', wheel)
+      host.removeEventListener('touchstart', ts); host.removeEventListener('touchmove', tm); host.removeEventListener('touchend', up)
+      host.removeEventListener('touchcancel', up); host.removeEventListener('touchend', pullFlag)
+      for (const k of ['--pz-s1', '--pz-s2', '--pz-a', '--sf-h', '--sr-h']) host.style.removeProperty(k)
+      for (const k of ['data-sx', 'data-pull', 'data-ready']) host.removeAttribute(k)
     }
   }, [scrollRef])
   return <><style>{CSS}</style><div className="fxz" ref={zRef}>{children}</div></>
