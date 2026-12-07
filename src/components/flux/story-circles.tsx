@@ -47,24 +47,59 @@ export function StoryCircles({ meName, meAvatar, myCount, order, groups, viewed,
   </div>
 }
 
-/** دواير صغيرة متداخلة جنب العنوان (زي تليجرام): بتظهر لما القصص تتضم، والضغط عليها بيفتح القصة. الشكل بيتحكم فيه PullZone */
-export function StoryChips({ order, groups, viewed, people, avatars, officialId, onOpen }: {
-  order: string[]; groups: Record<string, Item[]>; viewed: Set<string>
+/** قصص الهيدر (زي تليجرام): ملتصقة جنب بعض في طرف سطر العنوان، وبسحبة قصيرة لتحت بتتفرد في نفس المكان.
+ *  الحركة كلها بـ transform من المتغير --pz-s اللي بيكتبه PullZone. الاتجاه بيتعكس حسب لغة الواجهة (RTL/LTR). */
+const HEAD_CSS = `
+.section-heading{position:relative;min-height:68px;margin-bottom:6px}
+.section-heading>h1,.section-heading>span{opacity:calc(1 - var(--pz-s,0) * 1.5);transform:translate3d(0,calc(var(--pz-s,0) * -8px),0)}
+.fxz-sh{--dir:-1;position:absolute;inset:0;container-type:inline-size;display:flex;align-items:flex-start;gap:12px;padding:4px 14px 0;overflow:hidden;scrollbar-width:none;pointer-events:none;-webkit-overflow-scrolling:touch}
+.fxz-sh::-webkit-scrollbar{display:none}
+.fxz-sh:dir(ltr){--dir:1}
+[dir=ltr] .fxz-sh{--dir:1}
+.conversation-sidebar[data-sx="1"] .fxz-sh{overflow-x:auto;pointer-events:auto}
+.fxz-it{flex:none;width:46px;position:relative;display:block;padding:0;border:0;background:none;color:inherit;cursor:pointer;pointer-events:auto;-webkit-tap-highlight-color:transparent;
+transform-origin:calc(50% + var(--dir) * -50%) 0;will-change:transform;
+transform:translate3d(calc(var(--dir) * (1 - var(--pz-s,0)) * max(0px, 100cqw - 54px - var(--ci) * 17px - var(--i) * 58px)),calc((1 - var(--pz-s,0)) * 17px),0) scale(calc(.565 + .435 * var(--pz-s,0)))}
+.fxz-it[data-far]{opacity:calc(var(--pz-s,0) * var(--pz-s,0))}
+.conversation-sidebar[data-sx="0"] .fxz-it[data-far]{pointer-events:none}
+.fxz-ring{position:relative;display:block;width:46px;height:46px;border-radius:50%;padding:2.5px;box-sizing:border-box}
+.fxz-in{display:block;width:100%;height:100%;border-radius:50%;overflow:hidden;border:1.5px solid var(--background)}
+.fxz-in .flux-avatar{width:100%!important;height:100%!important;font-size:15px!important;border:0!important;box-shadow:none!important}
+.fxz-nm{display:block;width:62px;margin-inline-start:-8px;margin-top:3px;text-align:center;font-size:11px;line-height:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:calc(var(--pz-s,0) * var(--pz-s,0))}
+.fxz-plus{position:absolute;inset-inline-end:-3px;bottom:-3px;width:20px;height:20px;border-radius:50%;background:var(--primary,#7c5cff);color:#fff;display:grid;place-items:center;border:2px solid var(--background)}
+@media (prefers-reduced-motion:reduce){.fxz-it{transition:none}}
+`
+
+export function StoryHeader({ meName, meAvatar, myCount, order, archived, groups, viewed, people, avatars, officialId, onMine, onAdd, onOpen, onHold }: {
+  meName: string; meAvatar?: string | undefined; myCount: number
+  order: string[]; archived?: string[] | undefined; groups: Record<string, Item[]>; viewed: Set<string>
   people: Record<string, P>; avatars: Record<string, string>; officialId: string | null
-  onOpen: (id: string, index: number) => void
+  onMine: () => void; onAdd: () => void; onOpen: (id: string, index: number) => void; onHold?: ((id: string) => void) | undefined
 }) {
+  const lp = useLongPress()
+  const has = (id: string) => (groups[id] ?? []).length > 0
   const unseenAt = (id: string) => (groups[id] ?? []).findIndex(x => !viewed.has(x.id))
-  const ids = order.filter(id => (groups[id] ?? []).length).sort((a, b) => Number(unseenAt(a) < 0) - Number(unseenAt(b) < 0)).slice(0, 3)
-  if (!ids.length) return null
-  const first = ids[0]!
-  return <button type="button" className="fxz-chips" aria-label="القصص" onClick={() => { const i = unseenAt(first); onOpen(first, i < 0 ? 0 : i) }}>
-    {ids.map((id, i) => {
-      const close = (groups[id] ?? []).some(x => x.audience_mode === 'only')
-      return <span key={id} className="fxz-chip" style={{ zIndex: 3 - i, background: close ? CLOSE : unseenAt(id) < 0 ? SEEN : UNSEEN }}>
-        <span>{id === officialId ? <OfficialAvatar size={22} /> : <Avatar name={nm(people[id])} src={avatars[id]} />}</span>
-      </span>
-    })}
-  </button>
+  const others = order.filter(has).sort((a, b) => Number(unseenAt(a) < 0) - Number(unseenAt(b) < 0))
+  const arch = (archived ?? []).filter(has)
+  type It = { key: string; ring: string; inner: React.ReactNode; label: string; click: () => void; hold?: (() => void) | undefined; badge?: React.ReactNode; dim?: boolean; ci: number }
+  const mk = (id: string, ci: number, dim: boolean): It => {
+    const first = unseenAt(id), close = (groups[id] ?? []).some(x => x.audience_mode === 'only'), off = id === officialId
+    return { key: id, ring: close ? CLOSE : first < 0 ? SEEN : UNSEEN, inner: off ? <OfficialAvatar size={40} /> : <Avatar name={nm(people[id])} src={avatars[id]} />, label: off ? 'FLUX' : nm(people[id]), click: () => onOpen(id, first < 0 ? 0 : first), hold: onHold && !off ? () => onHold(id) : undefined, dim, ci }
+  }
+  const items: It[] = [
+    { key: 'me', ring: myCount ? UNSEEN : 'transparent', inner: <Avatar name={meName} src={meAvatar} />, label: 'حالتي', click: myCount ? onMine : onAdd, ci: -1,
+      badge: <i className="fxz-plus" onClick={e => { e.stopPropagation(); onAdd() }}><Plus size={12} /></i> },
+    ...others.map((id, k) => mk(id, k < 3 ? k : -1, false)),
+    ...arch.map(id => mk(id, -1, true)),
+  ]
+  return <div className="fxz-sh" aria-label="القصص">
+    <style>{HEAD_CSS}</style>
+    {items.map((it, i) => <button type="button" key={it.key} className="fxz-it" data-far={it.ci < 0 ? '1' : undefined} onClick={it.click} {...(it.hold ? lp(it.hold) : {})} aria-label={it.label}
+      style={{ ['--i' as string]: i, ['--ci' as string]: Math.max(0, it.ci), zIndex: 40 - i, ...(it.dim ? { filter: 'saturate(.5)' } : {}) }}>
+      <span className="fxz-ring" style={{ background: it.ring }}><span className="fxz-in">{it.inner}</span>{it.badge}</span>
+      <small className="fxz-nm">{it.label}</small>
+    </button>)}
+  </div>
 }
 
 /* Close friends: my private list. A story sent to them is only seen by them (green ring). */
