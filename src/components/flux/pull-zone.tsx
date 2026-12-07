@@ -14,9 +14,9 @@ const RS = SEARCH_H + STORIES_H // الحالة "القصص مفتوحة"
 const CSS = `
 .fxz-scroll{overscroll-behavior-y:contain}
 .fxz{height:calc(var(--pz-s3,0) * var(--ah,0px));overflow:hidden}
-.fxz-search{overflow:hidden;height:calc(var(--pz-s1,1) * var(--sf-h,48px));opacity:var(--pz-s1,1);contain:layout paint}
+.fxz-search{overflow:hidden;height:calc(var(--pz-s1,0) * var(--sf-h,48px));opacity:var(--pz-s1,0);contain:layout paint}
 .fxz-search[data-force="1"]{height:var(--sf-h,48px)!important;opacity:1!important;transition:height .2s ease}
-.fxz-search .search-field{transform:translate3d(0,calc((1 - var(--pz-s1,1)) * -14px),0)}
+.fxz-search .search-field{transform:translate3d(0,calc((1 - var(--pz-s1,0)) * -14px),0)}
 .fxz-arch-wrap{position:relative;display:flow-root}
 .fxz-arch-ic{border-radius:50%!important;background:var(--primary)!important;color:var(--primary-foreground,#fff)!important}
 .fxz-bar{position:absolute;inset:0;z-index:2;display:flex;align-items:center;gap:12px;padding:0 18px;color:var(--foreground);font-weight:700;font-size:14.5px;pointer-events:none;opacity:0;background:var(--secondary);transition:background .16s,color .16s}
@@ -93,7 +93,6 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
     let lastY = 0, lastT = 0, vy = 0
     const detach = () => {
       if (!g?.tgt) return
-      g.tgt.removeEventListener('touchmove', tm as EventListener)
       g.tgt.removeEventListener('touchend', te as EventListener)
       g.tgt.removeEventListener('touchcancel', te as EventListener)
     }
@@ -109,7 +108,6 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
       measure()
       g = { x0: t?.clientX ?? 0, y0: t?.clientY ?? 0, R0: R, mode: e.touches.length === 1 && atTop() ? 'idle' : 'no', tgt: e.target }
       vy = 0; lastY = t?.clientY ?? 0; lastT = performance.now()
-      g.tgt?.addEventListener('touchmove', tm as EventListener, { passive: false })
       g.tgt?.addEventListener('touchend', te as EventListener, { passive: true })
       g.tgt?.addEventListener('touchcancel', te as EventListener, { passive: true })
     }
@@ -133,6 +131,9 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
     }
     const te = () => finish()
     host.addEventListener('touchstart', ts, { passive: true })
+    host.addEventListener('touchmove', tm, { passive: false }) // ثابت من أول ما الشاشة تفتح: عشان المتصفح يسمح بمنع السكرول/الريفريش
+    host.addEventListener('touchend', te, { passive: true })
+    host.addEventListener('touchcancel', te, { passive: true })
 
     // ماوس/تراكباد: لفة لفوق وإنت في الأول بتفتح القصص
     const wheel = (e: WheelEvent) => { if (e.deltaY < -20 && R < RS - 1 && atTop()) { if (e.cancelable) e.preventDefault(); springR(RS) } }
@@ -146,6 +147,7 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
     return () => {
       ro.disconnect(); stopSpring(); detach()
       c.removeEventListener('scroll', onScroll); c.removeEventListener('wheel', wheel); host.removeEventListener('touchstart', ts)
+      host.removeEventListener('touchmove', tm); host.removeEventListener('touchend', te); host.removeEventListener('touchcancel', te)
       for (const k of ['--pz-s1', '--pz-s2', '--pz-s3', '--ah', '--sf-h', '--sr-h']) host.style.removeProperty(k)
       for (const k of ['data-sx', 'data-bar', 'data-ready']) host.removeAttribute(k)
     }
