@@ -13,7 +13,10 @@ const CSS = `
 
 const ease = (t: number) => 1 - Math.pow(1 - t, 3)
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
-const STORY_PULL = 56 // مسافة السحب اللي بتفرد القصص (قصيرة)، والأرشيف بياخد طول صفه
+const STORY_PULL = 64 // مسافة السحب اللي بتفرد القصص (قصيرة)، والأرشيف بياخد طول صفه
+// نابض أسرع من نابض الملف الشخصي: بيرجع في حوالي ثلث ثانية وبارتداد خفيف جداً
+const K = 520, C = 2 * Math.sqrt(K) * 0.88
+const rubber = (d: number) => d <= STORY_PULL ? d : STORY_PULL + 14 * (1 - Math.exp(-(d - STORY_PULL) / 70))
 
 export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLElement | null>; children?: ReactNode }) {
   const zRef = useRef<HTMLDivElement>(null)
@@ -23,18 +26,28 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
     const host = (c.closest('.conversation-sidebar') as HTMLElement | null) ?? c
     let H = z.offsetHeight
     c.scrollTop = H
-    let touching = false, idle = 0, raf = 0, animating = false, sraf = 0, vraf = 0
+    let touching = false, idle = 0, raf = 0, animating = false, vraf = 0
     let sOpen = false, sVal = 0
 
     const setS = (v: number) => { sVal = v; host.style.setProperty('--pz-s', v.toFixed(3)); host.setAttribute('data-sx', v > 0.5 ? '1' : '0') }
     setS(0)
-    const animS = (to: number) => {
-      cancelAnimationFrame(sraf)
-      sOpen = to > 0.5
-      const from = sVal, t0 = performance.now(), dur = 300
-      const step = (now: number) => { const k = Math.min(1, (now - t0) / dur); setS(from + (to - from) * ease(k)); if (k < 1) sraf = requestAnimationFrame(step) }
-      sraf = requestAnimationFrame(step)
+    // القايمة كلها بتنزل مع إصبعك (transform بس، من غير layout) وبترجع بنابض
+    let tyVal = 0
+    const setTy = (v: number) => { tyVal = v; c.style.transform = Math.abs(v) < 0.05 ? '' : `translate3d(0,${v.toFixed(2)}px,0)`; c.style.willChange = v ? 'transform' : '' }
+    const springs = new Map<string, number>()
+    const spring = (name: string, from: number, to: number, v0: number, apply: (x: number) => void, done?: () => void) => {
+      const old = springs.get(name); if (old) cancelAnimationFrame(old)
+      let x = from, v = v0, last = performance.now()
+      const step = (now: number) => {
+        let dt = Math.min(0.05, (now - last) / 1000); last = now
+        while (dt > 0) { const h = Math.min(dt, 1 / 240); v += (-K * (x - to) - C * v) * h; x += v * h; dt -= h }
+        if (Math.abs(x - to) < 0.002 * (Math.abs(to - from) || 1) && Math.abs(v) < 0.05) { springs.delete(name); apply(to); done?.(); return }
+        apply(x); springs.set(name, requestAnimationFrame(step))
+      }
+      springs.set(name, requestAnimationFrame(step))
     }
+    const animS = (to: number) => { sOpen = to > 0.5; spring('s', sVal, to, 0, setS) }
+    const releaseTy = () => { if (Math.abs(tyVal) > 0.05) spring('ty', tyVal, 0, 0, setTy) }
     const publish = () => {
       vraf = 0
       H = z.offsetHeight
@@ -48,7 +61,7 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
       stop()
       const from = c.scrollTop, dist = to - from
       if (Math.abs(dist) < 1) return
-      const dur = Math.min(380, 200 + Math.abs(dist) * 1.2)
+      const dur = Math.min(280, 150 + Math.abs(dist) * 0.9)
       const t0 = performance.now()
       animating = true
       const step = (now: number) => {
@@ -92,13 +105,15 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
       if (e.cancelable) e.preventDefault()
       const d = Math.max(0, dy - 8)
       lastD = d
+      for (const n of ['s', 'ty']) { const id = springs.get(n); if (id) { cancelAnimationFrame(id); springs.delete(n) } }
       setS(clamp(d / STORY_PULL))
       const extra = Math.max(0, d - STORY_PULL)
-      if (z.offsetHeight > 0) c.scrollTop = Math.max(0, z.offsetHeight - extra * 0.85)
+      if (z.offsetHeight > 0) { c.scrollTop = Math.max(0, z.offsetHeight - extra * 0.85); setTy(Math.min(d, STORY_PULL)) } // بعد ما القصص تتفرد، الأرشيف بيظهر بسكرول حقيقي
+      else setTy(rubber(d))
     }
     const up = () => {
       touching = false
-      if (g?.mode === 'pull') animS(lastD > STORY_PULL * 0.55 ? 1 : 0)
+      if (g?.mode === 'pull') { animS(lastD > STORY_PULL * 0.5 ? 1 : 0); releaseTy() }
       g = null
       window.clearTimeout(idle); idle = window.setTimeout(settle, 140)
     }
@@ -130,7 +145,7 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
     })
     ro.observe(z)
     return () => {
-      ro.disconnect(); stop(); window.clearTimeout(idle); cancelAnimationFrame(vraf); cancelAnimationFrame(sraf)
+      ro.disconnect(); stop(); window.clearTimeout(idle); cancelAnimationFrame(vraf); springs.forEach(id => cancelAnimationFrame(id)); c.style.transform = ''; c.style.willChange = ''
       c.removeEventListener('scroll', onScroll); c.removeEventListener('touchstart', ts); c.removeEventListener('touchmove', tm)
       c.removeEventListener('touchend', up); c.removeEventListener('touchcancel', up); c.removeEventListener('wheel', wheel)
       host.style.removeProperty('--pz-s'); host.style.removeProperty('--pz-a'); host.removeAttribute('data-sx')
