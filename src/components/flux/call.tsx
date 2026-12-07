@@ -156,7 +156,6 @@ const send = useCallback((msg: Signal) => {
   // load TURN servers once the user is known (cached for 15 minutes)
   useEffect(() => { if (userId) void refreshIce() }, [userId])
 
-
   // Incoming ring inbox
   useEffect(() => {
     if (!userId) return
@@ -318,7 +317,6 @@ void notifyCall({ data: { to, kind: k } }).catch(() => undefined)
     window.addEventListener('keydown', unlock, { once: true })
     return () => { window.removeEventListener('pointerdown', unlock); window.removeEventListener('keydown', unlock) }
   }, [])
-
 
   useEffect(() => {
     window.clearInterval(ringTimer.current); ringTimer.current = undefined

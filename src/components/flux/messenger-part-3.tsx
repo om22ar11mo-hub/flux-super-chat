@@ -109,7 +109,6 @@ async function sendText() {
   setMessages(prev => [...prev, optimisticMsg])
   setReplyTo(null)
 
-
   // 2. الرفع في السيرفر في الخلفية مع تمرير convId لسياسة الأمان RLS
   try {
     const up = await uploadMedia(file, user.id, convId, 'attachments', pct => reportUpload(tempId, pct))

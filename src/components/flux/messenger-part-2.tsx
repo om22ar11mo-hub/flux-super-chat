@@ -217,7 +217,6 @@ export function useMessengerPart2(prev: Part1) {
   }, [user?.id])
 
 
-
   // the message box grows with the text (like WhatsApp), up to a limit
   useEffect(() => { const t = taRef.current; if (t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 140) + 'px' } }, [input])
 
@@ -379,7 +378,7 @@ useEffect(() => {
       if (fresh.length) setMentionIds(ids => [...ids, ...fresh])
     }
   }
-prevCount.current = messages.length
+  prevCount.current = messages.length
 }, [messages])
  // eslint-disable-line react-hooks/exhaustive-deps
 useEffect(() => { prevCount.current = 0; isNearBottomRef.current = true; setShowDown(false); setNewBelow(0) }, [selectedId])
