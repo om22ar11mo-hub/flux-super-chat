@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
 
 /* سحبة واحدة متصلة زي تليجرام (فيديو + صور المستخدم)، بالترتيب:
    1) البحث بينزل (0 إلى SEARCH_H). لو سبت قبل القصص بيرجع يتخبّى.
@@ -35,7 +35,8 @@ const K = 460, C = 2 * Math.sqrt(K) * 0.86 // نابض سريع بارتداد �
 
 export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLElement | null>; children?: ReactNode }) {
   const zRef = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
+  // useEffect مش useLayoutEffect: الحاوية (الأب) بتتربط بعد الأبناء، فوقت layout effect بتبقى لسه null والكود كان بيطلع من غير ما يشتغل (ده كان السبب الأساسي في إن السحبة ما بتشتغلش أول ما الشاشة تفتح)
+  useEffect(() => {
     const c = scrollRef.current, z = zRef.current
     if (!c || !z) return
     const host = (c.closest('.conversation-sidebar') as HTMLElement | null) ?? c
