@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { supabase } from '@/integrations/supabase/client'
+import type { FolderLock } from '@/lib/flux/folder-lock'
 
 /* مجلدات المحادثات (متخزنة في Supabase، جدول chat_folders) */
-export type Folder = { id: string; name: string; conv_ids: string[]; position: number }
+export type Folder = { id: string; name: string; conv_ids: string[]; position: number; lock: FolderLock | null }
 
 type Q = { select: (c?: string) => Q; insert: (v: unknown) => Q; update: (v: unknown) => Q; delete: () => Q; eq: (k: string, v: string) => Q; order: (k: string) => Q; single: () => Q; then: (f: (r: { data: unknown; error: { message: string } | null }) => void) => void }
 const db = () => (supabase as unknown as { from: (t: string) => Q }).from('chat_folders')
@@ -14,8 +15,10 @@ const set = (v: Folder[]) => { state = v; listeners.forEach(f => f()) }
 const run = (q: Q) => new Promise<{ data: unknown; error: { message: string } | null }>(res => q.then(res))
 
 async function load(uid: string) {
-  const r = await run(db().select('id,name,conv_ids,position').eq('user_id', uid).order('position'))
-  if (!r.error) { loadedFor = uid; set(((r.data ?? []) as Folder[]).map(f => ({ ...f, conv_ids: f.conv_ids ?? [] }))) }
+  // لو عمود القفل لسه مش موجود نرجع للقراءة القديمة عشان المجلدات ما تختفيش
+  let r = await run(db().select('id,name,conv_ids,position,lock').eq('user_id', uid).order('position'))
+  if (r.error) r = await run(db().select('id,name,conv_ids,position').eq('user_id', uid).order('position'))
+  if (!r.error) { loadedFor = uid; set(((r.data ?? []) as Partial<Folder>[]).map(f => ({ ...f, conv_ids: f.conv_ids ?? [], lock: f.lock ?? null }) as Folder)) }
 }
 
 export function useFolders(uid: string | undefined) {
@@ -29,7 +32,7 @@ export function useFolders(uid: string | undefined) {
     if (r.error) return { error: r.error.message.includes('max 10') ? 'أقصى حد 10 مجلدات' : r.error.message }
     await load(uid); return { error: null }
   }, [uid])
-  const patch = useCallback(async (id: string, v: Partial<Pick<Folder, 'name' | 'conv_ids' | 'position'>>) => {
+  const patch = useCallback(async (id: string, v: Partial<Pick<Folder, 'name' | 'conv_ids' | 'position' | 'lock'>>) => {
     set(state.map(f => f.id === id ? { ...f, ...v } : f))
     const r = await run(db().update(v).eq('id', id))
     if (r.error) reload()
