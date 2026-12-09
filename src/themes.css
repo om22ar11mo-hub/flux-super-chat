@@ -593,3 +593,33 @@ html .profile-avatar > svg {
   font-weight: 600;
   margin-top: 8px;
 }
+
+/* ===== أداء وسلاسة =====
+   التغبيش الحي (backdrop-filter) على كل صف محادثة وكل فقاعة رسالة وكل خانة كتابة كان بيتحسب من جديد
+   مع كل سكرول وكل حرف وكل حركة سحب، وده كان سبب التقل. شلناه من العناصر المتكررة والصغيرة،
+   وسبناه بس على الأسطح الكبيرة الوحيدة (الهيدر والشريط السفلي والشريط الجانبي). */
+html[data-theme] .contact-row,
+html[data-theme] .message-bubble,
+html[data-theme] .filter-bar button,
+html[data-theme] .header-actions .icon-button,
+html[data-theme] .composer > .icon-button,
+html[data-theme] .composer-input,
+html[data-theme] .search-field,
+html[data-theme] .field input,
+html[data-theme] .field textarea,
+html[data-theme] .profile-card,
+html[data-theme] .metric,
+html[data-theme] .admin-report-row,
+html[data-theme] .admin-table-row,
+html[data-theme] .admin-content-row,
+html[data-theme] .audit-row > div,
+html[data-theme] .attachment-panel {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* الصف بيتعزل: لما القايمة تتحرك (سحب الستوري) المتصفح مش بيعيد حساب جواه */
+html[data-theme] .contact-row { contain: layout style; }
+html[data-theme] .message-bubble { contain: layout style; }
+/* بدون تأخير اللمس */
+html[data-theme] button, html[data-theme] .contact-row { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (prefers-reduced-motion: reduce) { html[data-theme] * { scroll-behavior: auto !important; } }
