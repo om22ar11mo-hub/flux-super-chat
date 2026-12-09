@@ -29,6 +29,7 @@ import { DeletedMessagesPanel, useDeletedFeature } from '@/components/flux/delet
 import { PowerPanel, MessageLookPanel, AutoDownloadPanel } from '@/components/flux/settings-extras'
 import { ProfileHero } from '@/components/flux/profile-hero'
 import { FoldersPanel } from '@/components/flux/folders-panel'
+import { GateSheet } from '@/components/flux/folder-lock'
 import { AccountQrSheet } from '@/components/flux/account-qr'
 import { StoragePanel } from '@/components/flux/storage-panel'
 import { VerifyRequestPanel } from '@/components/flux/verify-request'
@@ -62,6 +63,7 @@ function SettingsPage() {
   const [uid, setUid] = useState(''); const [email, setEmail] = useState(''); const [created, setCreated] = useState('')
   const [busy, setBusy] = useState(false)
   const [armed, setArmed] = useState(false)
+  const [restoreGate, setRestoreGate] = useState(false)
   useEffect(() => { const t = window.setTimeout(() => setArmed(true), 450); return () => window.clearTimeout(t) }, [])
   const [supportOpen, setSupportOpen] = useState(false)
   const [p, setP] = useState({ display_name: '', username: '', bio: '', public_id: '', avatar: '' })
@@ -148,7 +150,8 @@ const open = (id: string) => { void navigate({ to: '/settings', search: { sectio
 
     {section === 'chats' && <Section id="chats" icon={MessageCircle} title={tr('acct_chats')}>
       <div className="acct-line"><span>{prefs.hidden.length} {tr('hidden_count')} · {prefs.archived.length} {tr('archived_count')}</span></div>
-      <button type="button" className="acct-ghost" disabled={!prefs.hidden.length && !prefs.archived.length} onClick={() => { prefs.hidden.forEach(id => toggle('hidden', id, false)); prefs.archived.forEach(id => toggle('archived', id, false)); toast.success(tr('done')) }}><ArchiveRestore size={16} />{tr('restore_chats')}</button>
+      <button type="button" className="acct-ghost" disabled={!prefs.hidden.length && !prefs.archived.length} onClick={() => setRestoreGate(true)}><ArchiveRestore size={16} />{tr('restore_chats')}</button>
+      {restoreGate && uid && <GateSheet uid={uid} title="تأكيد قبل الاسترجاع" onClose={() => setRestoreGate(false)} onPass={() => { setRestoreGate(false); prefs.hidden.forEach(id => toggle('hidden', id, false)); prefs.archived.forEach(id => toggle('archived', id, false)); toast.success(tr('done')) }} />}
       </Section>}
 
     {section === 'accounts' && <Section id="accounts" icon={Users} title="الحسابات"><AccountsList /></Section>}
