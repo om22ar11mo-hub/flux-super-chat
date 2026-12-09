@@ -11,6 +11,8 @@ import { NewPeopleStrip } from './new-people'
 import { StoryCircles, StoryHeader } from './story-circles'
 import { chatSelect, useChatSelect } from './chat-select'
 import { useFolders } from '@/lib/flux/folders'
+import { lockedConvIds, useUnlockedFolders } from '@/lib/flux/folder-lock'
+import { FolderUnlockSheet } from './folder-lock'
 import { FolderJump, folderJump, useFolderJumpOpen } from './folder-jump'
 import { Sheet } from './overlays'
 import { PullZone } from './pull-zone'
@@ -41,7 +43,13 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
   const openSearch = () => { setTab('chats'); setSearchOn(true) }
   const hideStory = (id: string) => { const key = 'story:' + id; setStoryMenu(null); if (m.vault.hasPassword) { void m.vault.hide(key); toast.success('اتخفت القصص. هتلاقيها في المنطقة المخفية', { duration: 6000 }) } else { m.setPendingHide(key); m.setVaultOpen(true) } }
   const contentRef = useRef<HTMLDivElement>(null)
-  const { folders } = useFolders(user?.id)
+  const { folders, patch: patchFolder } = useFolders(user?.id)
+  const unlockedF = useUnlockedFolders()
+  const [unlockFor, setUnlockFor] = useState<string | null>(null)
+  const lockedIds = lockedConvIds(folders, unlockedF)
+  // أي تبويب مجلد مقفول بيطلب الفتح الأول؛ ولو اتقفل وانت جواه بنرجّعك لكل المحادثات
+  const pickFilter = (id: string) => { const fo = id.startsWith('folder:') ? folders.find(x => x.id === id.slice(7)) : undefined; if (fo?.lock && !unlockedF.has(fo.id)) setUnlockFor(fo.id); else setFilter(id) }
+  useEffect(() => { if (filter.startsWith('folder:')) { const fo = folders.find(x => x.id === filter.slice(7)); if (fo?.lock && !unlockedF.has(fo.id)) setFilter('all') } }, [filter, folders, unlockedF]) // eslint-disable-line react-hooks/exhaustive-deps
   const officialId = useOfficialId()
   const vp = useViewPrefs()
   // the official FLUX chat can be hidden, but it comes back by itself when it has something unread
@@ -56,7 +64,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
   if (!user) return null
   return <>
     <ParentalRequestBanner uid={user.id} />
-    <IncomingBanner muted={[...prefs.muted, ...vault.hidden]}
+    <IncomingBanner muted={[...prefs.muted, ...vault.hidden, ...lockedIds]}
       resolve={d => {
         if (d.kind === 'flux') return { title: 'FLUX ✔', body: d.body }
         if (d.kind === 'support') return { title: 'فريق الدعم', body: d.body }
@@ -85,7 +93,8 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
         <button type="button" className="fx-row" style={{ padding: '12px 14px', borderRadius: 14, border: 0, background: 'var(--glass)', color: 'inherit', textAlign: 'start' }} onClick={() => { m.togglePref('archived', 'story:' + storyMenu); setStoryMenu(null) }}>{prefs.archived.includes('story:' + storyMenu) ? 'إلغاء الأرشفة' : 'أرشفة القصص'}</button>
       </div>
     </Sheet>}
-    {jump && <FolderJump folders={folders} filter={filter} onPick={id => { folderJump.close(); setTab('chats'); setFilter(id); setSelectedId(null) }} onClose={() => folderJump.close()} />}
+    {unlockFor && user && (() => { const fo = folders.find(x => x.id === unlockFor); return fo ? <FolderUnlockSheet uid={user.id} folder={fo} onResetLock={l => patchFolder(fo.id, { lock: l })} onUnlocked={() => { setUnlockFor(null); setTab('chats'); setFilter(`folder:${fo.id}`); setSelectedId(null) }} onClose={() => setUnlockFor(null)} /> : null })()}
+    {jump && <FolderJump folders={folders} filter={filter} onPick={id => { folderJump.close(); setTab('chats'); pickFilter(id); setSelectedId(null) }} onClose={() => folderJump.close()} />}
     <aside className={`conversation-sidebar ${selected ? 'has-selection' : ''}`}>
       {sel.active && <ChatSelectBar uid={user.id} prefs={prefs} togglePref={m.togglePref} convs={convs} deleteChatForMe={m.deleteChatForMe} />}
       <header className="sidebar-header" style={sel.active ? { display: 'none' } : undefined}>
@@ -115,7 +124,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
         </div>
         {tab === 'chats' && <>
           <div className="fxz-search" data-force={searchOn || search.trim() ? '1' : '0'}><div className="search-field"><Search size={17} /><input id="chat-search" placeholder={tr('search_chats')} aria-label={tr('search_chats')} value={search} onChange={e => setSearch(e.target.value)} onBlur={() => { if (!search.trim()) setSearchOn(false) }} /></div></div>
-          <div className="filter-bar">{[{ id: 'all', label: tr('filter_all') }, { id: 'unread', label: tr('filter_unread') }, { id: 'favorites', label: tr('filter_favorites') }, { id: 'groups', label: tr('filter_groups') }, { id: 'archived', label: tr('filter_archived') }, ...folders.map(fo => ({ id: `folder:${fo.id}`, label: fo.name }))].map(f => <Button variant="ghost" key={f.id} className={filter === f.id ? 'selected' : ''} onClick={() => setFilter(f.id)}>{f.label}</Button>)}</div>
+          <div className="filter-bar">{[{ id: 'all', label: tr('filter_all') }, { id: 'unread', label: tr('filter_unread') }, { id: 'favorites', label: tr('filter_favorites') }, { id: 'groups', label: tr('filter_groups') }, { id: 'archived', label: tr('filter_archived') }, ...folders.map(fo => ({ id: `folder:${fo.id}`, label: fo.lock ? `🔒 ${fo.name}` : fo.name }))].map(f => <Button variant="ghost" key={f.id} className={filter === f.id ? 'selected' : ''} onClick={() => pickFilter(f.id)}>{f.label}</Button>)}</div>
         </>}
       </header>
 
@@ -135,7 +144,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
             <ChevronLeft size={17} />
           </Button>}
           <AdminInboxRow uid={user.id} />
-          <PushManager userId={user.id} muted={[...prefs.muted, ...vault.hidden]} onAi={() => setShowAi(true)} />
+          <PushManager userId={user.id} muted={[...prefs.muted, ...vault.hidden, ...lockedIds]} onAi={() => setShowAi(true)} />
           {(vaultEntryOn || !vault.hasPassword) && <button type="button" className="vault-entry" onClick={() => { setPendingHide(null); setVaultOpen(true) }}>
             <span className="fx-ico"><Lock size={18} /></span>
             <span><b>المحادثات المخفية</b><small>{vault.hasPassword ? `${vault.hidden.length} محادثة · محمية بباسورد` : 'اعمل باسورد لإخفاء محادثاتك'}</small></span>

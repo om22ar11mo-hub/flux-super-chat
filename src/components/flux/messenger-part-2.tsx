@@ -6,6 +6,7 @@ import { signedUrl, peekSigned } from '@/lib/flux/media'
 import { isMentionOf } from './msg-extras'
 import { startAccountSync } from '@/lib/flux/accounts'
 import { useFolders } from '@/lib/flux/folders'
+import { useUnlockedFolders } from '@/lib/flux/folder-lock'
 import { startDeviceHeartbeat, getDeviceKey } from '@/lib/flux/device'
 import { startExtras } from './settings-extras'
 import { pendingMsgs, decorate, recentFor, hasPendingUpload, getThreadSnap, putThreadSnap } from '@/lib/flux/pending'
@@ -407,8 +408,17 @@ useEffect(() => { if (prevSel.current && prevSel.current !== selectedId && vault
 const isChannelReadOnly = !!selected?.communityId && (!!selected.channel || selected.writeMode === 'admins') && selected.ownerId !== user?.id && !adminConvs.has(selected.id)
 
 const { folders } = useFolders(user?.id)
+const unlockedFolders = useUnlockedFolders()
   const filtered = useMemo(() => {
   let list = convs.filter(c => !prefs.hidden.includes(c.id) && !vault.hidden.includes(c.id))
+  // محادثات المجلدات المقفولة بتختفي من كل مكان بره المجلد، وجوه المجلد بتظهر بس لما يتفتح
+  const lockedFs = folders.filter(f => f.lock)
+  if (lockedFs.length) {
+    const inLocked = new Set(lockedFs.flatMap(f => f.conv_ids))
+    const cur = filter.startsWith('folder:') ? lockedFs.find(f => f.id === filter.slice(7)) : undefined
+    const visible = new Set(cur && unlockedFolders.has(cur.id) ? cur.conv_ids : [])
+    list = list.filter(c => !inLocked.has(c.id) || visible.has(c.id))
+  }
   list = filter === 'archived' ? list.filter(c => prefs.archived.includes(c.id)) : list.filter(c => !prefs.archived.includes(c.id))
   if (filter === 'unread') list = list.filter(c => c.unread > 0)
   else if (filter === 'favorites') list = list.filter(c => c.favorite)
@@ -416,7 +426,7 @@ const { folders } = useFolders(user?.id)
   else if (filter.startsWith('folder:')) { const fo = folders.find(x => x.id === filter.slice(7)); list = fo ? list.filter(c => fo.conv_ids.includes(c.id)) : list }
   if (search.trim()) { const q = search.toLowerCase(); list = list.filter(c => convName(c).toLowerCase().includes(q)) }
   return [...list].sort((a, b) => (prefs.pinned.includes(b.id) ? 1 : 0) - (prefs.pinned.includes(a.id) ? 1 : 0))
-}, [convs, filter, search, prefs, vault.hidden, folders])
+}, [convs, filter, search, prefs, vault.hidden, folders, unlockedFolders])
 
   return { loadData, loadThread, messagesAreaRef, isNearBottomRef, handleScroll, prevCount, scrollDown, friends, incoming, convName, convAvatar, selected, prevSel, isChannelReadOnly, filtered }
 }

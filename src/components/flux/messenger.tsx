@@ -20,6 +20,8 @@ import { ReportSheet } from './report-sheet'
 import { TranslateSheet } from './translate'
 import { ProfileMenu } from './profile-menu'
 import { X } from 'lucide-react'
+import { useFolders } from '@/lib/flux/folders'
+import { lockedConvIds, useUnlockedFolders } from '@/lib/flux/folder-lock'
 import { CallOverlay } from './call'
 import { AppLock } from './app-lock'
 import { togglePinnedMessage, usePinnedMessages, MAX_PINNED_MESSAGES } from '@/lib/flux/pins'
@@ -58,6 +60,8 @@ function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
   const pinnedIds = usePinnedMessages(user?.id, selected?.id)
   const [trText, setTrText] = useState<string | null>(null)
   const [folderFor, setFolderFor] = useState<string | null>(null)
+  const { folders: allFolders } = useFolders(user?.id)
+  const lockedNow = lockedConvIds(allFolders, useUnlockedFolders())
   if (!user) return <main className="messenger-page loading-page" dir="rtl"><Logo large /></main>
 
   return (
@@ -67,7 +71,7 @@ function MessengerView({ m }: { m: Part1 & Part2 & Part3 }) {
     <MessengerChat m={m} />
 {showAi && <AiPanel name={label(me ?? undefined)} context={selected ? `محادثة: ${convName(selected)}\n` + messages.slice(-20).filter(m => m.kind === 'text').map(m => `${m.sender_id === user.id ? 'أنا' : label(people[m.sender_id])}: ${m.body}`).join('\n') : 'محادثات FLUX'} onClose={() => setShowAi(false)} />}
 
-    {!selected && <Dock items={tabs.map(t => ({ id: t.id, label: tr('tab_' + t.id), icon: t.icon }))} active={tab} badge={{ chats: convs.reduce((n, c) => n + (prefs.muted.includes(c.id) || vault.hidden.includes(c.id) ? 0 : c.unread), 0) }} onHold={id => { if (id === 'chats') folderJump.open() }} onChange={id => { setTab(id); setSelectedId(null) }} onAi={() => setShowAi(true)} meId={user.id} meName={label(me ?? undefined)} meSrc={avatars[user.id]} />}
+    {!selected && <Dock items={tabs.map(t => ({ id: t.id, label: tr('tab_' + t.id), icon: t.icon }))} active={tab} badge={{ chats: convs.reduce((n, c) => n + (prefs.muted.includes(c.id) || vault.hidden.includes(c.id) || lockedNow.includes(c.id) ? 0 : c.unread), 0) }} onHold={id => { if (id === 'chats') folderJump.open() }} onChange={id => { setTab(id); setSelectedId(null) }} onAi={() => setShowAi(true)} meId={user.id} meName={label(me ?? undefined)} meSrc={avatars[user.id]} />}
 
     {trText !== null && <TranslateSheet text={trText} onClose={() => setTrText(null)} />}
 
