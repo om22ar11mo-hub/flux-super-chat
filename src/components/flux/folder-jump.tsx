@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import { Archive, Folder, MessageCircle } from 'lucide-react'
+import { Archive, Folder, Lock, MessageCircle } from 'lucide-react'
+import { useUnlockedFolders } from '@/lib/flux/folder-lock'
 import type { Folder as FolderT } from '@/lib/flux/folders'
 
 let isOpen = false
@@ -11,9 +12,10 @@ export function useFolderJumpOpen() { return useSyncExternalStore(cb => { ls.add
 
 /** ضغطة مطوّلة على تبويب المحادثات: قايمة صغيرة فيها كل المجلدات. تسحب إصبعك على أي مجلد وترفع فيفتح (الدوك بيدير ده عن طريق data-fj)، أو تضغط عليه عادي. */
 export function FolderJump({ folders, filter, onPick, onClose }: { folders: FolderT[]; filter: string; onPick: (id: string) => void; onClose: () => void }) {
+  const unlocked = useUnlockedFolders()
   const items: { id: string; label: string; icon: typeof Folder; n?: number }[] = [
     { id: 'all', label: 'كل المحادثات', icon: MessageCircle },
-    ...folders.map(f => ({ id: `folder:${f.id}`, label: f.name, icon: Folder, n: f.conv_ids.length })),
+    ...folders.map(f => ({ id: `folder:${f.id}`, label: f.name, icon: f.lock ? Lock : Folder, ...(f.lock && !unlocked.has(f.id) ? {} : { n: f.conv_ids.length }) })),
     { id: 'archived', label: 'المؤرشفة', icon: Archive },
   ]
   return <div role="presentation" onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 9000 }}>
