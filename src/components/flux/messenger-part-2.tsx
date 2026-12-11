@@ -15,6 +15,7 @@ import { Person, sbx, Conv, label, friendlyBody, Friendship, Status, Community, 
 import type { Part1 } from './messenger-part-1'
 import { readReceiptsOn, syncPrivacy } from '@/lib/flux/privacy'
 import { rpcLoose } from '@/lib/flux/rpc'
+import { createSingleFlight } from '@/lib/flux/single-flight'
 
 const declinedSeen = new Set<string>()
 
@@ -24,8 +25,19 @@ export function useMessengerPart2(prev: Part1) {
 
 
 
-  const loadBusy = useRef(false)
-  const loadAgain = useRef(false)
+  const loadFails = useRef(0)
+  const retryTimer = useRef<number | undefined>(undefined)
+  const loadDataRef = useRef<() => Promise<void>>(async () => undefined)
+  const flight = useRef<{ uid: string; run: () => Promise<void> } | null>(null)
+  const peopleRef = useRef(people); peopleRef.current = people
+  const resubRef = useRef<(() => void) | null>(null)
+  /** A failed load must never blank the list: keep what is shown and try again a little later. */
+  const retryLoad = () => {
+    loadFails.current += 1
+    if (loadFails.current > 6) return
+    window.clearTimeout(retryTimer.current)
+    retryTimer.current = window.setTimeout(() => void loadDataRef.current(), Math.min(1000 * loadFails.current, 5000))
+  }
   /**
    * Load the chat list. Fast on purpose:
    *  - everything that does not depend on something else is asked at the same time (it was a long one-after-another chain),
@@ -34,13 +46,13 @@ export function useMessengerPart2(prev: Part1) {
    */
   const loadData = useCallback(async () => {
     if (!user) return
-    if (loadBusy.current) { loadAgain.current = true; return }
-    loadBusy.current = true
-    try { await runLoad(user.id) } finally {
-      loadBusy.current = false
-      if (loadAgain.current) { loadAgain.current = false; void loadData() }
+    // one load at a time; a load stuck on a dead connection (phone slept) is abandoned after 8 s instead of blocking every later refresh forever
+    if (!flight.current || flight.current.uid !== user.id) {
+      const uid0 = user.id
+      flight.current = { uid: uid0, run: createSingleFlight(isCurrent => runLoad(uid0, isCurrent), 8000) }
     }
-    async function runLoad(uid: string) {
+    await flight.current.run()
+    async function runLoad(uid: string, isCurrent: () => boolean) {
     void syncPrivacy(uid)
     void (async () => { try { await (supabase as unknown as { rpc: (f: string) => PromiseLike<unknown> }).rpc('flux_expire_suspensions') } catch { /* v6 SQL not installed yet */ } })()
     const savedP = savedRef.current ? Promise.resolve({ data: savedRef.current as string | null }) : supabase.rpc('start_flux_conversation', { peer: uid })
@@ -62,6 +74,10 @@ export function useMessengerPart2(prev: Part1) {
       rpcLoose('flux_room_counts', {}),
       sbx.from('message_reactions').select('message_id,user_id,emoji,created_at').order('created_at', { ascending: false }).limit(150),
     ])
+    if (!isCurrent()) return
+    // a failed request must not wipe the list (it used to show an empty / old list until the next event)
+    if (convRows.error || mine.error || lastMsgs.error) { retryLoad(); return }
+    loadFails.current = 0
     if (saved.data) savedRef.current = saved.data as string
     setViewedIds(prev => { const n = new Set((sv.data ?? []).map(x => x.status_id as string)); prev.forEach(x => n.add(x)); return n })
     const ids = (convRows.data ?? []).map(c => c.id)
@@ -76,6 +92,7 @@ export function useMessengerPart2(prev: Part1) {
     // `verified` comes from the v9 SQL; until it is installed the plain list is used
     let profs = await sbx.from('profiles').select('id,username,display_name,avatar_url,public_id,verified').in('id', [...personIds])
     if (profs.error) profs = await sbx.from('profiles').select('id,username,display_name,avatar_url,public_id').in('id', [...personIds])
+    if (!isCurrent()) return
     const vconv = new Set<string>(((vc.data ?? []) as { id: string }[]).map(x => x.id))
     const map: Record<string, Person> = {}
     const nick: Record<string, string> = {}
@@ -177,10 +194,12 @@ export function useMessengerPart2(prev: Part1) {
     Object.entries(paths).forEach(([cid, path]) => addAv('c:' + cid, path))
     setAvatars(prev => ({ ...prev, ...av }))
     if (pending.length) await Promise.all(pending)
+    if (!isCurrent()) return
     setAvatars(prev => JSON.stringify(prev) === JSON.stringify(av) ? prev : av)
     try { localStorage.setItem('flux-cache:' + uid, JSON.stringify({ convs: list, people: map, communities: commList, statuses: st.data ?? [], friendships: fr.data ?? [], avatars: av, at: Date.now() })) } catch { /* storage full or unavailable */ }
     }
   }, [user])
+  loadDataRef.current = loadData
 
 
   useEffect(() => { void loadData() }, [loadData])
@@ -280,9 +299,15 @@ useEffect(() => {
   useEffect(() => {
     if (!user) return
     let t: number | undefined; let tt: number | undefined
-    const later = () => { window.clearTimeout(t); t = window.setTimeout(() => void loadData(), 1200) }
+    const later = (ms = 1200) => { window.clearTimeout(t); t = window.setTimeout(() => void loadData(), ms) }
     const thread = () => { window.clearTimeout(tt); tt = window.setTimeout(() => { if (selectedRef.current) void loadThread(selectedRef.current) }, 120) }
-    const ch = supabase.channel(`flux-live-${user.id}-${Date.now()}`)
+    // events that happened while the connection was down are never replayed: after every re-connect, fetch what was missed
+    const catchUp = () => { void loadData(); if (selectedRef.current) void loadThread(selectedRef.current) }
+    let ch: ReturnType<typeof supabase.channel> | null = null
+    let seenSubscribed = false
+    const open = () => {
+    if (ch) void supabase.removeChannel(ch)
+    ch = supabase.channel(`flux-live-${user.id}-${Date.now()}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, payload => {
         const m = payload.new as Msg
         if (m.sender_id !== user.id && (m.conversation_id !== selectedRef.current || document.visibilityState !== 'visible')) window.dispatchEvent(new CustomEvent('flux:incoming', { detail: { id: m.id, kind: 'chat', convId: m.conversation_id, senderId: m.sender_id, body: m.body } }))
@@ -291,7 +316,19 @@ useEffect(() => {
           if (!(m.sender_id === user.id && hasPendingUpload(m.conversation_id))) setMessages(ms => ms.some(x => x.id === m.id) ? ms : [...ms, decorate(m)])
           if (m.sender_id !== user.id && document.visibilityState === 'visible') void markReadSrv(m.conversation_id, user.id)
         }
-        later()
+        // the chat list shows the new message right away; the full reload a moment later only corrects details
+        setConvs(cs => {
+          const i = cs.findIndex(c => c.id === m.conversation_id)
+          if (i < 0) return cs
+          const c = cs[i]!
+          const mineMsg = m.sender_id === user.id
+          const looking = m.conversation_id === selectedRef.current && document.visibilityState === 'visible'
+          const who = c.kind === 'group' && !mineMsg ? label(peopleRef.current[m.sender_id]) + ': ' : ''
+          const upd = { ...c, lastBody: who + friendlyBody(m.body), lastAt: m.created_at, lastMine: mineMsg, lastSeen: false, unread: mineMsg || looking ? 0 : (c.unread ?? 0) + 1 }
+          const next = [...cs.slice(0, i), upd, ...cs.slice(i + 1)]
+          return next.sort((a, b) => (b.self ? 1 : 0) - (a.self ? 1 : 0) || b.lastAt.localeCompare(a.lastAt))
+        })
+        later(250)
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, payload => {
         const m = payload.new as Msg
@@ -299,18 +336,26 @@ useEffect(() => {
         later()
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, thread)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, later)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, later)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'statuses' }, later)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'status_views' }, later)
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversation_members' }, later)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'friendships' }, () => later())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reactions' }, () => later())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'statuses' }, () => later())
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'status_views' }, () => later())
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'conversation_members' }, () => later())
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'conversation_members' }, payload => {
         const r = payload.new as { conversation_id: string; user_id: string }
         if (r.conversation_id === selectedRef.current && r.user_id !== user.id) thread()
-      }).subscribe()
+      }).subscribe(status => { if (status === 'SUBSCRIBED') { if (seenSubscribed) catchUp(); seenSubscribed = true } })
+    }
+    open()
+    resubRef.current = open
 
-    const poll = window.setInterval(() => { if (document.visibilityState === 'visible') thread() }, 3000)
-    return () => { window.clearTimeout(t); window.clearTimeout(tt); window.clearInterval(poll); void supabase.removeChannel(ch) }
+    const poll = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      thread()
+      // no live connection (weak signal / phone just woke): do not wait for an event that will never come
+      if (!supabase.realtime.isConnected()) void loadData()
+    }, 3000)
+    return () => { window.clearTimeout(t); window.clearTimeout(tt); window.clearInterval(poll); resubRef.current = null; if (ch) void supabase.removeChannel(ch) }
   }, [user, loadData, loadThread])
 
 
@@ -330,9 +375,13 @@ useEffect(() => {
   useEffect(() => {
     if (!user) return
     let last = 0
+    let hiddenAt = 0
     const vis = () => {
-      if (document.visibilityState !== 'visible') return
-      const now = Date.now(); if (now - last < 1500) return; last = now
+      if (document.visibilityState !== 'visible') { hiddenAt = Date.now(); return }
+      const now = Date.now(); if (now - last < 800) return; last = now
+      // after the phone slept the old socket is usually dead: open a fresh live connection (its first answer also fetches what was missed)
+      if ((hiddenAt && now - hiddenAt > 4000) || !supabase.realtime.isConnected()) resubRef.current?.()
+      hiddenAt = 0
       void loadData()
       const cid = selectedRef.current
       if (cid) { void loadThread(cid); void markReadSrv(cid, user.id).then(() => loadData()) }
