@@ -10,7 +10,7 @@ import { Avatar } from './primitives'
 
 const CSS = `
 .fxp-hero{display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:6px}
-.fxp-wrap{--p:0;--ty:0px;--sx:1;--sy:1;--op:1;--nn:0;position:relative;width:96px;transform:translate3d(0,var(--ty),0) scale(var(--sx),var(--sy));transform-origin:50% 0;opacity:var(--op);will-change:transform,opacity;backface-visibility:hidden}
+.fxp-wrap{--p:0;--ty:0px;--sx:1;--sy:1;--op:1;position:relative;width:96px;transform:translate3d(0,var(--ty),0) scale(var(--sx),var(--sy));transform-origin:50% 0;opacity:var(--op);will-change:transform,opacity;backface-visibility:hidden}
 .fxp-drop{position:relative;width:96px;height:96px;animation:fxpDrop .75s cubic-bezier(.2,.9,.25,1.15) both}
 .fxp-box{position:absolute;top:0;left:50%;overflow:hidden;border:0;padding:0;background:transparent;display:block;width:96px;height:96px;margin-left:-48px;border-radius:48px;transform-origin:50% 0;will-change:transform;box-shadow:var(--shadow),inset 0 0 0 1px rgba(255,255,255,.22);-webkit-tap-highlight-color:transparent;outline:0;background:#000;isolation:isolate}
 .fxp-box:focus,.fxp-box:focus-visible{outline:0}
@@ -18,7 +18,6 @@ const CSS = `
 .fxp-box .flux-avatar:has(img){background:#000!important}
 .fxp-box .flux-avatar img{width:100%;height:100%;object-fit:cover}
 .fxp-box::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(120% 90% at 28% 10%,rgba(255,255,255,.5),transparent 58%),linear-gradient(to top,rgba(255,255,255,.2),transparent 40%);opacity:calc(.32 + var(--p) * .68)}
-.fxp-neck{position:absolute;left:50%;bottom:90%;width:70%;height:90px;transform:translateX(-50%) scaleY(var(--nn,0));transform-origin:50% 100%;clip-path:polygon(38% 0,62% 0,100% 100%,0 100%);background:var(--fxp-bg,none) center/cover,linear-gradient(to top,color-mix(in srgb,var(--foreground) 30%,transparent),transparent);opacity:calc(var(--p) * 1.5);pointer-events:none}
 .fxp-cam{position:absolute;bottom:2px;inset-inline-end:2px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--prim-bg);color:var(--prim-fg);border:2px solid var(--background);transition:opacity .2s,transform .2s}
 .fxp-wrap[data-open="1"] .fxp-cam,.fxp-wrap[data-drag="1"] .fxp-cam{opacity:0;pointer-events:none;transform:scale(.6)}
 @keyframes fxpDrop{0%{transform:translateY(-34px) scale(.5,.85);opacity:0}55%{transform:translateY(5px) scale(1.07,.94);opacity:1}100%{transform:none;opacity:1}}
@@ -135,15 +134,14 @@ export function ProfileHero({ name, src, onPick, label, children }: { name: stri
       last = p
       // الصورة بتطلع لحافة الشاشة العلوية وتتحوّل لقطرة مغبشة وبعدين تختفي (زي تليجرام)
       const e = p * p * (3 - 2 * p)
-      const bell = Math.sin(p * Math.PI)
       const sc = 1 - 0.74 * e
       const fade = clampN((p - 0.82) / 0.18)
       wrap.style.setProperty('--p', p.toFixed(3))
       wrap.style.setProperty('--ty', `${(mode === 'closed' ? y - e * (T0 + 16) : 0).toFixed(1)}px`)
-      wrap.style.setProperty('--sx', (sc * (1 - 0.32 * bell)).toFixed(3))
-      wrap.style.setProperty('--sy', (sc * (1 + 0.55 * bell)).toFixed(3))
+      // same scale on both axes: the picture only shrinks and fades, it never stretches or leaves a second copy behind
+      wrap.style.setProperty('--sx', sc.toFixed(3))
+      wrap.style.setProperty('--sy', sc.toFixed(3))
       wrap.style.setProperty('--op', (1 - fade * fade * (3 - 2 * fade)).toFixed(3))
-      wrap.style.setProperty('--nn', bell.toFixed(3))
     }
     function onScroll() { if (!raf) raf = requestAnimationFrame(frame) }
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -197,7 +195,6 @@ export function ProfileHero({ name, src, onPick, label, children }: { name: stri
     <section className="acct-hero fxp-hero">
       <style>{CSS}</style>
       <div className="fxp-wrap" ref={wrapRef} data-open="0" data-drag="0" style={{ ['--fxp-bg' as string]: src ? `url("${src}")` : 'none' }}>
-        <div className="fxp-neck" aria-hidden />
         <div className="fxp-drop" ref={dropRef}>
           <button type="button" className="fxp-box" ref={boxRef} aria-label={label}
             onClick={() => { if (ctl.current?.isOpen()) ctl.current.close(); else onPick() }}>

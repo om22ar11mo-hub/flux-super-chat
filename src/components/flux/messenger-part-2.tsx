@@ -27,6 +27,7 @@ export function useMessengerPart2(prev: Part1) {
 
 
   const loadFails = useRef(0)
+  const threadSig = useRef({ cid: '', sig: '', at: 0 })
   const retryTimer = useRef<number | undefined>(undefined)
   const loadDataRef = useRef<() => Promise<void>>(async () => undefined)
   const flight = useRef<{ uid: string; run: () => Promise<void> } | null>(null)
@@ -245,7 +246,7 @@ export function useMessengerPart2(prev: Part1) {
 
 
   // the message box grows with the text (like WhatsApp), up to a limit
-  useEffect(() => { const t = taRef.current; if (t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 140) + 'px' } }, [input])
+  useEffect(() => { const t = taRef.current; if (t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 168) + 'px' } }, [input])
 
 
   // typing the vault password in the search box opens the hidden chats
@@ -271,6 +272,8 @@ useEffect(() => {
   }, [])
 
   const loadThread = useCallback(async (cid: string) => {
+    // the receipts query does not depend on the messages: run both at the same time (one round trip less on every refresh)
+    const membersP = Promise.resolve(sbx.from('conversation_members').select('user_id,receipt_read_at,delivered_at').eq('conversation_id', cid)) as Promise<{ data: { user_id: string; receipt_read_at?: string | null; last_read_at?: string | null; delivered_at?: string | null }[] | null; error?: unknown }>
     let r = await supabase.from('messages').select(msgCols.value).eq('conversation_id', cid).order('created_at', { ascending: false }).limit(200)
     if (r.error && isColErr(r.error) && msgCols.value !== MSG_COLS_BASE) { msgCols.value = MSG_COLS_BASE; r = await supabase.from('messages').select(msgCols.value).eq('conversation_id', cid).order('created_at', { ascending: false }).limit(200) }
     if (r.error) { loadErr(`تعذر تحميل الرسائل: ${r.error.message}`); return }
@@ -282,7 +285,7 @@ useEffect(() => {
     ]) : [{ data: [] as { message_id: string }[] }, { data: [] as Reaction[] }]
     // what others may see: receipt_read_at (v9 SQL). Without that column the old last_read_at is used.
     type ThreadMember = { user_id: string; receipt_read_at?: string | null; last_read_at?: string | null; delivered_at?: string | null }
-    let rm: { data: ThreadMember[] | null; error?: unknown } = await sbx.from('conversation_members').select('user_id,receipt_read_at,delivered_at').eq('conversation_id', cid)
+    let rm: { data: ThreadMember[] | null; error?: unknown } = await membersP
     const delivOk = !rm.error // the delivered_at column comes with the v14 SQL
     if (!delivOk) rm = await sbx.from('conversation_members').select('user_id,receipt_read_at').eq('conversation_id', cid)
     const viaReceipt = !rm.error
@@ -299,10 +302,15 @@ useEffect(() => {
     const finalList = [...shown, ...recent, ...waiting]
     // receipts off = you do not see anyone's "seen" either (same rule as WhatsApp)
     const readsNow = selfId.current && !readReceiptsOn(selfId.current) ? [] : (rm.data ?? []).filter(x => x.user_id !== selfId.current).map(x => (viaReceipt ? x.receipt_read_at : x.last_read_at) ?? '')
+    const delivNow = delivOk ? (rm.data ?? []).filter(x => x.user_id !== selfId.current).map(x => x.delivered_at ?? '') : null
+    // the background refresh runs every few seconds: if nothing changed, do not rebuild the whole message list (that was the heavy feeling)
+    const sig = JSON.stringify([finalList, g, readsNow, delivNow])
+    const prevSig = threadSig.current
+    if (prevSig.cid === cid && prevSig.sig === sig && Date.now() - prevSig.at < 20000) return
+    threadSig.current = { cid, sig, at: Date.now() }
     setMessages(finalList)
     setReactions(g)
     setReads(readsNow)
-    const delivNow = delivOk ? (rm.data ?? []).filter(x => x.user_id !== selfId.current).map(x => x.delivered_at ?? '') : null
     setDelivs(delivNow)
     if (selfId.current) putThreadSnap(selfId.current, cid, { messages: finalList, reactions: g, reads: readsNow, delivs: delivNow })
   }, [])
@@ -341,7 +349,7 @@ useEffect(() => {
           const next = [...cs.slice(0, i), upd, ...cs.slice(i + 1)]
           return next.sort((a, b) => (b.self ? 1 : 0) - (a.self ? 1 : 0) || b.lastAt.localeCompare(a.lastAt))
         })
-        later(250)
+        later(1500)
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'messages' }, payload => {
         const m = payload.new as Msg
@@ -362,9 +370,12 @@ useEffect(() => {
     open()
     resubRef.current = open
 
+    let tick = 0
     const poll = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return
-      thread()
+      // live connection up: the poll is only a safety net (every 9 s); connection down: every 3 s
+      tick += 1
+      if (!supabase.realtime.isConnected() || tick % 3 === 0) thread()
       // no live connection (weak signal / phone just woke): do not wait for an event that will never come
       if (!supabase.realtime.isConnected()) void loadData()
     }, 3000)
@@ -376,7 +387,7 @@ useEffect(() => {
     if (!selectedId || !user) return
     openLastRead.current = convs.find(c => c.id === selectedId)?.lastRead; setMentionIds([])
     const snap = getThreadSnap(user.id, selectedId) // last messages of this chat are shown at once; fresh ones replace them a moment later
-    setMessages(snap?.messages ?? []); setReactions(snap?.reactions ?? {}); setReads(snap?.reads ?? []); setDelivs(snap?.delivs === undefined ? [] : snap.delivs); setReplyTo(null); void loadThread(selectedId)
+    setMessages(snap?.messages ?? []); setReactions(snap?.reactions ?? {}); setReads(snap?.reads ?? []); setDelivs(snap?.delivs === undefined ? [] : snap.delivs); threadSig.current = { cid: '', sig: '', at: 0 }; setReplyTo(null); void loadThread(selectedId)
     const cid = selectedId; const uid = user.id
     setConvs(cs => cs.map(c => c.id === cid ? { ...c, unread: 0 } : c))
     if (document.visibilityState === 'visible') void markReadSrv(cid, uid).then(() => loadData())

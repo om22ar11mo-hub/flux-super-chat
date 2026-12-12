@@ -25,6 +25,7 @@ export function PresencePrivacy({ uid }: { uid: string }) {
   const [q, setQ] = useState('')
   const [ready, setReady] = useState(false)
   const [broken, setBroken] = useState(false)
+  const [diag, setDiag] = useState('')
 
   useEffect(() => {
     if (!uid) return
@@ -82,6 +83,17 @@ export function PresencePrivacy({ uid }: { uid: string }) {
     return (friends ?? []).filter(f => !s || f.name.toLowerCase().includes(s) || f.username.toLowerCase().includes(s))
   }, [friends, q])
 
+  async function check() {
+    setDiag('جاري الفحص…')
+    const msg = (e: { message?: string; code?: string }) => e.message || e.code || 'خطأ غير معروف'
+    const t = await db.rpc('flux_touch_presence')
+    if (t.error) { setDiag(`تسجيل الحضور فشل: ${msg(t.error)}`); return }
+    const r = await db.rpc('flux_presence_of', { peers: [uid] })
+    if (r.error) { setDiag(`قراءة الحضور فشلت: ${msg(r.error)}`); return }
+    const row = (r.data as { seen_at: string; is_online: boolean }[] | null)?.[0]
+    setDiag(row ? `شغالة ✓ (${row.is_online ? 'متصل' : 'مش متصل'})` : 'السيرفر رد لكن مفيش حضور ليك')
+  }
+
   if (!uid) return null
   const current = OPTIONS.find(o => o.id === mode)
   return <div className="fx-switch-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
@@ -95,6 +107,8 @@ export function PresencePrivacy({ uid }: { uid: string }) {
         </button>
       })}
     </div>
+    <button type="button" onClick={() => void check()} style={{ justifySelf: 'start', background: 'none', border: 0, color: 'var(--primary, #6d5dfc)', fontWeight: 600, cursor: 'pointer', padding: '2px 0' }}>فحص الخاصية</button>
+    {diag && <small className="subtle" dir="auto">{diag}</small>}
     {needsPeople && <div style={{ display: 'grid', gap: 6 }}>
       <small className="subtle">{mode === 'except' ? 'اختار الناس اللي ما يشوفوش آخر ظهورك' : 'اختار الناس اللي يشوفوا آخر ظهورك'}{picked.size ? ` (${picked.size})` : ''}</small>
       <input dir="auto" placeholder="دوّر بالاسم أو اسم المستخدم" value={q} onChange={e => setQ(e.target.value)} style={{ padding: '10px 12px', borderRadius: 12, border: '1px solid rgba(128,128,128,.3)', background: 'transparent', color: 'inherit' }} />

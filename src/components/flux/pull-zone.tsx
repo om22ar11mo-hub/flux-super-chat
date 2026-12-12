@@ -40,27 +40,39 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
     const c = scrollRef.current, z = zRef.current
     if (!c || !z) return
     const host = (c.closest('.conversation-sidebar') as HTMLElement | null) ?? c
+    // IMPORTANT for smoothness: a CSS variable changed on `host` makes the browser re-calculate the style of EVERY chat row
+    // under it, 60 times a second (that was the slow, jumpy pull). So the animated variables are written only on the header
+    // (search + stories) and on the archive row, which are the only places that read them.
+    const top = (host.querySelector('.sidebar-header') as HTMLElement | null) ?? host
     let R = 0, AH = 0, archKept = false, pulling = false
     let rraf = 0
+    const put = (() => {
+      const last = new Map<string, string>()
+      return (el: HTMLElement, k: string, v: string) => { const key = (el === z ? 'z' : 't') + k; if (last.get(key) === v) return; last.set(key, v); el.style.setProperty(k, v) }
+    })()
+    const putAttr = (() => {
+      const last = new Map<string, string>()
+      return (k: string, v: string) => { if (last.get(k) === v) return; last.set(k, v); host.setAttribute(k, v) }
+    })()
 
     const measure = () => {
       const kid = z.firstElementChild as HTMLElement | null
       AH = kid ? kid.offsetHeight : 0
-      host.style.setProperty('--ah', `${AH}px`)
+      put(z, '--ah', `${AH}px`)
     }
     const maxR = () => RS + AH
     const setR = (r: number) => {
       R = clamp(r, 0, maxR() + 14)
       const s3 = AH > 0 ? clamp((R - RS) / AH) : 0
-      host.style.setProperty('--pz-s1', clamp(R / SEARCH_H).toFixed(3))
-      host.style.setProperty('--pz-s2', clamp((R - SEARCH_H) / STORIES_H).toFixed(3))
-      host.style.setProperty('--pz-s3', s3.toFixed(3))
-      host.setAttribute('data-sx', R > SEARCH_H + STORIES_H * 0.5 ? '1' : '0')
-      host.setAttribute('data-bar', s3 > 0.001 && !archKept ? '1' : '0')
-      host.setAttribute('data-ready', AH > 0 && pulling && R >= RS + AH * 0.9 ? '1' : '0')
+      put(top, '--pz-s1', clamp(R / SEARCH_H).toFixed(3))
+      put(top, '--pz-s2', clamp((R - SEARCH_H) / STORIES_H).toFixed(3))
+      put(z, '--pz-s3', s3.toFixed(3))
+      putAttr('data-sx', R > SEARCH_H + STORIES_H * 0.5 ? '1' : '0')
+      putAttr('data-bar', s3 > 0.001 && !archKept ? '1' : '0')
+      putAttr('data-ready', AH > 0 && pulling && R >= RS + AH * 0.9 ? '1' : '0')
     }
-    host.style.setProperty('--sf-h', `${SEARCH_H}px`)
-    host.style.setProperty('--sr-h', `${STORIES_H}px`)
+    put(top, '--sf-h', `${SEARCH_H}px`)
+    put(top, '--sr-h', `${STORIES_H}px`)
     measure(); setR(0)
 
     const stopSpring = () => { if (rraf) cancelAnimationFrame(rraf); rraf = 0 }
@@ -149,7 +161,8 @@ export function PullZone({ scrollRef, children }: { scrollRef: RefObject<HTMLEle
       ro.disconnect(); stopSpring(); detach()
       c.removeEventListener('scroll', onScroll); c.removeEventListener('wheel', wheel); host.removeEventListener('touchstart', ts)
       host.removeEventListener('touchmove', tm); host.removeEventListener('touchend', te); host.removeEventListener('touchcancel', te)
-      for (const k of ['--pz-s1', '--pz-s2', '--pz-s3', '--ah', '--sf-h', '--sr-h']) host.style.removeProperty(k)
+      for (const k of ['--pz-s1', '--pz-s2', '--sf-h', '--sr-h']) top.style.removeProperty(k)
+      for (const k of ['--pz-s3', '--ah']) z.style.removeProperty(k)
       for (const k of ['data-sx', 'data-bar', 'data-ready']) host.removeAttribute(k)
     }
   }, [scrollRef])

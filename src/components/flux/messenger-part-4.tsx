@@ -1,5 +1,6 @@
 import { toast } from 'sonner'
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
+import { usePresenceMap } from '@/lib/flux/presence'
 import { IconButton, Avatar, AppMenu } from './primitives'
 import { Sparkles, Sun, Moon, Settings, Search, UserPlus, Plus, ChevronLeft, Lock, Bookmark, Radio, UsersRound, Pin, Star, CheckCheck, Check, MessageCircle, ShieldCheck, Type, Camera, Phone, Video, Archive, ArrowDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -61,6 +62,8 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
   }
   const firstDone = useFirstLoadDone()
   const [vaultEntryOn] = useVaultEntryVisible()
+  const presIds = useMemo(() => convs.filter(c => c.kind === 'direct' && !c.self && c.peer?.id).map(c => c.peer!.id).slice(0, 150), [convs])
+  const presMap = usePresenceMap(presIds)
   if (!user) return null
   return <>
     <ParentalRequestBanner uid={user.id} />
@@ -151,7 +154,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
           </button>}
           {!firstDone && !shown.length && <ChatListSkeleton />}
           <InboxList uid={user.id} show={filter === 'all' && !search.trim()} rows={shown.map((c, i) => ({ key: c.id, at: c.self ? '9999' : (c.lastAt || ''), node: <Button variant="ghost" key={c.id} className={`contact-row no-select ${selectedId === c.id ? 'selected' : ''} ${sel.ids.includes(c.id) ? 'selected-multi' : ''}`} onClick={() => { if (sel.active) chatSelect.toggle(c.id); else void openConv(c.id) }} {...lp(() => { if (sel.active) chatSelect.toggle(c.id); else setRowMenu(c) })}>
-            {c.self ? <span className="flux-avatar avatar-0 saved-avatar"><Bookmark /></span> : <span className="fx-avlp" {...avLp(c)}><Avatar name={convName(c)} color={i} src={convAvatar(c)} />{sel.ids.includes(c.id) && <i className="fx-selchk">✓</i>}</span>}
+            {c.self ? <span className="flux-avatar avatar-0 saved-avatar"><Bookmark /></span> : <span className="fx-avlp" {...avLp(c)}><Avatar name={convName(c)} color={i} src={convAvatar(c)} presence={c.kind === 'direct' && c.peer?.id ? presMap.get(c.peer.id) : undefined} />{sel.ids.includes(c.id) && <i className="fx-selchk">✓</i>}</span>}
             <div className="contact-copy">
               <span className="contact-name"><VName name={convName(c)} verified={c.verified} />{c.kind === 'group' && (c.channel ? <Radio size={13} /> : <UsersRound size={13} />)}</span>
               <span className="contact-excerpt">{c.lastMine && (c.lastDelivered === false ? <Check size={15} className="fx-tick" /> : <CheckCheck size={15} className={`fx-tick ${c.lastSeen ? 'seen' : ''}`} />)}{c.lastBody}</span>

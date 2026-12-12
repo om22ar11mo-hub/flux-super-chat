@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { presenceBadge, type Presence } from '@/lib/flux/presence'
 import { MoreVertical, Moon, Sun, Monitor, UserRound, Settings, Star, CircleHelp, QrCode, LogOut, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { type ReactNode, useId } from 'react'
@@ -28,8 +29,9 @@ export function Logo({ large = false, mark = false }: { large?: boolean; mark?: 
   )
 }
 
-export function Avatar({ name, color = 0, small = false, online = false, src }: { name: string; color?: number | undefined; small?: boolean; online?: boolean; src?: string | null | undefined }) {
-  return <span className={`flux-avatar avatar-${color % 5} ${small ? 'small' : ''}`}>{src ? <img loading="lazy" decoding="async" src={src} alt={name} /> : name.slice(0, 1)}{online && <i />}</span>
+export function Avatar({ name, color = 0, small = false, online = false, src, presence }: { name: string; color?: number | undefined; small?: boolean; online?: boolean; src?: string | null | undefined; presence?: Presence | null | undefined }) {
+  const badge = presenceBadge(presence)
+  return <span className={`flux-avatar avatar-${color % 5} ${small ? 'small' : ''}`}>{src ? <img loading="lazy" decoding="async" src={src} alt={name} /> : name.slice(0, 1)}{(online || badge?.kind === 'dot') && <i />}{badge?.kind === 'text' && <em className="fx-pres-badge">{badge.text}</em>}</span>
 }
 
 export function IconButton({ label, children, onClick, className = '' }: { label: string; children: ReactNode; onClick?: () => void; className?: string }) {

@@ -3,6 +3,7 @@ import { FolderPicker } from './folder-picker'
 import { folderJump } from './folder-jump'
 import { StoryCircles } from './story-circles'
 import { useEffect, useState } from 'react'
+import { startViewportSync } from '@/lib/flux/viewport'
 import { useNavigate } from '@tanstack/react-router'
 import { AiPanel } from './ai-panel'
 import { Dock } from './dock'
@@ -48,6 +49,7 @@ import { label, tabs, EMOJIS } from './messenger-part-1'
 export function Messenger() {
   const navigate = useNavigate()
   // an invite link opened before signing in: continue with it right after the login
+  useEffect(() => startViewportSync(), [])
   useEffect(() => { let code = ''; try { code = sessionStorage.getItem('flux-join-code') ?? ''; sessionStorage.removeItem('flux-join-code') } catch { /* ignore */ } if (code) void navigate({ to: '/join/$code', params: { code } }) }, [navigate])
   const p1 = useMessengerPart1()
   const p2 = useMessengerPart2(p1)

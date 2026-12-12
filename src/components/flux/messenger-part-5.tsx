@@ -98,7 +98,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
         <header className="chat-header">
           <IconButton label="رجوع" className="mobile-back" onClick={() => setSelectedId(null)}><ChevronLeft /></IconButton>
           <div className="chat-partner">
-            <button type="button" aria-label="الملف الشخصي" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }} onClick={() => { if (selected.peer) setProfileFor(selected.peer.id); else openModal('chatinfo') }}><Avatar name={convName(selected)} src={convAvatar(selected)} /></button>
+            <button type="button" aria-label="الملف الشخصي" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }} onClick={() => { if (selected.peer) setProfileFor(selected.peer.id); else openModal('chatinfo') }}><Avatar name={convName(selected)} src={convAvatar(selected)} presence={selected.kind === 'direct' ? presence : undefined} /></button>
             <div>
               <h2><VName name={convName(selected)} verified={selected.verified} size={19} /></h2>
               <p className="chat-status">{typingState ? <span style={{ color: 'var(--primary, #6d5dfc)', fontWeight: 600 }}>{typingWho}{typingState === 'recording' ? 'بيسجّل رسالة صوتية…' : 'بيكتب…'}</span> : selected.kind === 'direct' ? (presenceLine ? <span style={presence?.online ? { color: '#22c55e', fontWeight: 600 } : undefined}>{presenceLine}</span> : selected.peer?.username ? `@${selected.peer.username}` : '') : `${selected.members.length} عضو`}</p>
@@ -207,7 +207,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
             onChange={e => { const v = e.target.value; setInput(v); const pos = e.target.selectionStart ?? v.length; const mm = /(^|\s)@([\w\u0600-\u06FF._-]*)$/.exec(v.slice(0, pos)); setMentionQ(selected && selected.kind !== 'direct' && mm ? mm[2]! : null) }}
             placeholder={editing ? tr('editing') : tr('type_message')}
             rows={1}
-            style={{ maxHeight: 140, overflowY: 'auto' }}
+            style={{ maxHeight: 168, overflowY: 'auto' }}
           />
           {input.trim() ? (
             <span {...lp(() => { if (!editing && input.trim()) setSchedBody(input.trim()) })} style={{ display: 'inline-flex', touchAction: 'manipulation' }}><IconButton label="إرسال (اضغط مطوّل للجدولة)" onClick={() => void sendText()} className="send-btn"><Send /></IconButton></span>
