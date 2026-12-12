@@ -401,6 +401,7 @@ export type Database = {
           conv_ids: string[]
           created_at: string
           id: string
+          lock: Json | null
           name: string
           position: number
           user_id: string
@@ -410,6 +411,7 @@ export type Database = {
           conv_ids?: string[]
           created_at?: string
           id?: string
+          lock?: Json | null
           name: string
           position?: number
           user_id: string
@@ -418,6 +420,7 @@ export type Database = {
           conv_ids?: string[]
           created_at?: string
           id?: string
+          lock?: Json | null
           name?: string
           position?: number
           user_id?: string
@@ -601,6 +604,7 @@ export type Database = {
       conversation_members: {
         Row: {
           conversation_id: string
+          delivered_at: string | null
           favorite: boolean
           last_read_at: string | null
           receipt_read_at: string | null
@@ -610,6 +614,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           conversation_id: string
+          delivered_at?: string | null
           favorite?: boolean
           last_read_at?: string | null
           receipt_read_at?: string | null
@@ -618,6 +623,7 @@ export type Database = {
         }
         Update: {
           conversation_id?: string
+          delivered_at?: string | null
           favorite?: boolean
           last_read_at?: string | null
           receipt_read_at?: string | null
@@ -1128,6 +1134,41 @@ export type Database = {
           id?: string
           kind?: string
           parent_id?: string
+        }
+        Relationships: []
+      }
+      presence_privacy: {
+        Row: {
+          mode: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          mode?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          mode?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      presence_privacy_people: {
+        Row: {
+          owner_id: string
+          person_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          owner_id: string
+          person_id: string
+        }
+        Update: {
+          owner_id?: string
+          person_id?: string
         }
         Relationships: []
       }
@@ -1686,6 +1727,22 @@ export type Database = {
         }
         Relationships: []
       }
+      user_presence: {
+        Row: {
+          last_seen_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          last_seen_at?: string
+          user_id: string
+        }
+        Update: {
+          last_seen_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           id: string
@@ -1869,6 +1926,7 @@ export type Database = {
       }
       flux_join_by_code: { Args: { code: string }; Returns: string }
       flux_join_community: { Args: { comm: string }; Returns: string }
+      flux_mark_delivered: { Args: { convs?: string[] }; Returns: undefined }
       flux_mark_read: { Args: { cid: string }; Returns: undefined }
       flux_member: { Args: { cid: string }; Returns: boolean }
       flux_msg_hides_reactor: { Args: { mid: string }; Returns: boolean }
@@ -1893,6 +1951,14 @@ export type Database = {
       flux_new_invite: { Args: Record<PropertyKey, never>; Returns: string }
       flux_new_public_id: { Args: Record<PropertyKey, never>; Returns: string }
       flux_official_id: { Args: Record<PropertyKey, never>; Returns: string }
+      flux_presence_of: {
+        Args: { peers: string[] }
+        Returns: {
+          is_online: boolean
+          seen_at: string
+          uid: string
+        }[]
+      }
       flux_purge_lookup_attempts: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -1953,6 +2019,10 @@ export type Database = {
         Returns: boolean
       }
       flux_sweep_features: { Args: Record<PropertyKey, never>; Returns: number }
+      flux_touch_presence: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       flux_user_by_identifier: { Args: { ident: string }; Returns: string }
       flux_username_taken: { Args: { name: string }; Returns: boolean }
       report_flux_conversation: {
