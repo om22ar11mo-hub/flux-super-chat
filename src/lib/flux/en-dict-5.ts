@@ -23,4 +23,9 @@ export const EN_PART_5: Record<string, string> = {
   "اتقرأت": "Read",
   "وصلت": "Delivered",
   "اتبعتت": "Sent",
+  "فحص الخاصية": "Test this feature",
+  "جاري الفحص…": "Checking…",
+  "السيرفر رد لكن مفيش حضور ليك": "The server answered but has no presence for you",
+  "متصل": "Online",
+  "مش متصل": "Offline",
 }

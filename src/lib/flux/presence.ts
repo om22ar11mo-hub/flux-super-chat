@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/integrations/supabase/client'
 import { getLang } from './i18n'
 
@@ -14,7 +14,7 @@ const TTL = 20_000
 /** Tells the server "I am here" now and every 25 s while the app is open and visible. */
 export function startPresenceHeartbeat(): () => void {
   let stopped = false
-  const beat = () => { if (!stopped && document.visibilityState === 'visible') void Promise.resolve(db.rpc('flux_touch_presence')).catch(() => undefined) }
+  const beat = () => { if (!stopped && document.visibilityState === 'visible') void Promise.resolve(db.rpc('flux_touch_presence')).then((r: { error?: unknown }) => { if (r?.error) console.warn('[presence] heartbeat failed', r.error) }).catch(() => undefined) }
   beat()
   const id = window.setInterval(beat, 25_000)
   document.addEventListener('visibilitychange', beat)
@@ -34,11 +34,12 @@ export async function fetchPresence(ids: string[]): Promise<Map<string, Presence
   if (need.length) {
     try {
       const r = await db.rpc('flux_presence_of', { peers: need }) as { data: { uid: string; seen_at: string; is_online: boolean }[] | null; error: unknown }
+      if (r.error) console.warn('[presence] flux_presence_of failed', r.error)
       if (!r.error) {
         const got = new Map((r.data ?? []).map(x => [x.uid, { online: !!x.is_online, seenAt: x.seen_at } as Presence]))
         for (const id of need) { const v = got.get(id) ?? null; cache.set(id, { at: Date.now(), value: v }); out.set(id, v) }
       }
-    } catch { /* SQL not installed yet or offline: show nothing */ }
+    } catch (e) { console.warn('[presence] offline or SQL not installed', e) }
   }
   return out
 }
@@ -78,6 +79,51 @@ export function presenceText(p: Presence | null, now: Date = new Date()): string
   if (diff === 1) return ar ? `آخر ظهور أمس ${time(d, ar)}` : `Last seen yesterday at ${time(d, ar)}`
   const date = `${d.getDate()}/${d.getMonth() + 1}`
   return ar ? `آخر ظهور ${date}` : `Last seen ${date}`
+}
+
+export type Badge = { kind: 'dot' } | { kind: 'text'; text: string }
+
+/** What to draw on the avatar: green dot while online, "41 د" (green pill) up to one hour after leaving,
+ *  "+1 س" up to two hours, and nothing after that (just the plain picture). */
+export function presenceBadge(p: Presence | null | undefined, now: number = Date.now()): Badge | null {
+  if (!p) return null
+  if (p.online) return { kind: 'dot' }
+  if (!p.seenAt) return null
+  const t = new Date(p.seenAt).getTime()
+  if (Number.isNaN(t)) return null
+  const ar = getLang() !== 'en'
+  const mins = Math.floor((now - t) / 60_000)
+  if (mins < 0) return { kind: 'dot' }
+  if (mins < 60) { const n = Math.max(1, mins); return { kind: 'text', text: ar ? `${n} د` : `${n}m` } }
+  if (mins < 120) return { kind: 'text', text: ar ? '+1 س' : '+1h' }
+  return null
+}
+
+/** Presence of many people at once (the chat list): one request every 30 s while the screen is visible. */
+export function usePresenceMap(ids: string[]): Map<string, Presence | null> {
+  const key = ids.join(',')
+  const [map, setMap] = useState<Map<string, Presence | null>>(() => new Map())
+  const lastSig = useRef('')
+  useEffect(() => {
+    if (!key) { lastSig.current = ''; setMap(new Map()); return }
+    const list = key.split(',')
+    let alive = true
+    const pull = () => {
+      if (document.visibilityState !== 'visible') return
+      void fetchPresence(list).then(r => {
+        if (!alive) return
+        // only re-render the list when something visible changed
+        const sig = list.map(id => { const p = r.get(id); return p ? `${p.online ? 1 : 0}${p.seenAt ?? ''}` : '-' }).join('|')
+        if (sig === lastSig.current) return
+        lastSig.current = sig; setMap(r)
+      })
+    }
+    pull()
+    const id = window.setInterval(pull, 30_000)
+    document.addEventListener('visibilitychange', pull)
+    return () => { alive = false; window.clearInterval(id); document.removeEventListener('visibilitychange', pull) }
+  }, [key])
+  return map
 }
 
 // ---- delivered ticks: tell the server this phone has received the messages ----
