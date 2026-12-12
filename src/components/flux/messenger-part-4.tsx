@@ -1,7 +1,7 @@
 import { toast } from 'sonner'
 import { useState, useRef, useEffect } from 'react'
 import { IconButton, Avatar, AppMenu } from './primitives'
-import { Sparkles, Sun, Moon, Settings, Search, UserPlus, Plus, ChevronLeft, Lock, Bookmark, Radio, UsersRound, Pin, Star, CheckCheck, MessageCircle, ShieldCheck, Type, Camera, Phone, Video, Archive, ArrowDown } from 'lucide-react'
+import { Sparkles, Sun, Moon, Settings, Search, UserPlus, Plus, ChevronLeft, Lock, Bookmark, Radio, UsersRound, Pin, Star, CheckCheck, Check, MessageCircle, ShieldCheck, Type, Camera, Phone, Video, Archive, ArrowDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PushManager } from './push'
 import { InboxList, ChatListSkeleton } from './inbox'
@@ -154,7 +154,7 @@ export function MessengerSidebar({ m }: { m: Part1 & Part2 & Part3 }) {
             {c.self ? <span className="flux-avatar avatar-0 saved-avatar"><Bookmark /></span> : <span className="fx-avlp" {...avLp(c)}><Avatar name={convName(c)} color={i} src={convAvatar(c)} />{sel.ids.includes(c.id) && <i className="fx-selchk">✓</i>}</span>}
             <div className="contact-copy">
               <span className="contact-name"><VName name={convName(c)} verified={c.verified} />{c.kind === 'group' && (c.channel ? <Radio size={13} /> : <UsersRound size={13} />)}</span>
-              <span className="contact-excerpt">{c.lastMine && <CheckCheck size={15} className={`fx-tick ${c.lastSeen ? 'seen' : ''}`} />}{c.lastBody}</span>
+              <span className="contact-excerpt">{c.lastMine && (c.lastDelivered === false ? <Check size={15} className="fx-tick" /> : <CheckCheck size={15} className={`fx-tick ${c.lastSeen ? 'seen' : ''}`} />)}{c.lastBody}</span>
             </div>
             <div className="contact-meta">
               <time>{c.lastAt ? timeLabel(c.lastAt) : ''}</time>

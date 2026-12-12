@@ -19,7 +19,7 @@ import { toast } from 'sonner'
 
 export type Person = { id: string; username: string; display_name: string | null; avatar_url: string | null; public_id: string; verified?: boolean | null | undefined }
 
-export type Conv = { lastMine?: boolean; lastSeen?: boolean; id: string; kind: string; title: string | null; members: string[]; self?: boolean; peer?: Person | undefined; favorite: boolean; lastBody: string; lastAt: string; unread: number; mentions?: number; lastRead?: string | undefined; communityId?: string | undefined; channel?: boolean; ownerId?: string | undefined; verified?: boolean | undefined; writeMode?: string | undefined; visibility?: string | undefined }
+export type Conv = { lastMine?: boolean; lastSeen?: boolean; lastDelivered?: boolean; id: string; kind: string; title: string | null; members: string[]; self?: boolean; peer?: Person | undefined; favorite: boolean; lastBody: string; lastAt: string; unread: number; mentions?: number; lastRead?: string | undefined; communityId?: string | undefined; channel?: boolean; ownerId?: string | undefined; verified?: boolean | undefined; writeMode?: string | undefined; visibility?: string | undefined }
 
 export type Msg = { id: string; body: string; kind: string; attachment_path: string | null; sender_id: string; created_at: string; reply_to: string | null; deleted_at: string | null; updated_at?: string | null; conversation_id?: string; _k?: string; _local?: string }
 
@@ -160,8 +160,11 @@ export function useMessengerPart1() {
   const [reactions, setReactions] = useState<Record<string, Reaction[]>>({})
 
   const [reads, setReads] = useState<string[]>([])
+  const [delivs, setDelivs] = useState<string[] | null>([])
 
   const isRead = (m: Msg) => reads.length > 0 && reads.every(r => !!r && r >= m.created_at)
+  /** null = the delivered column is not installed yet: keep the old look (two grey ticks) */
+  const isDelivered = (m: Msg) => delivs === null || (delivs.length > 0 && delivs.every(d => !!d && d >= m.created_at))
 
   const [input, setInput] = useState('')
 
@@ -319,7 +322,7 @@ export function useMessengerPart1() {
     return () => authSub.subscription.unsubscribe()
   }, [navigate])
 
-  return { user, setUser, me, setMe, tab, setTab, filter, setFilter, search, setSearch, convs, setConvs, selectedId, setSelectedId, messages, setMessages, people, setPeople, avatars, setAvatars, friendships, setFriendships, communities, setCommunities, statuses, setStatuses, calls, setCalls, reactions, setReactions, reads, setReads, isRead, input, setInput, busy, setBusy, modal, setModal, formValue, setFormValue, formExtra, setFormExtra, picked, setPicked, replyTo, setReplyTo, actionFor, setActionFor, viewer, setViewer, showEmoji, setShowEmoji, showAttach, setShowAttach, recSec, setRecSec, showAi, setShowAi, viewedIds, setViewedIds, composer, setComposer, vaultOpen, setVaultOpen, pendingHide, setPendingHide, lightbox, setLightbox, stickerFor, setStickerFor, stickerEdit, setStickerEdit, profileFor, setProfileFor, reportFor, setReportFor, infoFor, setInfoFor, reactionsFor, setReactionsFor, mentionQ, setMentionQ, mentionIds, setMentionIds, taRef, openLastRead, convPaths, setConvPaths, adminConvs, setAdminConvs, swipe, showDown, setShowDown, newBelow, setNewBelow, newUsername, setNewUsername, usernameBusy, setUsernameBusy, usernameErr, setUsernameErr, dark, toggle, tr, dir, prefs, togglePref, lp, rowMenu, setRowMenu, editing, setEditing, levels, setLevels, audioCtx, rafId, navigate, bottom, fileRef, statusFileRef, recorder, recChunks, recTimer, selfId, selectedRef, callState, vault, savedRef, errAt, loadErr }
+  return { user, setUser, me, setMe, tab, setTab, filter, setFilter, search, setSearch, convs, setConvs, selectedId, setSelectedId, messages, setMessages, people, setPeople, avatars, setAvatars, friendships, setFriendships, communities, setCommunities, statuses, setStatuses, calls, setCalls, reactions, setReactions, reads, setReads, isRead, delivs, setDelivs, isDelivered, input, setInput, busy, setBusy, modal, setModal, formValue, setFormValue, formExtra, setFormExtra, picked, setPicked, replyTo, setReplyTo, actionFor, setActionFor, viewer, setViewer, showEmoji, setShowEmoji, showAttach, setShowAttach, recSec, setRecSec, showAi, setShowAi, viewedIds, setViewedIds, composer, setComposer, vaultOpen, setVaultOpen, pendingHide, setPendingHide, lightbox, setLightbox, stickerFor, setStickerFor, stickerEdit, setStickerEdit, profileFor, setProfileFor, reportFor, setReportFor, infoFor, setInfoFor, reactionsFor, setReactionsFor, mentionQ, setMentionQ, mentionIds, setMentionIds, taRef, openLastRead, convPaths, setConvPaths, adminConvs, setAdminConvs, swipe, showDown, setShowDown, newBelow, setNewBelow, newUsername, setNewUsername, usernameBusy, setUsernameBusy, usernameErr, setUsernameErr, dark, toggle, tr, dir, prefs, togglePref, lp, rowMenu, setRowMenu, editing, setEditing, levels, setLevels, audioCtx, rafId, navigate, bottom, fileRef, statusFileRef, recorder, recChunks, recTimer, selfId, selectedRef, callState, vault, savedRef, errAt, loadErr }
 }
 
 export type Part1 = ReturnType<typeof useMessengerPart1>

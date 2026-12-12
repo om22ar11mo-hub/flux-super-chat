@@ -4,7 +4,8 @@ import { CallLine } from './call-line'
 import { useFeatureExpiryWarning } from './feature-expiry'
 import { ScheduleSheet, useScheduledCount, useSendDue } from './scheduled'
 import { DeletedMark, useDeletedFeature } from './deleted-messages'
-import { ChevronLeft, ChevronUp, ChevronDown, Search, Pin as PinIcon, Phone, Video, MoreVertical, X, CheckCheck, Clock, ArrowDown, Radio, Smile, Plus, Send, Mic, Sparkles } from 'lucide-react'
+import { ChevronLeft, ChevronUp, ChevronDown, Search, Pin as PinIcon, Phone, Video, MoreVertical, X, CheckCheck, Check, Clock, ArrowDown, Radio, Smile, Plus, Send, Mic, Sparkles } from 'lucide-react'
+import { usePresence, presenceText } from '@/lib/flux/presence'
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore, useLayoutEffect, useRef } from 'react'
 import { usePinnedMessages } from '@/lib/flux/pins'
 import { ChatWallpaper } from './chat-wallpaper'
@@ -30,7 +31,7 @@ import { dayKey, dayLabel, label, friendlyBody, MediaImage, MediaVideo, FileAtta
 
 /** Part 5 of 6: the open chat (messages, composer, header). */
 export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
-  const { selected, setSelectedId, setProfileFor, openModal, convName, convAvatar, startCall, tr, messagesAreaRef, handleScroll, setShowEmoji, setShowAttach, messages, user, reactions, lp, setActionFor, swipe, setReplyTo, people, avatars, setStickerFor, setLightbox, me, timeLabel, isRead, setReactionsFor, bottom, mentionIds, jumpMention, showDown, scrollDown, newBelow, replyTo, editing, setEditing, setInput, mentionQ, setMentionQ, taRef, showEmoji, sendSticker, showAttach, pickAttach, recSec, levels, stopRecording, isChannelReadOnly, fileRef, sendFile, input, sendText, startRecording, setShowAi, setMessages } = m
+  const { selected, setSelectedId, setProfileFor, openModal, convName, convAvatar, startCall, tr, messagesAreaRef, handleScroll, setShowEmoji, setShowAttach, messages, user, reactions, lp, setActionFor, swipe, setReplyTo, people, avatars, setStickerFor, setLightbox, me, timeLabel, isRead, isDelivered, setReactionsFor, bottom, mentionIds, jumpMention, showDown, scrollDown, newBelow, replyTo, editing, setEditing, setInput, mentionQ, setMentionQ, taRef, showEmoji, sendSticker, showAttach, pickAttach, recSec, levels, stopRecording, isChannelReadOnly, fileRef, sendFile, input, sendText, startRecording, setShowAi, setMessages } = m
   const [mediaDraft, setMediaDraft] = useState<File | null>(null)
   const offlineSt = useSyncExternalStore(subscribeOffline, getOfflineState, getServerOfflineState)
   const typing = useTyping(selected?.id, user?.id)
@@ -58,6 +59,8 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
   const [findAt, setFindAt] = useState(0)
   const premium = useDeletedFeature() === true
   const peerId = selected?.kind === 'direct' ? selected.peer?.id : undefined
+  const presence = usePresence(peerId)
+  const presenceLine = presenceText(presence)
   const chatCalls = useMemo(() => (peerId && user ? m.calls.filter(c => (c.caller_id === peerId && c.recipient_id === user.id) || (c.caller_id === user.id && c.recipient_id === peerId)).slice().sort((a, b) => a.created_at.localeCompare(b.created_at)) : []), [m.calls, peerId, user])
   const callsBetween = (from: string, to: string) => chatCalls.filter(c => c.created_at > from && c.created_at <= to)
   const [histFor, setHistFor] = useState<string | null>(null)
@@ -98,7 +101,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
             <button type="button" aria-label="الملف الشخصي" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer' }} onClick={() => { if (selected.peer) setProfileFor(selected.peer.id); else openModal('chatinfo') }}><Avatar name={convName(selected)} src={convAvatar(selected)} /></button>
             <div>
               <h2><VName name={convName(selected)} verified={selected.verified} size={19} /></h2>
-              <p className="chat-status">{typingState ? <span style={{ color: 'var(--primary, #6d5dfc)', fontWeight: 600 }}>{typingWho}{typingState === 'recording' ? 'بيسجّل رسالة صوتية…' : 'بيكتب…'}</span> : selected.kind === 'direct' ? (selected.peer?.username ? `@${selected.peer.username}` : 'متصل') : `${selected.members.length} عضو`}</p>
+              <p className="chat-status">{typingState ? <span style={{ color: 'var(--primary, #6d5dfc)', fontWeight: 600 }}>{typingWho}{typingState === 'recording' ? 'بيسجّل رسالة صوتية…' : 'بيكتب…'}</span> : selected.kind === 'direct' ? (presenceLine ? <span style={presence?.online ? { color: '#22c55e', fontWeight: 600 } : undefined}>{presenceLine}</span> : selected.peer?.username ? `@${selected.peer.username}` : '') : `${selected.members.length} عضو`}</p>
             </div>
           </div>
           <div className="chat-actions">
@@ -157,7 +160,7 @@ export function MessengerChat({ m }: { m: Part1 & Part2 & Part3 }) {
                   ) : offlineSt.queued.has(m.id) ? (
                     <Clock size={13} aria-label="بانتظار الإرسال" />
                   ) : (
-                    <CheckCheck size={13} className={isRead(m) ? 'read' : ''} />
+                    isRead(m) ? <CheckCheck size={13} className="read" aria-label="اتقرأت" /> : isDelivered(m) ? <CheckCheck size={13} aria-label="وصلت" /> : <Check size={13} aria-label="اتبعتت" />
                   )
                 )}
               </div>

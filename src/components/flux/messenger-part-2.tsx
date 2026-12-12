@@ -16,12 +16,13 @@ import type { Part1 } from './messenger-part-1'
 import { readReceiptsOn, syncPrivacy } from '@/lib/flux/privacy'
 import { rpcLoose } from '@/lib/flux/rpc'
 import { createSingleFlight } from '@/lib/flux/single-flight'
+import { markDelivered, startPresenceHeartbeat } from '@/lib/flux/presence'
 
 const declinedSeen = new Set<string>()
 
 /** Messenger logic, part 2 of 3. */
 export function useMessengerPart2(prev: Part1) {
-  const { user, adminConvs, savedRef, setViewedIds, setPeople, setMe, setConvPaths, setAdminConvs, setAvatars, setCommunities, selectedRef, setConvs, setFriendships, setStatuses, setCalls, taRef, input, search, vault, setSearch, setVaultOpen, selectedId, setSelectedId, loadErr, setMessages, setReactions, setReads, selfId, openLastRead, convs, setMentionIds, setReplyTo, setShowDown, setNewBelow, messages, me, bottom, friendships, people, avatars, prefs, filter } = prev
+  const { user, adminConvs, savedRef, setViewedIds, setPeople, setMe, setConvPaths, setAdminConvs, setAvatars, setCommunities, selectedRef, setConvs, setFriendships, setStatuses, setCalls, taRef, input, search, vault, setSearch, setVaultOpen, selectedId, setSelectedId, loadErr, setMessages, setReactions, setReads, setDelivs, selfId, openLastRead, convs, setMentionIds, setReplyTo, setShowDown, setNewBelow, messages, me, bottom, friendships, people, avatars, prefs, filter } = prev
 
 
 
@@ -78,10 +79,14 @@ export function useMessengerPart2(prev: Part1) {
     // a failed request must not wipe the list (it used to show an empty / old list until the next event)
     if (convRows.error || mine.error || lastMsgs.error) { retryLoad(); return }
     loadFails.current = 0
+    markDelivered() // this phone now has everything that was sent to it
     if (saved.data) savedRef.current = saved.data as string
     setViewedIds(prev => { const n = new Set((sv.data ?? []).map(x => x.status_id as string)); prev.forEach(x => n.add(x)); return n })
     const ids = (convRows.data ?? []).map(c => c.id)
-    const allMembers: { data: { conversation_id: string; user_id: string; last_read_at?: string | null }[] | null } = ids.length ? await sbx.from('conversation_members').select('conversation_id,user_id,last_read_at').in('conversation_id', ids) : { data: [] }
+    type MemberRow = { conversation_id: string; user_id: string; last_read_at?: string | null; delivered_at?: string | null }
+    let allMembers: { data: MemberRow[] | null; error?: unknown } = ids.length ? await sbx.from('conversation_members').select('conversation_id,user_id,last_read_at,delivered_at').in('conversation_id', ids) : { data: [] }
+    const deliveredOk = !allMembers.error // false until the v14 SQL adds the delivered_at column
+    if (!deliveredOk) allMembers = await sbx.from('conversation_members').select('conversation_id,user_id,last_read_at').in('conversation_id', ids)
 
     const personIds = new Set<string>([uid])
     allMembers.data?.forEach(m => personIds.add(m.user_id))
@@ -126,7 +131,7 @@ export function useMessengerPart2(prev: Part1) {
       const myRow = mine.data?.find(m => m.conversation_id === c.id)
       const msgs = (lastMsgs.data ?? []).filter(m => m.conversation_id === c.id)
       const last = msgs[0]
-      const others = (allMembers.data ?? []).filter(m => m.conversation_id === c.id && m.user_id !== uid) as { last_read_at?: string | null }[]
+      const others = (allMembers.data ?? []).filter(m => m.conversation_id === c.id && m.user_id !== uid) as { last_read_at?: string | null; delivered_at?: string | null }[]
       const reaction = reactByConv.get(c.id)
       const reactionNewer = !!reaction && (!last || reaction.at > last.created_at)
       const pid = c.kind === 'direct' ? members.find(x => x !== uid) : undefined
@@ -135,6 +140,7 @@ export function useMessengerPart2(prev: Part1) {
       const callText = call ? (() => { const secs = call.duration_seconds ?? 0; const v = call.kind === 'video'; const out = call.caller_id === uid; const done = secs > 0 || call.status === 'completed' || call.status === 'answered'; return `${v ? '📹' : '📞'} ${done ? `مكالمة ${v ? 'فيديو' : 'صوتية'} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}` : out ? `مكالمة ${v ? 'فيديو' : 'صوتية'} · ما ردّش` : `مكالمة ${v ? 'فيديو' : 'صوتية'} فايتة`}` })() : ''
       const lastMine = !reactionNewer && !callNewer && !!last && last.sender_id === uid
       const lastSeen = lastMine && showSeen && others.some(o => !!o.last_read_at && o.last_read_at >= last!.created_at)
+      const lastDelivered = !deliveredOk || lastSeen || (lastMine && others.some(o => (!!o.delivered_at && o.delivered_at >= last!.created_at) || (!!o.last_read_at && o.last_read_at >= last!.created_at)))
       const community = commList.find(x => x.conversation_id === c.id)
       const peerId = members.find(m => m !== uid)
       return {
@@ -145,7 +151,7 @@ export function useMessengerPart2(prev: Part1) {
         self: c.kind === 'direct' && !peerId,
         peer: peerId && c.kind === 'direct' ? map[peerId] : undefined,
         favorite: !!myRow?.favorite,
-        lastMine, lastSeen,
+        lastMine, lastSeen, lastDelivered,
         lastBody: callNewer ? callText : reactionNewer && !callNewer ? `${reaction!.who} تفاعل ${reaction!.emoji} على «${reaction!.body}»` : last ? `${c.kind === 'group' && last.sender_id !== uid ? label(map[last.sender_id]) + ': ' : ''}${friendlyBody(last.body)}` : (c.kind === 'direct' && !peerId ? 'أرسل رسائل لنفسك واحفظها هنا' : 'ابدأ المحادثة'),
         lastAt: callNewer ? call!.created_at : reactionNewer ? reaction!.at : (last?.created_at ?? ''),
         unread: c.id === selectedRef.current ? 0 : msgs.filter(m => m.sender_id !== uid && myRow?.last_read_at && m.created_at > myRow.last_read_at).length,
@@ -224,6 +230,7 @@ export function useMessengerPart2(prev: Part1) {
   useEffect(() => startAccountSync(), [])
   useEffect(() => { applyTextScale(getAppearance().fontScale) }, [])
   useEffect(() => { if (!user?.id) return; return startDeviceHeartbeat() }, [user?.id])
+  useEffect(() => { if (!user?.id) return; return startPresenceHeartbeat() }, [user?.id])
   useEffect(() => startExtras(), [])
   // warn the other devices of this account when a new device signs in
   useEffect(() => {
@@ -274,7 +281,10 @@ useEffect(() => {
       supabase.from('message_reactions').select('message_id,user_id,emoji').in('message_id', ids)
     ]) : [{ data: [] as { message_id: string }[] }, { data: [] as Reaction[] }]
     // what others may see: receipt_read_at (v9 SQL). Without that column the old last_read_at is used.
-    let rm: { data: { user_id: string; receipt_read_at?: string | null; last_read_at?: string | null }[] | null; error?: unknown } = await sbx.from('conversation_members').select('user_id,receipt_read_at').eq('conversation_id', cid)
+    type ThreadMember = { user_id: string; receipt_read_at?: string | null; last_read_at?: string | null; delivered_at?: string | null }
+    let rm: { data: ThreadMember[] | null; error?: unknown } = await sbx.from('conversation_members').select('user_id,receipt_read_at,delivered_at').eq('conversation_id', cid)
+    const delivOk = !rm.error // the delivered_at column comes with the v14 SQL
+    if (!delivOk) rm = await sbx.from('conversation_members').select('user_id,receipt_read_at').eq('conversation_id', cid)
     const viaReceipt = !rm.error
     if (!viaReceipt) rm = await sbx.from('conversation_members').select('user_id,last_read_at').eq('conversation_id', cid)
     if (selectedRef.current !== cid) return
@@ -292,7 +302,9 @@ useEffect(() => {
     setMessages(finalList)
     setReactions(g)
     setReads(readsNow)
-    if (selfId.current) putThreadSnap(selfId.current, cid, { messages: finalList, reactions: g, reads: readsNow })
+    const delivNow = delivOk ? (rm.data ?? []).filter(x => x.user_id !== selfId.current).map(x => x.delivered_at ?? '') : null
+    setDelivs(delivNow)
+    if (selfId.current) putThreadSnap(selfId.current, cid, { messages: finalList, reactions: g, reads: readsNow, delivs: delivNow })
   }, [])
 
 
@@ -315,6 +327,7 @@ useEffect(() => {
           // my own upload that is still being confirmed adds its real bubble by itself (otherwise it would show twice for a moment)
           if (!(m.sender_id === user.id && hasPendingUpload(m.conversation_id))) setMessages(ms => ms.some(x => x.id === m.id) ? ms : [...ms, decorate(m)])
           if (m.sender_id !== user.id && document.visibilityState === 'visible') void markReadSrv(m.conversation_id, user.id)
+          if (m.sender_id !== user.id) markDelivered([m.conversation_id])
         }
         // the chat list shows the new message right away; the full reload a moment later only corrects details
         setConvs(cs => {
@@ -324,7 +337,7 @@ useEffect(() => {
           const mineMsg = m.sender_id === user.id
           const looking = m.conversation_id === selectedRef.current && document.visibilityState === 'visible'
           const who = c.kind === 'group' && !mineMsg ? label(peopleRef.current[m.sender_id]) + ': ' : ''
-          const upd = { ...c, lastBody: who + friendlyBody(m.body), lastAt: m.created_at, lastMine: mineMsg, lastSeen: false, unread: mineMsg || looking ? 0 : (c.unread ?? 0) + 1 }
+          const upd = { ...c, lastBody: who + friendlyBody(m.body), lastAt: m.created_at, lastMine: mineMsg, lastSeen: false, lastDelivered: false, unread: mineMsg || looking ? 0 : (c.unread ?? 0) + 1 }
           const next = [...cs.slice(0, i), upd, ...cs.slice(i + 1)]
           return next.sort((a, b) => (b.self ? 1 : 0) - (a.self ? 1 : 0) || b.lastAt.localeCompare(a.lastAt))
         })
@@ -363,7 +376,7 @@ useEffect(() => {
     if (!selectedId || !user) return
     openLastRead.current = convs.find(c => c.id === selectedId)?.lastRead; setMentionIds([])
     const snap = getThreadSnap(user.id, selectedId) // last messages of this chat are shown at once; fresh ones replace them a moment later
-    setMessages(snap?.messages ?? []); setReactions(snap?.reactions ?? {}); setReads(snap?.reads ?? []); setReplyTo(null); void loadThread(selectedId)
+    setMessages(snap?.messages ?? []); setReactions(snap?.reactions ?? {}); setReads(snap?.reads ?? []); setDelivs(snap?.delivs === undefined ? [] : snap.delivs); setReplyTo(null); void loadThread(selectedId)
     const cid = selectedId; const uid = user.id
     setConvs(cs => cs.map(c => c.id === cid ? { ...c, unread: 0 } : c))
     if (document.visibilityState === 'visible') void markReadSrv(cid, uid).then(() => loadData())
