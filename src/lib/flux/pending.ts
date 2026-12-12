@@ -27,7 +27,7 @@ export function hasPendingUpload(cid: string): boolean {
 }
 
 /* ---- instant chat opening: the last messages of every chat are kept (memory + this device) and shown at once while the fresh ones load ---- */
-export interface ThreadSnap { messages: Msg[]; reactions: Record<string, { message_id: string; user_id: string; emoji: string }[]>; reads: string[] }
+export interface ThreadSnap { messages: Msg[]; reactions: Record<string, { message_id: string; user_id: string; emoji: string }[]>; reads: string[]; delivs?: string[] | null }
 const KEY = 'flux-thread-cache-v1'
 const KEEP_CHATS = 20
 const KEEP_MSGS = 40

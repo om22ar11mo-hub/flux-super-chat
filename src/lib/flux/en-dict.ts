@@ -4,8 +4,9 @@ import { EN_PART_1 } from './en-dict-1'
 import { EN_PART_2 } from './en-dict-2'
 import { EN_PART_3 } from './en-dict-3'
 import { EN_PART_4 } from './en-dict-4'
+import { EN_PART_5 } from './en-dict-5'
 
-export const EN_SIMPLE: Record<string, string> = { ...EN_PART_1, ...EN_PART_2, ...EN_PART_3, ...EN_PART_4 }
+export const EN_SIMPLE: Record<string, string> = { ...EN_PART_1, ...EN_PART_2, ...EN_PART_3, ...EN_PART_4, ...EN_PART_5 }
 
 export const EN_TMPL: [string, string][] = [
   ["تعذر التحميل: {0}", "Couldn't load: {0}"],
