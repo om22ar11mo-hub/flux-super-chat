@@ -11,6 +11,7 @@ import { ThemePicker } from '@/components/flux/theme'
 import { useChatPrefs } from '@/components/flux/overlays'
 import { usernameSchema, isReservedName } from '@/lib/flux/rules'
 import { usePrivacy, fetchVerified } from '@/lib/flux/privacy'
+import { PresencePrivacy } from '@/components/flux/presence-privacy'
 import { VName, VerifiedBadge } from '@/components/flux/verified'
 import type { PhotoVis } from '@/lib/flux/privacy'
 import { FxSwitch, FxLoading } from '@/components/flux/fx-ui'
@@ -242,6 +243,7 @@ function PrivacyPanel({ uid }: { uid: string }) {
         {photoOpts.map(o => <button key={o.id} type="button" role="radio" aria-checked={priv.photo_visibility === o.id} className={priv.photo_visibility === o.id ? 'on' : ''} onClick={() => void setPhoto(o.id)}>{o.label}</button>)}
       </div>
     </div>
+    <PresencePrivacy uid={uid} />
     <div className="acct-line"><span>قفل التطبيق (رقم سري على الجهاز ده)</span><b>{lock ? 'مفعّل' : 'مقفول'}</b></div>
     {!lock && <>
       <label className="acct-field">رقم سري جديد (4 إلى 6 أرقام)<input dir="ltr" inputMode="numeric" type="password" maxLength={6} autoComplete="off" value={pin} onChange={e => setPinV(e.target.value.replace(/\D/g, ''))} /></label>
